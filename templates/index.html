@@ -6,11 +6,14 @@
     <title>WaveLab</title>
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261204-offline-release') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
     <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/html2canvas.min.js') }}"></script>
     <!-- Monaco is optional; a plain-text editor fallback is always available. -->
+    {% if monaco_available %}
+    <script src="{{ url_for('static', filename='js/monaco-editor/v0.52.2/min/vs/loader.js') }}"></script>
+    {% endif %}
     <script>
     // Dancing Script 폰트 로딩 보장
     if (window.FontFace) {
@@ -1562,7 +1565,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261204-code-plotting-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261204-offline-release') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -1802,7 +1805,8 @@
             window.monacoEditor = {
                 getValue: () => textarea.value,
                 setValue: (value) => { textarea.value = value || ''; },
-                focus: () => textarea.focus()
+                focus: () => textarea.focus(),
+                insertText: (text) => textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, 'end')
             };
         }
         if (typeof require === 'function') {
@@ -1831,7 +1835,7 @@
             
             // Make editor instance globally available
             window.monacoEditor = editor;
-            });
+            }, createFallbackEditor);
         } else {
             createFallbackEditor();
         }
