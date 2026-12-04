@@ -80,6 +80,7 @@ function drawChartAnnotations(plot, chartId, background) {
     ctx.font = '600 ' + 11 * px + 'px sans-serif';
     ctx.textBaseline = 'middle';
     const segments = showTimeSegments ? timeSegments.filter(seg => Number(seg.end) > min && Number(seg.start) < max) : [];
+    const labelRows = [];
     for (const seg of segments) {
         const x = plot.valToPos(Math.max(min, Number(seg.start)), 'x', true);
         const right = plot.valToPos(Math.min(max, Number(seg.end)), 'x', true);
@@ -88,17 +89,41 @@ function drawChartAnnotations(plot, chartId, background) {
             ctx.fillStyle = hexToRgba(color, 0.18);
             ctx.fillRect(x, top, right - x, height);
         } else {
-            const w = Math.min(right - x, ctx.measureText(String(seg.name)).width + 12 * px);
-            if (w < 8 * px) continue;
-            const labelX = x + (right - x - w) / 2;
+            // Draw narrow ranges above the traces so dense data cannot obscure them.
+            const span = right - x;
+            if (span < 18 * px) {
+                ctx.save();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.5 * px;
+                ctx.setLineDash([4 * px, 3 * px]);
+                ctx.beginPath();
+                const positions = span < 4 * px ? [(x + right) / 2] : [x, right];
+                for (const position of positions) {
+                    const lineX = Math.max(left + px, Math.min(left + width - px, position));
+                    ctx.moveTo(lineX, top);
+                    ctx.lineTo(lineX, top + height);
+                }
+                ctx.stroke();
+                ctx.restore();
+            }
+            // Size the label by its text, not the segment's visible width.
+            const name = String(seg.name || '');
+            const w = Math.min(width - 6 * px, ctx.measureText(name).width + 12 * px);
+            if (w <= 0) continue;
+            const labelX = Math.max(left + 3 * px, Math.min(left + width - w - 3 * px, (x + right - w) / 2));
+            let labelRow = labelRows.findIndex(intervals =>
+                intervals.every(([a,b]) => labelX + w + 3 * px <= a || labelX >= b + 3 * px));
+            if (labelRow < 0) {
+                labelRow = labelRows.length;
+                labelRows.push([]);
+            }
+            labelRows[labelRow].push([labelX, labelX + w]);
+            const labelY = top + (3 + labelRow * 20) * px;
             ctx.fillStyle = 'rgba(15,23,42,0.78)';
-            ctx.fillRect(labelX, top + 3 * px, w, 18 * px);
+            ctx.fillRect(labelX, labelY, w, 18 * px);
             ctx.fillStyle = '#fff';
             ctx.textAlign = 'center';
-            ctx.save();
-            ctx.beginPath(); ctx.rect(labelX + 2 * px, top, Math.max(0,w - 4 * px), 24 * px); ctx.clip();
-            ctx.fillText(String(seg.name), labelX + w / 2, top + 12 * px);
-            ctx.restore();
+            ctx.fillText(name, labelX + w / 2, labelY + 9 * px, Math.max(1, w - 8 * px));
         }
     }
     if (!background && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
@@ -108,17 +133,21 @@ function drawChartAnnotations(plot, chartId, background) {
         let row = 0;
         ctx.textAlign = 'left';
         for (const result of stats) {
-            for (const [time, value, color] of [[result.min_time,result.min,'#1565ff'],[result.max_time,result.max,'#ef2020']]) {
+            const seriesIndex = chart.parameters.indexOf(result.parameter) + 1;
+            if (seriesIndex <= 0) continue;
+            const series = plot.series[seriesIndex];
+            const stroke = typeof series?.stroke === 'function' ? series.stroke(plot, seriesIndex) : series?.stroke;
+            const color = typeof stroke === 'string' && stroke ? stroke : baseSeriesColors[(seriesIndex - 1) % baseSeriesColors.length];
+            const scale = series?.scale || 'y';
+            for (const [time, value, hollow] of [[result.min_time,result.min,true],[result.max_time,result.max,false]]) {
                 if (!Number.isFinite(time) || !Number.isFinite(value)) continue;
-                const seriesIndex = chart.parameters.indexOf(result.parameter) + 1;
-                const scale = plot.series[seriesIndex]?.scale || 'y';
                 const x = plot.valToPos(time,'x',true), y = plot.valToPos(value,scale,true);
                 if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-                markers.push({x,y,color});
+                markers.push({x,y,color,hollow});
             }
             const fmt = n => Number.isFinite(n) ? n.toFixed(6) : '--';
             const label = result.parameter + '  Min: ' + fmt(result.min) + '  Max: ' + fmt(result.max) + '  Average: ' + fmt(result.average);
-            const y = top + (segments.length ? 25 : 3)*px + row*19*px;
+            const y = top + (3 + labelRows.length * 20)*px + row*19*px;
             const boxWidth = Math.min(width-6*px,ctx.measureText(label).width+12*px);
             if (boxWidth > 0) {
                 ctx.fillStyle='rgba(255,255,255,0.86)';
@@ -128,9 +157,16 @@ function drawChartAnnotations(plot, chartId, background) {
             }
             row++;
         }
-        for (const {x,y,color} of markers) {
-            ctx.beginPath(); ctx.arc(x,y,5*px,0,Math.PI*2);
-            ctx.fillStyle=color; ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=1.5*px; ctx.stroke();
+        // Draw filled maxima first, then hollow minima (also distinguish coincident extrema).
+        for (const {x,y,color,hollow} of markers.sort((a,b) => Number(a.hollow) - Number(b.hollow))) {
+            ctx.beginPath(); ctx.arc(x,y,(hollow ? 7 : 4.5)*px,0,Math.PI*2);
+            if (hollow) {
+                ctx.strokeStyle='#fff'; ctx.lineWidth=4*px; ctx.stroke();
+                ctx.strokeStyle=color; ctx.lineWidth=2*px; ctx.stroke();
+            } else {
+                ctx.fillStyle=color; ctx.fill();
+                ctx.strokeStyle='#fff'; ctx.lineWidth=1.5*px; ctx.stroke();
+            }
         }
     }
     ctx.restore();
