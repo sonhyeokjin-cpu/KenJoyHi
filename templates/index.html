@@ -1469,7 +1469,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261204-global-minmax-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261204-line-labels-v1') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2323,7 +2323,8 @@
             <label>Line Color<input type="color" id="reference-line-color" value="#dc2626"></label>
             <label>Line Name<input type="text" id="reference-line-name" maxlength="100"></label>
             <label>Value<input type="number" id="reference-line-value" step="any" required></label>
-            <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="reference-line-label" checked>Show line name at chart top</label>
+            <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="reference-line-label" checked>Show line name above reference line</label>
+            <label>Label Alignment<select id="reference-line-align"><option value="left">Left</option><option value="center">Center</option><option value="right" selected>Right</option></select></label>
             <div class="line-dialog-actions"><button type="button" id="reference-line-delete">Delete</button><button type="submit" style="background:#0369a1">Save / Update</button><button type="button" onclick="this.closest('dialog').close()">Close</button></div>
         </form>
     </dialog>
