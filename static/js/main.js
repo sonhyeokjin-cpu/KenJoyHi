@@ -69,11 +69,128 @@ function initSegmentPalette() {
     };
     setSegmentColor('#808080');
 }
+const referenceLinePatterns = { solid: [], dashed: [8,4], dotted: [2,4], dashdot: [10,4,2,4], dashdotdot: [10,4,2,4,2,4] };
+function normalizeReferenceLines(lines) {
+    return (Array.isArray(lines) ? lines : []).filter(l => l && typeof l.value === 'number' && Number.isFinite(l.value)).map(l => ({
+        name: String(l.name || ''), value: l.value,
+        type: Object.hasOwn(referenceLinePatterns,l.type) ? l.type : 'dashed',
+        color: safeSegmentColor(l.color), showLabel: l.showLabel !== false
+    }));
+}
+function drawReferenceLines(plot, chart, labelRows, px) {
+    const {left,top,width,height} = plot.bbox, ctx = plot.ctx;
+    const lines = chart.referenceLines || [];
+    for (const line of lines) {
+        const y = plot.valToPos(line.value,'y',true);
+        if (!Number.isFinite(y) || y < top || y > top+height) continue;
+        ctx.save();
+        ctx.strokeStyle=line.color; ctx.lineWidth=1.5*px;
+        ctx.setLineDash(referenceLinePatterns[line.type].map(n=>n*px));
+        ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(left+width,y); ctx.stroke();
+        ctx.restore();
+    }
+    const names=lines.filter(l=>l.showLabel && l.name);
+    for (const line of names) {
+        const w=Math.min(width-6*px,ctx.measureText(line.name).width+12*px);
+        if(w<=0) continue;
+        const x=left+width-w-3*px;
+        let row=labelRows.findIndex(intervals=>intervals.every(([a,b])=>x+w+3*px<=a||x>=b+3*px));
+        if(row<0){row=labelRows.length;labelRows.push([]);}
+        labelRows[row].push([x,x+w]);
+        const y=top+(3+row*20)*px;
+        ctx.fillStyle='rgba(255,255,255,0.90)'; ctx.fillRect(x,y,w,18*px);
+        ctx.strokeStyle=line.color; ctx.lineWidth=2*px; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x,y+18*px); ctx.stroke();
+        ctx.fillStyle=line.color; ctx.textAlign='center'; ctx.fillText(line.name,x+w/2,y+9*px,Math.max(1,w-8*px));
+    }
+}
+function positionStatisticsPanel(chart, defaultTop) {
+    const panel=chart.statsPanel, over=chart.plot.over;
+    if (!panel || panel.hidden || !over) return;
+    const maxX=Math.max(0,over.clientWidth-panel.offsetWidth), maxY=Math.max(0,over.clientHeight-panel.offsetHeight);
+    const position=chart.statsPosition;
+    panel.style.left=Math.min(maxX,Math.max(0,position ? position.x*maxX : 3))+'px';
+    panel.style.top=Math.min(maxY,Math.max(0,position ? position.y*maxY : defaultTop))+'px';
+}
+function renderStatisticsPanel(chart, stats, labelRows) {
+    const panel=chart.statsPanel;
+    if (!panel) return;
+    if (!stats) {panel.hidden=true;return;}
+    const fmt=n=>Number.isFinite(n)?n.toFixed(6):'--';
+    const signature=JSON.stringify(stats);
+    if(panel.dataset.signature!==signature){
+        panel.replaceChildren();
+        for(const result of stats){
+            const row=document.createElement('div');
+            row.textContent=result.parameter+'  Min: '+fmt(result.min)+'  Max: '+fmt(result.max)+'  Average: '+fmt(result.average);
+            row.style.color='#0f172a';
+            panel.appendChild(row);
+        }
+        panel.dataset.signature=signature;
+    }
+    panel.hidden=false;
+    positionStatisticsPanel(chart,3+labelRows*20);
+}
+function installStatisticsPanel(chart) {
+    const panel=document.createElement('div');
+    panel.className='chart-statistics-overlay';
+    panel.hidden=true; panel.title='Drag to move Min/Max statistics';
+    chart.plot.over.appendChild(panel);
+    chart.statsPanel=panel;
+    let drag=null;
+    panel.addEventListener('pointerdown',e=>{
+        if(e.button!==0)return;
+        e.preventDefault(); e.stopPropagation();
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:panel.offsetLeft,top:panel.offsetTop};
+        panel.setPointerCapture(e.pointerId);
+    });
+    panel.addEventListener('pointermove',e=>{
+        if(!drag||drag.id!==e.pointerId)return;
+        e.stopPropagation();
+        const over=chart.plot.over, maxX=Math.max(0,over.clientWidth-panel.offsetWidth),maxY=Math.max(0,over.clientHeight-panel.offsetHeight);
+        const x=Math.min(maxX,Math.max(0,drag.left+e.clientX-drag.x)),y=Math.min(maxY,Math.max(0,drag.top+e.clientY-drag.y));
+        chart.statsPosition={x:maxX?x/maxX:0,y:maxY?y/maxY:0};
+        positionStatisticsPanel(chart,0);
+    });
+    for(const event of ['pointerup','pointercancel','lostpointercapture']) panel.addEventListener(event,e=>{if(drag?.id===e.pointerId){drag=null;e.stopPropagation();}});
+    for(const event of ['mousedown','click','dblclick','dragstart']) panel.addEventListener(event,e=>{e.stopPropagation();if(event==='dragstart')e.preventDefault();});
+}
+function openReferenceLineEditor(chart) {
+    const dialog=document.getElementById('reference-line-dialog'), form=document.getElementById('reference-line-form');
+    const list=document.getElementById('reference-line-list'), select=document.getElementById('reference-line-select');
+    const name=document.getElementById('reference-line-name'), value=document.getElementById('reference-line-value');
+    const type=document.getElementById('reference-line-type'), color=document.getElementById('reference-line-color'), label=document.getElementById('reference-line-label');
+    const del=document.getElementById('reference-line-delete');
+    chart.referenceLines ||= [];
+    function refresh(index=-1){
+        select.replaceChildren(new Option('New line','-1'));
+        chart.referenceLines.forEach((line,i)=>select.add(new Option((line.name||'Line '+(i+1))+' · '+line.value,String(i))));
+        select.value=String(index);
+        const line=chart.referenceLines[index];
+        name.value=line?.name||''; value.value=line?.value??''; type.value=line?.type||'dashed';
+        color.value=line?.color||'#dc2626'; label.checked=line?.showLabel??true; del.disabled=!line;
+        list.textContent=chart.referenceLines.length+' configured line(s)';
+    }
+    select.onchange=()=>refresh(Number(select.value));
+    form.onsubmit=e=>{
+        e.preventDefault();
+        if(!charts.includes(chart)||!form.reportValidity())return;
+        const numeric=Number(value.value);
+        if(!value.value.trim()||!Number.isFinite(numeric))return;
+        const line=normalizeReferenceLines([{name:name.value.trim(),value:numeric,type:type.value,color:color.value,showLabel:label.checked}])[0];
+        const index=Number(select.value);
+        if(index<0){chart.referenceLines.push(line);refresh(chart.referenceLines.length-1);}
+        else {chart.referenceLines[index]=line;refresh(index);}
+        chart.plot.redraw(false,false);
+    };
+    del.onclick=()=>{const index=Number(select.value);if(index>=0&&charts.includes(chart)){chart.referenceLines.splice(index,1);refresh();chart.plot.redraw(false,false);}};
+    refresh(); if(!dialog.open)dialog.showModal();
+}
 function drawChartAnnotations(plot, chartId, background) {
     const chart = charts.find(c => c.id === chartId);
     const { left, top, width, height } = plot.bbox;
     const min = plot.scales.x.min, max = plot.scales.x.max;
-    if (!chart || !chart.parameters.length || !Number.isFinite(min) || !Number.isFinite(max) || max <= min || width <= 0 || height <= 0) return;
+    if (!chart) return;
+    if (!chart.parameters.length || !Number.isFinite(min) || !Number.isFinite(max) || max <= min || width <= 0 || height <= 0) { if(!background)renderStatisticsPanel(chart,null,0); return; }
     const ctx = plot.ctx, px = window.devicePixelRatio || 1;
     ctx.save();
     ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
@@ -127,7 +244,8 @@ function drawChartAnnotations(plot, chartId, background) {
             ctx.fillText(name, labelX + w / 2, labelY + 9 * px, Math.max(1, w - 8 * px));
         }
     }
-    if (!background && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
+    if (!background) drawReferenceLines(plot,chart,labelRows,px);
+    if (!background && chart.statisticsEnabled && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
         chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
         const stats = chart.statistics.results;
         const markers = [];
@@ -146,30 +264,20 @@ function drawChartAnnotations(plot, chartId, background) {
                 if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
                 markers.push({x,y,color,hollow});
             }
-            const fmt = n => Number.isFinite(n) ? n.toFixed(6) : '--';
-            const label = result.parameter + '  Min: ' + fmt(result.min) + '  Max: ' + fmt(result.max) + '  Average: ' + fmt(result.average);
-            const y = top + (3 + labelRows.length * 20)*px + row*19*px;
-            const boxWidth = Math.min(width-6*px,ctx.measureText(label).width+12*px);
-            if (boxWidth > 0) {
-                ctx.fillStyle='rgba(255,255,255,0.86)';
-                ctx.fillRect(left+3*px,y,boxWidth,18*px);
-                ctx.fillStyle='#0f172a';
-                ctx.fillText(label,left+8*px,y+9*px,Math.max(1,boxWidth-10*px));
-            }
-            row++;
         }
+        renderStatisticsPanel(chart, stats, labelRows.length);
         // Draw filled maxima first, then hollow minima (also distinguish coincident extrema).
         for (const {x,y,color,hollow} of markers.sort((a,b) => Number(a.hollow) - Number(b.hollow))) {
-            ctx.beginPath(); ctx.arc(x,y,(hollow ? 7 : 4.5)*px,0,Math.PI*2);
+            ctx.beginPath(); ctx.arc(x,y,4.5*px,0,Math.PI*2);
             if (hollow) {
-                ctx.strokeStyle='#fff'; ctx.lineWidth=4*px; ctx.stroke();
-                ctx.strokeStyle=color; ctx.lineWidth=2*px; ctx.stroke();
+                ctx.strokeStyle='#fff'; ctx.lineWidth=1.5*px; ctx.stroke();
+                ctx.strokeStyle=color; ctx.lineWidth=1.5*px; ctx.stroke();
             } else {
                 ctx.fillStyle=color; ctx.fill();
                 ctx.strokeStyle='#fff'; ctx.lineWidth=1.5*px; ctx.stroke();
             }
         }
-    }
+    } else if (!background) renderStatisticsPanel(chart,null,0);
     ctx.restore();
 }
 let isShowDescription = false; // Show Description 토글 상태
@@ -1501,8 +1609,9 @@ window.addEventListener('resize', () => {
 });
 
 // Chart management
+let chartIdSequence=0;
 function createChart() {
-    const chartId = `chart-${Date.now()}`;
+    const chartId = `chart-${Date.now()}-${++chartIdSequence}`;
     const chartContainer = document.createElement('div');
     chartContainer.className = 'chart-container';
     chartContainer.id = chartId;
@@ -1650,7 +1759,7 @@ function createChart() {
             drawClear: [u => drawChartAnnotations(u, chartId, true)],
             draw: [u => drawChartAnnotations(u, chartId, false)],
             setScale: [(u, scaleKey) => {
-                if (scaleKey === 'x') scheduleChartRangeReload(chartId, u);
+                if (scaleKey === 'x') { scheduleChartRangeReload(chartId, u); queueStatisticsRefresh(charts.find(c=>c.id===chartId)); }
             }]
         }
     };
@@ -1685,6 +1794,9 @@ function createChart() {
         dataRange: null,
         renderedParameters: [],
         rawDataByParameter: new Map(),
+        referenceLines: [],
+        statisticsEnabled: false,
+        statsPosition: null,
         data: {
             time: new Float64Array(0),
             values: [new Float64Array(0), new Float64Array(0), new Float64Array(0)]
@@ -1692,6 +1804,7 @@ function createChart() {
     };
     
     charts.push(chartObj);
+    installStatisticsPanel(chartObj);
     
     return chartId;
 }
@@ -1739,6 +1852,8 @@ function showContextMenu(event, chartId) {
     menu.appendChild(createMenuItem('Delete Param 2', () => deleteParameter(chartId, 1), chart.parameters.length >= 2, baseSeriesColors[1]));
     menu.appendChild(createMenuItem('Delete Param 3', () => deleteParameter(chartId, 2), chart.parameters.length >= 3, baseSeriesColors[2]));
 
+    const lineDivider=document.createElement('div'); lineDivider.className='context-menu-divider'; menu.appendChild(lineDivider);
+    menu.appendChild(createMenuItem('Set Line', () => openReferenceLineEditor(chart), hasParams));
     menu.style.left = `${event.clientX}px`;
     menu.style.top = `${event.clientY}px`;
     menu.style.display = 'block';
@@ -1769,6 +1884,8 @@ async function deleteParameter(chartId, paramIndex) {
         chart.parameters.splice(paramIndex, 1);
     }
     removedParameters.forEach(parameter => chart.rawDataByParameter?.delete(parameter));
+    if(!chart.parameters.length){chart.statisticsEnabled=false;chart.statistics=null;clearTimeout(chart.statsTimer);chart.statisticsVersion=(chart.statisticsVersion||0)+1;}
+    else queueStatisticsRefresh(chart);
 
     if (chart.parameters.length === 0) {
         // Clear the chart data
@@ -2073,6 +2190,7 @@ function renderChartData(chart, parameterList, datasets, range = null) {
         : actualRange;
     chart.dataRange = actualRange || displayRange;
     chart.renderedParameters = parameterList.slice();
+    queueStatisticsRefresh(chart);
 
     chart.suppressRangeReload = true;
     try {
@@ -2642,6 +2760,7 @@ function createFFTChart(frequencies, magnitudes, parameter) {
 
 // 버튼 상태 업데이트 함수 수정
 function updateButtonStates() {
+    updateStatisticsToggle();
     // Min/Max supports multiple selected charts; FFT and Filter remain single-chart.
     if (selectedCharts.length > 1) {
         minmaxBtn.disabled = !charts.some(c => selectedCharts.includes(c.id) && c.parameters.length);
@@ -3237,9 +3356,25 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
 });
 
 // Min/Max analysis for the selected standard chart.
+function selectedStatisticsCharts(){
+    const ids=selectedCharts.length?selectedCharts:selectedChart?[selectedChart]:[];
+    return charts.filter(c=>ids.includes(c.id)&&c.parameters.length);
+}
+function updateStatisticsToggle(){
+    const targets=selectedStatisticsCharts();
+    const enabled=targets.length>0&&targets.every(c=>c.statisticsEnabled);
+    minmaxBtn.setAttribute('aria-pressed',String(enabled));
+    minmaxBtn.classList.toggle('statistics-on',enabled);
+}
+function queueStatisticsRefresh(chart){
+    if(!chart?.statisticsEnabled)return;
+    clearTimeout(chart.statsTimer);
+    chart.statisticsVersion=(chart.statisticsVersion||0)+1;
+    chart.statsTimer=setTimeout(()=>{if(charts.includes(chart)&&chart.statisticsEnabled)performMinMaxAnalysis(chart.id);},250);
+}
 async function performMinMaxAnalysis(chartId) {
     const chart = charts.find(c => c.id === chartId);
-    if (!chart?.parameters.length || !chart.plot) return;
+    if (!chart?.statisticsEnabled || !chart.parameters.length || !chart.plot) return;
     const start = chart.plot.scales.x.min, end = chart.plot.scales.x.max;
     const parameters = chart.parameters.slice();
     if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return;
@@ -3252,18 +3387,27 @@ async function performMinMaxAnalysis(chartId) {
             if (!response.ok) throw new Error(body.error || 'Statistics request failed');
             return { parameter, ...body };
         }));
-        if (chart.statisticsVersion !== version || !charts.includes(chart) ||
+        if (!chart.statisticsEnabled || chart.statisticsVersion !== version || !charts.includes(chart) ||
             chart.plot.scales.x.min !== start || chart.plot.scales.x.max !== end ||
             chart.parameters.join('\u0000') !== parameters.join('\u0000')) return;
         chart.statistics = { start, end, parameters, results };
         chart.plot.redraw(false, false);
     } catch (error) {
-        showNotification('Min/Max error: ' + error.message, 'error');
+        if(chart.statisticsEnabled && chart.statisticsVersion===version)showNotification('Min/Max error: ' + error.message, 'error');
     }
 }
 minmaxBtn.addEventListener('click', () => {
-    const ids = selectedCharts.length ? selectedCharts.slice() : selectedChart ? [selectedChart] : [];
-    ids.forEach(performMinMaxAnalysis);
+    const targets=selectedStatisticsCharts();
+    const enable=!targets.every(c=>c.statisticsEnabled);
+    for(const chart of targets){
+        chart.statisticsEnabled=enable;
+        clearTimeout(chart.statsTimer);
+        chart.statisticsVersion=(chart.statisticsVersion||0)+1;
+        chart.statistics=null;
+        chart.plot.redraw(false,false);
+        if(enable)performMinMaxAnalysis(chart.id);
+    }
+    updateStatisticsToggle();
 });
 
 // 화면 캡처 함수 구현
@@ -4174,7 +4318,7 @@ function collectChartInfo() {
                 chart_id: chart.id,
                 chart_order: chartOrder,
                 parameters: chart.parameters,
-                scale_info: scaleInfo
+                scale_info: {...scaleInfo, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition}
             });
             
             console.log(`Collected chart info for ${chart.id}:`, {
@@ -4232,6 +4376,10 @@ async function restoreChartLayout(chartLayout) {
             if (chartInfo.scale_info) {
                 try {
                     const scaleInfo = chartInfo.scale_info;
+                    chart.referenceLines=normalizeReferenceLines(scaleInfo.referenceLines);
+                    const p=scaleInfo.statsPosition;
+                    if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))chart.statsPosition={x:Math.min(1,Math.max(0,p.x)),y:Math.min(1,Math.max(0,p.y))};
+                    chart.plot.redraw(false,false);
                     if (scaleInfo.x && scaleInfo.x.min !== undefined && scaleInfo.x.max !== undefined) {
                         chart.plot.setScale('x', {
                             min: scaleInfo.x.min,
