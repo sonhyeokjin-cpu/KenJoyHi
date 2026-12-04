@@ -1075,6 +1075,8 @@
         #reference-line-dialog .line-dialog-actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
         #reference-line-dialog .line-dialog-actions button { padding:7px 12px; border:1px solid #64748b; border-radius:4px; background:#24364b; color:white; cursor:pointer; }
         #reference-line-dialog .line-dialog-actions button:disabled { opacity:.4; cursor:default; }
+            #alignment-toolbar-group { margin-left:auto; flex:0 0 auto; border-right:0; padding-right:0; }
+        #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
 </head>
 <body>
@@ -1213,7 +1215,6 @@
                 <div id="view-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">VIEW</span>
                     <button id="addChartBtn" class="btn btn-primary"><span class="shortcut-badge" style="display:none;">1</span>Add Chart</button>
-                    <button id="scaleBtn" class="btn btn-primary"><span class="shortcut-badge" style="display:none;">2</span>Scale</button>
                 </div>
                 <div id="analysis-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">ANALYSIS</span>
@@ -1232,6 +1233,10 @@
                 </div>
                 <div id="data-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">DATA</span>
+                    <button id="quality-btn" class="btn">Data Quality</button>
+                    <button id="unit-convert-btn" class="btn disabled" disabled>단위환산</button>
+                </div>
+                <div id="alignment-toolbar-group" class="toolbar-group">
                     <label class="toolbar-select" title="서로 다른 샘플 시간축을 가진 파라미터를 결합할 때 사용할 정렬 방식">
                         <span>시간축 정렬</span>
                         <select id="alignment-policy">
@@ -1240,8 +1245,6 @@
                             <option value="hold-last">이전 값 유지</option>
                         </select>
                     </label>
-                    <button id="quality-btn" class="btn">Data Quality</button>
-                    <button id="unit-convert-btn" class="btn disabled" disabled>단위환산</button>
                 </div>
             </div>
 
@@ -1466,7 +1469,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261204-reference-lines-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261204-global-minmax-v1') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">

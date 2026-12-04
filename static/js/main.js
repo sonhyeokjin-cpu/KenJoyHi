@@ -3,6 +3,7 @@ let draggedChartId = null;
 let selectedChart = null;
 let selectedCharts = [];  // 여러 차트 선택을 위한 배열
 let charts = [];
+let globalStatisticsEnabled = false;
 let parameters = [];
 let updateTimeout = null;  // 디바운스를 위한 타임아웃 변수
 let fftChart = null;  // FFT 차트 인스턴스
@@ -438,7 +439,6 @@ const uploadBtn = document.getElementById('upload-btn');
 const uploadFixedWingBtn = document.getElementById('upload-fixed-wing-btn');
 const uploadStatus = document.getElementById('upload-status');
 const addChartBtn = document.getElementById('addChartBtn');
-const scaleBtn = document.getElementById('scaleBtn');
 const minmaxBtn = document.getElementById('minMaxBtn');
 const fftBtn = document.getElementById('fft-btn');
 const scatterBtn = document.getElementById('scatter-btn');
@@ -1469,10 +1469,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     // 초기 비활성화 버튼들
-    scaleBtn.disabled = true;
-    scaleBtn.classList.add('disabled');
-    minmaxBtn.disabled = true;
-    minmaxBtn.classList.add('disabled');
+    updateStatisticsToggle();
     fftBtn.disabled = true;
     fftBtn.classList.add('disabled');
     scatterBtn.disabled = true;
@@ -1794,7 +1791,7 @@ function createChart() {
         renderedParameters: [],
         rawDataByParameter: new Map(),
         referenceLines: [],
-        statisticsEnabled: false,
+        statisticsEnabled: globalStatisticsEnabled,
         statsPosition: null,
         data: {
             time: new Float64Array(0),
@@ -1852,6 +1849,7 @@ function showContextMenu(event, chartId) {
     menu.appendChild(createMenuItem('Delete Param 3', () => deleteParameter(chartId, 2), chart.parameters.length >= 3, baseSeriesColors[2]));
 
     const lineDivider=document.createElement('div'); lineDivider.className='context-menu-divider'; menu.appendChild(lineDivider);
+    menu.appendChild(createMenuItem('Set Scale', () => openScaleForChart(chart), hasParams));
     menu.appendChild(createMenuItem('Set Line', () => openReferenceLineEditor(chart), hasParams));
     menu.style.left = `${event.clientX}px`;
     menu.style.top = `${event.clientY}px`;
@@ -1885,7 +1883,7 @@ async function deleteParameter(chartId, paramIndex) {
         chart.parameters.splice(paramIndex, 1);
     }
     removedParameters.forEach(parameter => chart.rawDataByParameter?.delete(parameter));
-    if(!chart.parameters.length){chart.statisticsEnabled=false;chart.statistics=null;clearTimeout(chart.statsTimer);chart.statisticsVersion=(chart.statisticsVersion||0)+1;}
+    if(!chart.parameters.length){chart.statisticsEnabled=globalStatisticsEnabled;chart.statistics=null;clearTimeout(chart.statsTimer);chart.statisticsVersion=(chart.statisticsVersion||0)+1;}
     else queueStatisticsRefresh(chart);
 
     if (chart.parameters.length === 0) {
@@ -2373,6 +2371,7 @@ async function updateChart(chartId, parameter) {
         if (!chart.parameters.includes(parameter) && chart.parameters.length < 3) {
             chart.parameters.push(parameter);
         }
+        chart.statisticsEnabled=globalStatisticsEnabled;
 
         updateChartTitle(chart);
 
@@ -2762,57 +2761,12 @@ function createFFTChart(frequencies, magnitudes, parameter) {
 // 버튼 상태 업데이트 함수 수정
 function updateButtonStates() {
     updateStatisticsToggle();
-    // Min/Max supports multiple selected charts; FFT and Filter remain single-chart.
-    if (selectedCharts.length > 1) {
-        minmaxBtn.disabled = !charts.some(c => selectedCharts.includes(c.id) && c.parameters.length);
-        minmaxBtn.classList.toggle('disabled', minmaxBtn.disabled);
-        fftBtn.disabled = true;
-        fftBtn.classList.add('disabled');
-        fftBtn.classList.remove('primary');
-        filterBtn.disabled = true;
-        filterBtn.classList.add('disabled');
-        filterBtn.classList.remove('primary');
-        
-        // 여러 차트 선택 시 Scale 버튼 활성화
-        scaleBtn.disabled = false;
-        scaleBtn.classList.remove('disabled');
-    }
-    // FFT 버튼 상태 업데이트
-    if (selectedChart && selectedCharts.length === 1) {
-        const chart = charts.find(c => c.id === selectedChart);
-        const hasSingleParameter = chart && chart.parameters.length === 1;
-        const hasAnyParameter = chart && chart.parameters.length >= 1;
-        // Scale, Min/Max, FFT, Filter 활성화 조건
-        scaleBtn.disabled = !hasSingleParameter;
-        minmaxBtn.disabled = !hasAnyParameter; // 수정: 1개 이상이면 활성화
-        fftBtn.disabled = !hasSingleParameter;
-        filterBtn.disabled = !hasSingleParameter;
-        [scaleBtn, minmaxBtn].forEach(btn => {
-            if ((btn === minmaxBtn && hasAnyParameter) || (btn !== minmaxBtn && hasSingleParameter)) btn.classList.remove('disabled');
-            else btn.classList.add('disabled');
-        });
-        // FFT, Filter 버튼 스타일 통일
-        if (hasSingleParameter) {
-            fftBtn.classList.remove('disabled');
-            fftBtn.classList.add('primary');
-            filterBtn.classList.remove('disabled');
-            filterBtn.classList.add('primary');
-        } else {
-            fftBtn.classList.add('disabled');
-            fftBtn.classList.remove('primary');
-            filterBtn.classList.add('disabled');
-            filterBtn.classList.remove('primary');
-        }
-    } else if (selectedCharts.length === 0) {
-        scaleBtn.disabled = true;
-        minmaxBtn.disabled = true;
-        fftBtn.disabled = true;
-        filterBtn.disabled = true;
-        [scaleBtn, minmaxBtn].forEach(btn => btn.classList.add('disabled'));
-        fftBtn.classList.add('disabled');
-        fftBtn.classList.remove('primary');
-        filterBtn.classList.add('disabled');
-        filterBtn.classList.remove('primary');
+    const chart=selectedCharts.length===1 ? charts.find(c=>c.id===selectedCharts[0]) : null;
+    const single=Boolean(chart && chart.parameters.length===1);
+    for(const btn of [fftBtn,filterBtn]){
+        btn.disabled=!single;
+        btn.classList.toggle('disabled',!single);
+        btn.classList.toggle('primary',single);
     }
     // Scatter 버튼 상태 업데이트
     if (selectedCharts.length === 2) {
@@ -3357,15 +3311,12 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
 });
 
 // Min/Max analysis for the selected standard chart.
-function selectedStatisticsCharts(){
-    const ids=selectedCharts.length?selectedCharts:selectedChart?[selectedChart]:[];
-    return charts.filter(c=>ids.includes(c.id)&&c.parameters.length);
-}
 function updateStatisticsToggle(){
-    const targets=selectedStatisticsCharts();
-    const enabled=targets.length>0&&targets.every(c=>c.statisticsEnabled);
-    minmaxBtn.setAttribute('aria-pressed',String(enabled));
-    minmaxBtn.classList.toggle('statistics-on',enabled);
+    const hasData=charts.some(c=>c.parameters.length>0);
+    minmaxBtn.disabled=!hasData && !globalStatisticsEnabled;
+    minmaxBtn.classList.toggle('disabled',minmaxBtn.disabled);
+    minmaxBtn.setAttribute('aria-pressed',String(globalStatisticsEnabled));
+    minmaxBtn.classList.toggle('statistics-on',globalStatisticsEnabled);
 }
 function queueStatisticsRefresh(chart){
     if(!chart?.statisticsEnabled)return;
@@ -3398,16 +3349,15 @@ async function performMinMaxAnalysis(chartId) {
     }
 }
 minmaxBtn.addEventListener('click', () => {
-    const targets=selectedStatisticsCharts();
-    if(!targets.length)return;
-    const enable=!targets.every(c=>c.statisticsEnabled);
-    for(const chart of targets){
+    globalStatisticsEnabled=!globalStatisticsEnabled;
+    const enable=globalStatisticsEnabled;
+    for(const chart of charts){
         chart.statisticsEnabled=enable;
         clearTimeout(chart.statsTimer);
         chart.statisticsVersion=(chart.statisticsVersion||0)+1;
         chart.statistics=null;
         chart.plot.redraw(false,false);
-        if(enable)performMinMaxAnalysis(chart.id);
+        if(enable && chart.parameters.length)performMinMaxAnalysis(chart.id);
     }
     updateStatisticsToggle();
 });
@@ -3453,8 +3403,21 @@ const xMaxInput = document.getElementById('xMax');
 const yMinInput = document.getElementById('yMin');
 const yMaxInput = document.getElementById('yMax');
 
-// Open scale inspector
-scaleBtn?.addEventListener('click', () => {
+// Open scale inspector for the right-clicked chart, preserving an existing multi-selection.
+function openScaleForChart(chart) {
+    if (!chart?.parameters.length || !chart.plot) return;
+    const container=document.getElementById(chart.id);
+    if (!container) return;
+    if (!selectedCharts.includes(chart.id)) {
+        document.querySelectorAll('.chart-container.selected').forEach(el=>el.classList.remove('selected','multi-selected'));
+        selectedCharts=[chart.id];
+        container.classList.add('selected');
+    }
+    selectedChart=chart.id;
+    updateButtonStates();
+    openSelectedScale();
+}
+function openSelectedScale() {
     const selectedCharts = document.querySelectorAll('.chart-container.selected');
     if (selectedCharts.length === 0) {
         alert('Please select at least one chart for Y-axis scale');
@@ -3472,7 +3435,7 @@ scaleBtn?.addEventListener('click', () => {
     }
 
     openInspector('scale');
-});
+}
 
 // Apply X and Y scales as one ordered operation.
 applyScaleBtn?.addEventListener('click', async () => {
@@ -3822,7 +3785,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // --- ALT key shortcut badge logic ---
 const addChartBadge = addChartBtn.querySelector('.shortcut-badge');
-const scaleBadge = scaleBtn.querySelector('.shortcut-badge');
 const minmaxBadge = minmaxBtn.querySelector('.shortcut-badge');
 const fftBadge = fftBtn.querySelector('.shortcut-badge');
 const scatterBadge = scatterBtn.querySelector('.shortcut-badge');
@@ -3832,7 +3794,6 @@ window.addEventListener('keydown', (e) => {
     if (e.altKey && !altKeyDown) {
         altKeyDown = true;
         addChartBadge.style.display = 'inline-block';
-        scaleBadge.style.display = 'inline-block';
         minmaxBadge.style.display = 'inline-block';
         fftBadge.style.display = 'inline-block';
         scatterBadge.style.display = 'inline-block';
@@ -3846,7 +3807,7 @@ window.addEventListener('keydown', (e) => {
                 break;
             case '2':
                 e.preventDefault();
-                scaleBtn.click();
+                openSelectedScale();
                 break;
             case '3':
                 e.preventDefault();
@@ -3867,7 +3828,6 @@ window.addEventListener('keyup', (e) => {
     if (!e.altKey && altKeyDown) {
         altKeyDown = false;
         addChartBadge.style.display = 'none';
-        scaleBadge.style.display = 'none';
         minmaxBadge.style.display = 'none';
         fftBadge.style.display = 'none';
         scatterBadge.style.display = 'none';
