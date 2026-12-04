@@ -104,6 +104,7 @@ function drawChartAnnotations(plot, chartId, background) {
     if (!background && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
         chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
         const stats = chart.statistics.results;
+        const markers = [];
         let row = 0;
         ctx.textAlign = 'left';
         for (const result of stats) {
@@ -113,8 +114,7 @@ function drawChartAnnotations(plot, chartId, background) {
                 const scale = plot.series[seriesIndex]?.scale || 'y';
                 const x = plot.valToPos(time,'x',true), y = plot.valToPos(value,scale,true);
                 if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-                ctx.beginPath(); ctx.arc(x,y,5*px,0,Math.PI*2);
-                ctx.fillStyle=color; ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=1.5*px; ctx.stroke();
+                markers.push({x,y,color});
             }
             const fmt = n => Number.isFinite(n) ? n.toFixed(6) : '--';
             const label = result.parameter + '  Min: ' + fmt(result.min) + '  Max: ' + fmt(result.max) + '  Average: ' + fmt(result.average);
@@ -127,6 +127,10 @@ function drawChartAnnotations(plot, chartId, background) {
                 ctx.fillText(label,left+8*px,y+9*px,Math.max(1,boxWidth-10*px));
             }
             row++;
+        }
+        for (const {x,y,color} of markers) {
+            ctx.beginPath(); ctx.arc(x,y,5*px,0,Math.PI*2);
+            ctx.fillStyle=color; ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=1.5*px; ctx.stroke();
         }
     }
     ctx.restore();
@@ -233,7 +237,7 @@ function formatCursorTime(plot, value) {
 
 function redrawRelativeXAxis() {
     charts.forEach(chart => {
-        if (typeof chart.plot?.redraw === 'function') chart.plot.redraw(false, false);
+        if (typeof chart.plot?.redraw === 'function') chart.plot.redraw(false, true);
     });
 }
 
@@ -296,8 +300,7 @@ const fftBtn = document.getElementById('fft-btn');
 const scatterBtn = document.getElementById('scatter-btn');
 const plotArea = document.getElementById('plot-area');
 const parametersList = document.getElementById('parameters-list');
-const minmaxInfoText = document.getElementById('minmax-info-text');
-const minmaxStatus = document.getElementById('minmax-status');
+
 const fftPopup = document.getElementById('fft-popup');
 const fftChartElement = document.getElementById('fft-chart');
 const scatterPopup = document.getElementById('scatter-popup');
@@ -2601,10 +2604,10 @@ function createFFTChart(frequencies, magnitudes, parameter) {
 
 // 버튼 상태 업데이트 함수 수정
 function updateButtonStates() {
-    // 복수 차트 선택 시 Min/Max, FFT, Filter 비활성화
+    // Min/Max supports multiple selected charts; FFT and Filter remain single-chart.
     if (selectedCharts.length > 1) {
-        minmaxBtn.disabled = true;
-        minmaxBtn.classList.add('disabled');
+        minmaxBtn.disabled = !charts.some(c => selectedCharts.includes(c.id) && c.parameters.length);
+        minmaxBtn.classList.toggle('disabled', minmaxBtn.disabled);
         fftBtn.disabled = true;
         fftBtn.classList.add('disabled');
         fftBtn.classList.remove('primary');
