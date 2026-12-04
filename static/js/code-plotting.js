@@ -121,7 +121,7 @@
         if (figure?.formats.html) {
             previewURL=URL.createObjectURL(dataBlob(figure.formats.html,'text/html;charset=utf-8'));
             const frame=document.createElement('iframe');
-            frame.title=figure.name;frame.setAttribute('sandbox','allow-scripts');
+            frame.title=figure.name;frame.setAttribute('sandbox','allow-scripts allow-downloads');
             frame.src=previewURL;preview.append(frame);
         } else if (figure?.formats.png) {
             previewURL=URL.createObjectURL(dataBlob(figure.formats.png,'image/png'));
