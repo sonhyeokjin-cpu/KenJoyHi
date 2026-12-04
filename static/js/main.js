@@ -787,6 +787,18 @@ document.querySelectorAll('.tab').forEach(tab => {
         const plotArea = document.getElementById('plot-area');
         const notepadArea = document.getElementById('notepad-area');
 
+        const codeWorkspace=document.getElementById('code-workspace');
+        const codeActive=tab.dataset.tab==='code';
+        if(codeWorkspace)codeWorkspace.hidden=!codeActive;
+        const analysisToolbar=document.querySelector('.main-content > .toolbar');
+        if(analysisToolbar)analysisToolbar.style.display=codeActive?'none':'';
+        if(codeActive){
+            plotArea.style.display='none';
+            notepadArea.style.display='none';
+            document.dispatchEvent(new Event('wavelab-code-tab-open'));
+            return;
+        }
+
         if (tab.dataset.tab === 'plot') {
             notepadArea.style.display = 'none';
             plotArea.style.display = 'grid';
@@ -1551,6 +1563,7 @@ addChartBtn.addEventListener('click', () => {
 
 // 차트 삭제 시 빈 타일 유지 (DOM에서만 제거, grid cell은 유지)
 window.addEventListener('keydown', (e) => {
+    if(document.querySelector('[data-tab="code"].active'))return;
     if (e.key === 'Delete' && (selectedChart || selectedCharts.length > 0)) {
         // 여러 차트가 선택된 경우 모든 선택된 차트 삭제
         const chartsToDelete = selectedCharts.length > 0 ? selectedCharts : [selectedChart];
@@ -3924,6 +3937,7 @@ const scatterBadge = scatterBtn.querySelector('.shortcut-badge');
 
 let altKeyDown = false;
 window.addEventListener('keydown', (e) => {
+    if(document.querySelector('[data-tab="code"].active'))return;
     if (e.altKey && !altKeyDown) {
         altKeyDown = true;
         addChartBadge.style.display = 'inline-block';
@@ -4369,6 +4383,7 @@ async function capturePlotAreaAndCopyToClipboard() {
 
 // Keyboard shortcut for capturing plot area
 document.addEventListener('keydown', async (e) => {
+    if(document.querySelector('[data-tab="code"].active'))return;
     if (e.altKey && e.key.toLowerCase() === 'c') {
         const activeElement = document.activeElement;
         const isTyping = ['INPUT', 'TEXTAREA'].includes(activeElement.tagName) || activeElement.isContentEditable;
@@ -5876,6 +5891,7 @@ function setupSpreadsheetEventListeners() {
 // Setup keyboard navigation
 function setupSpreadsheetKeyboardNavigation() {
     document.addEventListener('keydown', function(e) {
+    if(document.querySelector('[data-tab="code"].active'))return;
         if (!selectedCell) return;
         
         const currentRow = selectedCell.parentElement;
@@ -6006,6 +6022,7 @@ function setupSpreadsheetToolbar() {
     
     // Keyboard shortcuts
     document.addEventListener('keydown', function(e) {
+    if(document.querySelector('[data-tab="code"].active'))return;
         if (e.ctrlKey || e.metaKey) {
             switch (e.key) {
                 case 'c':
