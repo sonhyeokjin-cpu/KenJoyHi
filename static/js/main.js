@@ -347,6 +347,7 @@ async function runBackgroundJob(kind, payload) {
         if (!response.ok) throw new Error(job.error || 'Failed to read job state');
         if (status) status.textContent = `${kind.toUpperCase()} · ${job.progress}%`;
         if (job.state === 'completed') {
+            if(kind!=='fft')invalidateChannelCache();
             indicator?.classList.remove('busy', 'idle');
             indicator?.classList.add('ready');
             if (status) {
@@ -995,6 +996,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
 
 // Load parameters from backend
 async function loadParameters() {
+    invalidateChannelCache();
     await ensureConfigDataLoaded();
     try {
         const response = await fetch('/api/parameters');
@@ -1226,6 +1228,7 @@ function updateGridLayout() {
     }
 }
 function resetPlotArea() {
+    invalidateChannelCache();
     // Destroy existing charts and clear the array
     if (charts && charts.length > 0) {
         charts.forEach(chart => {
@@ -2122,8 +2125,8 @@ function sliceDataset(data, range) {
     const endIndex = lo;
     return {
         ...normalizedData,
-        time: time.slice(startIndex, endIndex),
-        value: (normalizedData.value || []).slice(startIndex, endIndex),
+        time: ArrayBuffer.isView(time)?time.subarray(startIndex,endIndex):time.slice(startIndex,endIndex),
+        value: ArrayBuffer.isView(normalizedData.value)?normalizedData.value.subarray(startIndex,endIndex):(normalizedData.value||[]).slice(startIndex,endIndex),
         _normalizedTimeSeries: true
     };
 }
@@ -2187,11 +2190,11 @@ function buildPlotData(chart, timeData, valueData) {
 }
 
 function renderChartData(chart, parameterList, datasets, range = null) {
+    const renderBegun=performance.now();
     const normalizedDatasets = datasets.map(normalizeTimeSeries);
     const requestedRange = validTimeRange(range?.min, range?.max);
-    const sourceRange = datasetRange({
-        time: buildSharedTimeAxis(normalizedDatasets)
-    });
+    const ranges=normalizedDatasets.filter(d=>d.time.length).map(d=>({min:d.time[0],max:d.time[d.time.length-1]}));
+    const sourceRange=ranges.length?validTimeRange(Math.min(...ranges.map(r=>r.min)),Math.max(...ranges.map(r=>r.max))):null;
     const sourceSpan = sourceRange ? sourceRange.max - sourceRange.min : 0;
     const rangeTolerance = Math.max(1e-9, Math.abs(sourceSpan) * 1e-9);
     const coversAllSamples = Boolean(sourceRange && requestedRange &&
@@ -2233,6 +2236,7 @@ function renderChartData(chart, parameterList, datasets, range = null) {
         : actualRange;
     chart.dataRange = actualRange || displayRange;
     chart.renderedParameters = parameterList.slice();
+    chartPerformance.renderMs+=performance.now()-renderBegun;
     queueStatisticsRefresh(chart);
 
     chart.suppressRangeReload = true;
@@ -2332,6 +2336,7 @@ async function updateChartData(chartId, parameters, start, end) {
     const chart = charts.find(c => c.id === chartId);
     if (!chart || !parameters || parameters.length === 0) return;
 
+    const generation=channelCacheGeneration;
     const parameterList = parameters.slice(0, 3);
     const requestedRange = validTimeRange(start, end);
     const requestVersion = (chart.dataRequestVersion || 0) + 1;
@@ -2384,8 +2389,9 @@ async function updateChartData(chartId, parameters, start, end) {
             if (requestedRange && cached && rangeContains(cached.loadedRange, requestedRange)) {
                 return sliceDataset(cached.data, requestedRange);
             }
-            const fetched = normalizeTimeSeries(await fetchChartData(parameter, fetchStart, fetchEnd));
+            const fetched = await fetchBinaryChartData(parameter, fetchStart, fetchEnd);
             const fallbackRange = requestedRange || datasetRange(fetched);
+            if(generation!==channelCacheGeneration||requestVersion!==chart.dataRequestVersion||!charts.includes(chart))throw Error('Chart request superseded');
             chart.rawDataByParameter.set(parameter, {
                 data: fetched,
                 loadedRange: fallbackRange
@@ -2420,7 +2426,9 @@ async function updateChart(chartId, parameter) {
         updateChartTitle(chart);
 
         // 전체 원본 샘플을 가져온다.
-        const data = await fetchChartData(parameter, -Infinity, Infinity);
+        const generation=channelCacheGeneration;
+        const data = await fetchBinaryChartData(parameter, -Infinity, Infinity);
+        if(generation!==channelCacheGeneration||!charts.includes(chart)||!chart.parameters.includes(parameter))return;
 
         if (data.time && data.time.length > 0) {
             const dataRange = {
@@ -2458,8 +2466,23 @@ async function updateChart(chartId, parameter) {
 }
 
 function normalizeTimeSeries(data) {
+    if(data?._normalizedTimeSeries)return data;
+    const begun=performance.now();
     const sourceTime = data?.time || [];
     const sourceValue = data?.value || [];
+    // A strictly increasing finite time axis requires no sorting or object allocation.
+    if(sourceTime.length===sourceValue.length){
+        let valid=true,previous=-Infinity;
+        for(let i=0;i<sourceTime.length;i++){
+            const t=Number(sourceTime[i]);
+            if(!Number.isFinite(t)||t<=previous){valid=false;break;}
+            previous=t;
+        }
+        if(valid){
+            chartPerformance.normalizeMs+=performance.now()-begun;
+            return {...data,time:sourceTime,value:sourceValue,_normalizedTimeSeries:true};
+        }
+    }
     const rows = [];
     let ordered = true;
     let previous = -Infinity;
@@ -2490,6 +2513,7 @@ function normalizeTimeSeries(data) {
             value.push(row.value);
         }
     }
+    chartPerformance.normalizeMs+=performance.now()-begun;
     return { ...data, time, value, _normalizedTimeSeries: true };
 }
 
@@ -2499,6 +2523,7 @@ function buildSharedTimeAxis(datasets) {
     const sources = datasets
         .map(data => data?.time || [])
         .filter(time => time.length > 0);
+    if(sources.length===1)return sources[0] instanceof Float64Array?sources[0]:new Float64Array(sources[0]);
     const indices = sources.map(() => 0);
     const merged = [];
     let previous = NaN;
@@ -2562,6 +2587,70 @@ function alignSeries(referenceTime, sourceTime, sourceValues, policy = alignment
     }
     return out;
 }
+
+const sharedChannelCache = new Map();
+const pendingChannelReads = new Map();
+const channelCacheLimit = 128 * 1024 * 1024;
+let channelCacheBytes = 0, channelCacheGeneration = 0;
+const chartPerformance = { reads: 0, hits: 0, bytes: 0, fetchMs: 0, normalizeMs: 0, renderMs: 0 };
+function invalidateChannelCache() {
+    channelCacheGeneration++;
+    sharedChannelCache.clear(); pendingChannelReads.clear(); channelCacheBytes=0;
+    for(const chart of charts){
+        chart.rawDataByParameter?.clear();
+        chart.dataRequestVersion=(chart.dataRequestVersion||0)+1;
+        chart.dataRange=null;
+        chart.renderedParameters=[];
+    }
+}
+function decodeBinaryChannel(buffer) {
+    if(buffer.byteLength<16)throw Error('Invalid WL64 header');
+    const header=new DataView(buffer);
+    if(header.getUint32(0,false)!==0x574c3634 || header.getUint32(4,true)!==1)throw Error('Unsupported WL64 version');
+    const n=header.getUint32(8,true)+header.getUint32(12,true)*4294967296;
+    if(!Number.isSafeInteger(n)||16+n*16!==buffer.byteLength)throw Error('Invalid WL64 length');
+    const little=new Uint8Array(new Uint16Array([1]).buffer)[0]===1;
+    let time,value;
+    if(little){time=new Float64Array(buffer,16,n);value=new Float64Array(buffer,16+n*8,n);}
+    else {time=new Float64Array(n);value=new Float64Array(n);for(let i=0;i<n;i++){time[i]=header.getFloat64(16+i*8,true);value[i]=header.getFloat64(16+n*8+i*8,true);}}
+    return {time,value,firstTimestamp:time[0],lastTimestamp:time[n-1],representation:'raw'};
+}
+async function fetchBinaryChartData(parameter,start,end) {
+    const generation=channelCacheGeneration;
+    const key=JSON.stringify([parameter,String(start),String(end)]);
+    const cached=sharedChannelCache.get(key);
+    if(cached){sharedChannelCache.delete(key);sharedChannelCache.set(key,cached);chartPerformance.hits++;return cached.data;}
+    if(pendingChannelReads.has(key)){chartPerformance.hits++;return pendingChannelReads.get(key);}
+    const promise=(async()=>{
+        const begun=performance.now();
+        const response=await fetch('/api/data/binary?parameter='+encodeURIComponent(parameter)+'&start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end),{cache:'no-store'});
+        let data, bytes=0;
+        if(response.status===404||response.status===405) data=await fetchChartData(parameter,start,end);
+        else {
+            if(!response.ok){const error=await response.json();throw Error(error.error||'Binary read failed');}
+            const buffer=await response.arrayBuffer();bytes=buffer.byteLength;data=decodeBinaryChannel(buffer);
+        }
+        chartPerformance.fetchMs+=performance.now()-begun;chartPerformance.reads++;chartPerformance.bytes+=bytes;
+        if(generation!==channelCacheGeneration)throw Error('Dataset changed during read');
+        const normalized=normalizeTimeSeries(data);
+        const size=normalized.time.length*16;
+        // Cache only typed arrays, and account for their entire shared backing buffer.
+        if(ArrayBuffer.isView(normalized.time)&&ArrayBuffer.isView(normalized.value)){
+            const retained=normalized.time.buffer===normalized.value.buffer?normalized.time.buffer.byteLength:normalized.time.buffer.byteLength+normalized.value.buffer.byteLength;
+            if(retained<=channelCacheLimit){
+                while(channelCacheBytes+retained>channelCacheLimit&&sharedChannelCache.size){
+                    const oldest=sharedChannelCache.keys().next().value;
+                    channelCacheBytes-=sharedChannelCache.get(oldest).bytes;sharedChannelCache.delete(oldest);
+                }
+                sharedChannelCache.set(key,{data:normalized,bytes:retained});channelCacheBytes+=retained;
+            }
+        }
+        return normalized;
+    })();
+    pendingChannelReads.set(key,promise);
+    try{return await promise;}finally{if(pendingChannelReads.get(key)===promise)pendingChannelReads.delete(key);}
+}
+window.waveLabPerformance=()=>({...chartPerformance,cacheBytes:channelCacheBytes,cacheEntries:sharedChannelCache.size,cacheLimit:channelCacheLimit});
 
 async function fetchChartData(parameter, start, end) {
     const startParam = (start === null || start === undefined) ? -Infinity : start;
