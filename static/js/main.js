@@ -1597,6 +1597,7 @@ function createChart() {
                 labelSize: 0,
                 labelGap: 0,
                 padding: 0,
+                space: () => isIrigTime ? 90 : 50,
                 values: formatXAxisValues
             },
             { scale: 'y', label: '', stroke: '#2196F3', size: 40, labelSize: 0, labelGap: 0, padding: 0 }
