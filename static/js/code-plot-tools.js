@@ -28,7 +28,9 @@
     }
     function makeTable(raw,header){
         if(!Array.isArray(raw)||!raw.length)throw Error('데이터가 비어 있습니다.');
+        if(raw.length>MAX_ROWS+1)throw Error('최대 1000행입니다.');
         const rows=raw.map(r=>r.map(c=>String(c??'')));
+        if(rows.some(r=>r.some(c=>c.length>1000)))throw Error('셀당 최대 1000자입니다.');
         const width=Math.max(...rows.map(r=>r.length));
         if(width<1||width>MAX_COLS||rows.length>(header?MAX_ROWS+1:MAX_ROWS))throw Error('최대 1000행 × 12열입니다.');
         const columns=Array.from({length:width},(_,i)=>{
@@ -36,7 +38,7 @@
             return {name:validName(original)?original:names[i],type:'number'};
         });
         const used=new Set();
-        columns.forEach((c,i)=>{while(used.has(c.name))c.name=names[i]+'_'+(used.size+i+1);used.add(c.name);});
+        columns.forEach((c,i)=>{let suffix=1;const base=c.name;while(used.has(c.name))c.name=base+'_'+suffix++;used.add(c.name);});
         const data=(header?rows.slice(1):rows).map(r=>Array.from({length:width},(_,i)=>r[i]??''));
         if(!data.length)data.push(Array(width).fill(''));
         for(let i=0;i<width;i++)if(data.some(r=>r[i].trim()&&!numeric(r[i])))columns[i].type='text';
