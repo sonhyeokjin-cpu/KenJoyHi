@@ -290,6 +290,7 @@ def read_arrays(path, name, start=-np.inf, end=np.inf):
 
 def statistics(path, name, start=-np.inf, end=np.inf):
     count = valid = 0
+    total = 0.0
     minimum, maximum = np.inf, -np.inf
     min_time = max_time = None
     for t, y in iter_chunks(path, name, start, end):
@@ -299,6 +300,7 @@ def statistics(path, name, start=-np.inf, end=np.inf):
         if not finite.any():
             continue
         ft, fy = t[finite], y[finite]
+        total += float(np.sum(fy, dtype=np.float64))
         imin, imax = int(np.argmin(fy)), int(np.argmax(fy))
         if fy[imin] < minimum:
             minimum, min_time = float(fy[imin]), float(ft[imin])
@@ -306,5 +308,6 @@ def statistics(path, name, start=-np.inf, end=np.inf):
             maximum, max_time = float(fy[imax]), float(ft[imax])
     return dict(count=count, valid_count=valid, missing_count=count-valid,
                 min=minimum if valid else None, max=maximum if valid else None,
-                min_time=min_time, max_time=max_time)
+                min_time=min_time, max_time=max_time,
+                average=total / valid if valid else None)
 
