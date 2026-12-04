@@ -1,5 +1,11 @@
 # Worker dispatch must precede Flask/DB/log initialization, including frozen builds.
 import sys
+import os
+# PyInstaller windowed mode has no standard streams; libraries may still use them.
+if getattr(sys, 'frozen', False):
+    for name, mode in (('stdin', 'r'), ('stdout', 'w'), ('stderr', 'w')):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, mode, encoding='utf-8'))
 if __name__ == '__main__' and len(sys.argv) == 4 and sys.argv[1] == '--wavelab-plot-worker':
     from backend.code_plotting import worker_main
     worker_main(sys.argv[2], sys.argv[3])
