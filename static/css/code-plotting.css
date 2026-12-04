@@ -1,0 +1,31 @@
+/* Code Plotting workspace; selectors are deliberately scoped. */
+#code-tab { overflow:auto; min-height:0; }
+#code-tab input, #code-workspace input, #code-workspace select { width:100%; box-sizing:border-box; padding:7px; border:1px solid #b7c4d1; border-radius:4px; }
+#code-template-list { display:flex; flex-direction:column; gap:4px; margin-top:10px; }
+#code-template-list button { text-align:left; padding:8px 9px; border:1px solid transparent; border-radius:5px; background:transparent; color:inherit; cursor:pointer; }
+#code-template-list button:hover, #code-template-list button[aria-pressed=true] { background:rgba(30,136,229,.16); border-color:#4594ce; }
+#code-template-list small { display:block; opacity:.75; margin-top:3px; line-height:1.35; }
+#code-template-list h4 { margin:13px 5px 3px; font-size:11px; letter-spacing:.08em; opacity:.75; }
+#code-workspace[hidden] { display:none !important; }
+#code-workspace { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; overflow:auto; padding:12px; gap:10px; background:#eaf0f6; color:#24364b; }
+#code-workspace .cp-toolbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+#code-workspace button { cursor:pointer; padding:7px 11px; border:1px solid #a9bacb; background:#fff; color:#26384c; border-radius:4px; font-size:12px; }
+#code-workspace button:disabled { opacity:.45; cursor:not-allowed; }
+#code-workspace #cp-run { color:white; background:#087da0; border-color:#087da0; font-weight:bold; }
+#code-workspace .cp-layout { display:grid; grid-template-columns:minmax(270px,1fr) minmax(280px,1fr); gap:10px; flex:1; min-height:440px; }
+#code-workspace .cp-panel { min-width:0; display:flex; flex-direction:column; border:1px solid #c4d0dc; background:white; border-radius:6px; overflow:hidden; }
+#code-workspace .cp-head { background:#182c42; color:white; padding:9px 12px; font-size:12px; font-weight:600; }
+#code-workspace #cp-editor { flex:1; min-height:320px; height:100%; background:#142235; }
+#code-workspace #cp-editor textarea { box-sizing:border-box; width:100%; height:100%; min-height:320px; padding:12px; background:#142235; color:#d7e7f6; border:none; font:13px/1.55 Consolas,monospace; resize:vertical; tab-size:4; }
+#code-workspace .cp-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(115px,1fr)); gap:7px; padding:10px; background:#f2f6fa; }
+#code-workspace .cp-options label { font-size:11px; display:flex; flex-direction:column; gap:4px; }
+#code-workspace .cp-options button { align-self:end; }
+#code-workspace #cp-figure-tabs { display:flex; gap:4px; flex-wrap:wrap; padding:7px; }
+#code-workspace #cp-figure-tabs button[aria-pressed=true] { background:#dbeefe; border-color:#1680b5; }
+#code-workspace #cp-preview { flex:1; min-height:270px; display:flex; align-items:center; justify-content:center; overflow:auto; padding:8px; }
+#code-workspace #cp-preview img { max-width:100%; height:auto; object-fit:contain; }
+#code-workspace #cp-console { white-space:pre-wrap; overflow-wrap:anywhere; background:#142235; color:#bde5d5; margin:0; padding:10px; min-height:80px; max-height:180px; overflow:auto; font:12px/1.5 Consolas,monospace; }
+#code-workspace .cp-notice { font-size:11px; line-height:1.45; color:#43556c; }
+#code-workspace .cp-notice input { width:auto; }
+#code-workspace .cp-spacer { flex:1; }
+@media(max-width:1000px){#code-workspace .cp-layout{grid-template-columns:1fr;}}
