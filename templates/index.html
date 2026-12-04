@@ -1078,7 +1078,7 @@
             #alignment-toolbar-group { margin-left:auto; flex:0 0 auto; border-right:0; padding-right:0; }
         #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='2') }}">
 </head>
 <body>
     <!-- WaveLab startup sequence -->
@@ -1261,10 +1261,15 @@
                     <button id="cp-reset">Reset Example</button><button id="cp-open">Open .py</button>
                     <input id="cp-file" type="file" accept=".py,.txt" hidden style="display:none">
                     <button id="cp-save">Save .py</button>
+                    <button id="cp-table-open">Data Table</button>
+                    <button id="cp-snippet-open">Snippets</button>
+                    <button id="cp-my-open">My Templates</button>
+                    <button id="cp-db-open">DB Channels</button>
                     <span class="cp-spacer"></span>
                     <label>Style <select id="cp-style"><option value="engineering">Engineering</option><option value="publication">Publication</option><option value="presentation">Presentation</option><option value="dark">Dark Lab</option></select></label>
                 </div>
                 <label class="cp-notice"><input type="checkbox" id="cp-trusted"> 신뢰할 수 있는 로컬 Python 코드임을 확인합니다. 실행 코드에는 현재 사용자 권한이 있으며 완전한 보안 샌드박스가 아닙니다.</label>
+                <label class="cp-notice"><input type="checkbox" id="cp-use-db"> Use WaveLab DB (read-only helper; 원본 시간축 유지)</label>
                 <div class="cp-layout">
                     <div class="cp-panel">
                         <div class="cp-head" id="cp-editor-title">PYTHON SCRIPT</div>
@@ -1286,13 +1291,55 @@
                         <div id="cp-figure-tabs"></div>
                         <div id="cp-preview">Run Plot을 클릭하면 실제 Python Figure가 표시됩니다.</div>
                         <div class="cp-toolbar" style="padding:8px">
-                            <button data-cp-export="png" disabled>PNG</button><button data-cp-export="svg" disabled>SVG</button><button data-cp-export="pdf" disabled>PDF</button>
+                            <button data-cp-export="png" disabled>PNG</button><button data-cp-export="svg" disabled>SVG</button><button data-cp-export="pdf" disabled>PDF</button><button data-cp-export="html" disabled>HTML</button>
                             <span class="cp-spacer"></span><span id="cp-status" role="status">READY</span>
                         </div>
                         <div class="cp-head">CONSOLE</div>
                         <pre id="cp-console" aria-live="polite">템플릿 선택 → 코드 수정 → Run Plot</pre>
                     </div>
                 </div>
+                <dialog id="cp-table-dialog" class="cp-dialog">
+                    <h3>Data Table · Excel / CSV</h3>
+                    <p>Excel에서 복사한 셀을 붙여넣거나 CSV/XLSX를 불러오세요. 첫 행을 제목으로 사용할 수 있습니다. 표를 수정한 후 Python 배열을 삽입합니다.</p>
+                    <textarea id="cp-paste" rows="4" placeholder="20&#9;0.5&#10;40&#9;0.9"></textarea>
+                    <div class="cp-toolbar">
+                        <label><input id="cp-header" type="checkbox"> First row is header</label>
+                        <button id="cp-paste-apply">Load pasted cells</button>
+                        <button id="cp-table-import">Open CSV / XLSX</button><input id="cp-table-file" type="file" accept=".csv,.xlsx" hidden>
+                        <button id="cp-add-row">+ Row</button><button id="cp-add-column">+ Column</button>
+                    </div>
+                    <div id="cp-table-grid"></div>
+                    <p class="cp-notice">숫자 열의 빈 셀은 NaN, Text 열의 빈 셀은 빈 문자열입니다. 변수명은 중복 없는 Python 식별자여야 합니다. 최대 1000행 × 12열.</p>
+                    <div class="cp-toolbar"><button id="cp-table-insert">Insert arrays into code</button><button data-cp-close="cp-table-dialog">Close</button></div>
+                </dialog>
+                <dialog id="cp-snippet-dialog" class="cp-dialog">
+                    <h3>Snippet Library</h3><p>Matplotlib의 fig, ax가 생성된 뒤, plt.show() 이전에 코드를 추가합니다. 사용자 코드에 맞게 변수와 값을 수정하세요.</p>
+                    <select id="cp-snippet"></select><pre id="cp-snippet-preview"></pre>
+                    <div class="cp-toolbar"><button id="cp-snippet-insert">Insert snippet</button><button data-cp-close="cp-snippet-dialog">Close</button></div>
+                </dialog>
+                <dialog id="cp-my-dialog" class="cp-dialog">
+                    <h3>My Templates</h3><p>현재 스크립트를 이 브라우저의 로컬 저장소에 보관합니다. DB·Figure는 저장하지 않습니다.</p>
+                    <label>Template name<input id="cp-my-name" maxlength="80"></label>
+                    <div class="cp-toolbar"><button id="cp-my-save">Save / Update</button></div>
+                    <label>Saved templates<select id="cp-my-list" size="5"></select></label>
+                    <div class="cp-toolbar"><button id="cp-my-load">Load</button><button id="cp-my-delete">Delete</button><button data-cp-close="cp-my-dialog">Close</button></div>
+                </dialog>
+                <dialog id="cp-db-dialog" class="cp-dialog">
+                    <h3>WaveLab Database Channels</h3>
+                    <p>독립 원본 시간축 또는 명시적 기준 파라미터를 사용합니다. Ctrl/Shift로 복수 선택할 수 있습니다.</p>
+                    <div class="cp-toolbar"><button id="cp-db-refresh">Refresh</button><input id="cp-db-search" placeholder="Search parameters"></div>
+                    <select id="cp-db-list" multiple size="8" aria-label="DB parameters"></select>
+                    <div class="cp-options">
+                        <label>Start (s)<input id="cp-db-start" type="number" step="any" placeholder="Full range"></label>
+                        <label>End (s)<input id="cp-db-end" type="number" step="any" placeholder="Full range"></label>
+                        <label>Reference<select id="cp-db-reference"></select></label>
+                        <label>Method<select id="cp-db-method"><option value="linear">Linear</option><option value="nearest">Nearest</option><option value="hold-last">Hold-last</option></select></label>
+                        <label>Max gap (s)<input id="cp-db-gap" type="number" min="0" step="any" placeholder="None"></label>
+                    </div>
+                    <p class="cp-notice">Max gap은 기존 분석 정책과 동일한 가장 가까운 유효 샘플까지의 거리입니다. 범위 밖은 NaN이며, 보간 시 결측 샘플은 제외됩니다.</p>
+                    <div class="cp-toolbar"><button id="cp-db-raw">Insert independent arrays</button><button id="cp-db-align">Insert aligned arrays</button><button data-cp-close="cp-db-dialog">Close</button></div>
+                </dialog>
+                <div id="cp-tools-message" role="status" class="cp-notice"></div>
             </section>
             <!-- Plot Area -->
             <div class="plot-area" id="plot-area" style="display: none;">
@@ -2374,6 +2421,7 @@
             <div class="line-dialog-actions"><button type="button" id="reference-line-delete">Delete</button><button type="submit" style="background:#0369a1">Save / Update</button><button type="button" onclick="this.closest('dialog').close()">Close</button></div>
         </form>
     </dialog>
-    <script src="{{ url_for('static', filename='js/code-plotting.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plot-tools.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plotting.js', v='2') }}"></script>
 </body>
 </html>

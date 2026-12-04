@@ -248,33 +248,44 @@ def _measure_quality(path, name):
     return 1.0 / float(np.median(samples)), missing
 
 
+def iter_connection_chunks(conn, name, start=-np.inf, end=np.inf):
+    """Read a channel on an existing connection; never modify its schema."""
+    if np.isnan(start) or np.isnan(end) or start > end:
+        raise ValueError('Invalid time range')
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'parameters' not in tables:
+        return
+    row = conn.execute('SELECT id FROM parameters WHERE name=?', (name,)).fetchone()
+    if not row:
+        return
+    pid = row[0]
+    modern = ('channel_meta' in tables and 'channel_chunks' in tables and
+              conn.execute('SELECT 1 FROM channel_meta WHERE parameter_id=?', (pid,)).fetchone())
+    if modern:
+        rows = conn.execute('''SELECT time_data,value_data FROM channel_chunks
+            WHERE parameter_id=? AND end>=? AND start<=? ORDER BY ordinal''', (pid, start, end))
+    else:
+        rows = conn.execute('''SELECT time_data,value_data FROM timeseries
+            WHERE parameter_id=? AND level=0 ORDER BY id DESC LIMIT 1''', (pid,))
+    for tb, yb in rows:
+        if len(tb) != len(yb) or len(tb) % 8:
+            raise ValueError('Legacy dtype/length mismatch. Re-import the original source file.')
+        t, y = np.frombuffer(tb, dtype='<f8'), np.frombuffer(yb, dtype='<f8')
+        if not modern:
+            validate_arrays(t, y)
+        lo, hi = np.searchsorted(t, [start, end], side='left')
+        hi = np.searchsorted(t, end, side='right')
+        if hi > lo:
+            yield t[lo:hi], y[lo:hi]
+
+
 def iter_chunks(path, name, start=-np.inf, end=np.inf):
     if np.isnan(start) or np.isnan(end) or start > end:
         raise ValueError('Invalid time range')
     conn = sqlite3.connect(path)
     try:
         ensure_schema(conn)
-        row = conn.execute('SELECT id FROM parameters WHERE name=?', (name,)).fetchone()
-        if not row:
-            return
-        pid = row[0]
-        modern = conn.execute('SELECT 1 FROM channel_meta WHERE parameter_id=?', (pid,)).fetchone()
-        if modern:
-            rows = conn.execute('''SELECT time_data,value_data FROM channel_chunks
-                WHERE parameter_id=? AND end>=? AND start<=? ORDER BY ordinal''', (pid, start, end))
-        else:
-            rows = conn.execute('''SELECT time_data,value_data FROM timeseries
-                WHERE parameter_id=? AND level=0 ORDER BY id DESC LIMIT 1''', (pid,))
-        for tb, yb in rows:
-            if len(tb) != len(yb) or len(tb) % 8:
-                raise ValueError('Legacy dtype/length mismatch. Re-import the original source file.')
-            t, y = np.frombuffer(tb, dtype='<f8'), np.frombuffer(yb, dtype='<f8')
-            if not modern:
-                validate_arrays(t, y)
-            lo, hi = np.searchsorted(t, [start, end], side='left')
-            hi = np.searchsorted(t, end, side='right')
-            if hi > lo:
-                yield t[lo:hi], y[lo:hi]
+        yield from iter_connection_chunks(conn, name, start, end)
     finally:
         conn.close()
 
