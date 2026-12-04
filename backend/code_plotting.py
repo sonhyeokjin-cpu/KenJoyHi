@@ -31,7 +31,7 @@ class LimitedConsole(io.TextIOBase):
         return ''.join(self.parts) + ('\n[Output truncated]' if not self.remaining else '')
 
 
-def execute_plot(code, style='engineering'):
+def execute_plot(code, style='engineering', db_path=None):
     import matplotlib
     matplotlib.use('Agg', force=True)
     import matplotlib.pyplot as plt
@@ -39,6 +39,20 @@ def execute_plot(code, style='engineering'):
     import numpy as np
     import pandas as pd
     import scipy
+    import plotly.graph_objects as go
+    import plotly.express as px
+    import plotly.io as pio
+    from .plot_data import PlotData
+    interactive = []
+    original_show = pio.show
+
+    def capture_show(fig, *args, **kwargs):
+        if len(interactive) >= MAX_FIGURES:
+            raise ValueError('Too many Plotly figures.')
+        # Snapshot at show() time, including an offline Plotly.js bundle.
+        interactive.append(pio.to_html(fig, full_html=True, include_plotlyjs=True,
+                                        include_mathjax=False, config={'responsive': True}))
+
     console = LimitedConsole()
     figures = []
     total = 0
@@ -47,7 +61,8 @@ def execute_plot(code, style='engineering'):
         'presentation': 'seaborn-v0_8-whitegrid', 'dark': 'dark_background',
     }
     try:
-        with contextlib.redirect_stdout(console), contextlib.redirect_stderr(console):
+        pio.show = capture_show
+        with PlotData(db_path) as wl, contextlib.redirect_stdout(console), contextlib.redirect_stderr(console):
             with plt.style.context(styles.get(style, 'default')):
                 available = {f.name for f in font_manager.fontManager.ttflist}
                 for font in ('Malgun Gothic', 'Noto Sans CJK KR', 'NanumGothic'):
@@ -55,10 +70,10 @@ def execute_plot(code, style='engineering'):
                         plt.rcParams['font.family'] = font
                         break
                 plt.rcParams['axes.unicode_minus'] = False
-                env = {'__name__': '__main__', 'np': np, 'pd': pd, 'scipy': scipy, 'plt': plt}
+                env = {'__name__': '__main__', 'np': np, 'pd': pd, 'scipy': scipy, 'plt': plt, 'wl': wl, 'go': go, 'px': px}
                 exec(compile(code, '<Code Plotting>', 'exec'), env, env)
                 numbers = plt.get_fignums()
-                if len(numbers) > MAX_FIGURES:
+                if len(numbers) + len(interactive) > MAX_FIGURES:
                     raise ValueError(f'Maximum {MAX_FIGURES} figures per run.')
                 for number in numbers:
                     fig = plt.figure(number)
@@ -75,17 +90,25 @@ def execute_plot(code, style='engineering'):
                             raise ValueError('Figure output exceeds 24 MiB. Reduce size or data.')
                         formats[fmt] = base64.b64encode(data).decode('ascii')
                     figures.append({'name': f'Figure {number}', 'formats': formats})
+                for index, html in enumerate(interactive, 1):
+                    data = html.encode('utf-8')
+                    total += len(data)
+                    if total > MAX_OUTPUT:
+                        raise ValueError('Figure output exceeds 24 MiB. Reduce data or figure count.')
+                    figures.append({'name': f'Interactive {index}', 'formats': {
+                        'html': base64.b64encode(data).decode('ascii')}})
         return {'state': 'completed', 'console': console.value(), 'figures': figures}
     except Exception:
         return {'state': 'failed', 'console': console.value(), 'error': traceback.format_exc()[-16000:]}
     finally:
+        pio.show = original_show
         plt.close('all')
 
 
 def worker_main(input_path, output_path):
     try:
         payload = json.loads(Path(input_path).read_text(encoding='utf-8'))
-        result = execute_plot(payload['code'], payload.get('style', 'engineering'))
+        result = execute_plot(payload['code'], payload.get('style', 'engineering'), payload.get('db_path'))
     except Exception:
         result = {'state': 'failed', 'error': traceback.format_exc()[-16000:]}
     Path(output_path).write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
@@ -99,13 +122,35 @@ def register_plotting(app):
     import tempfile
     import threading
     import time
-    from flask import Blueprint, jsonify, request
+    from flask import Blueprint, jsonify, request, g
+    from .db import DB_PATH
+    from .plot_data import PlotData
 
     bp = Blueprint('code_plotting', __name__, url_prefix='/api/code-plotting')
     token = secrets.token_urlsafe(32)
     lock = threading.RLock()
     jobs = {}
+    importing = False
     allowed_hosts = {'127.0.0.1:9840', 'localhost:9840', '[::1]:9840'}
+
+    @app.before_request
+    def guard_dataset_replacement():
+        nonlocal importing
+        if request.path != '/api/upload' or request.method != 'POST':
+            return
+        with lock:
+            if importing or any(j.get('uses_db') and j['process'] is not None for j in jobs.values()):
+                return jsonify(error='Stop the DB-enabled Code Plotting job before importing a dataset.'), 409
+            importing = True
+            g.code_plot_import = True
+
+    @app.teardown_request
+    def release_dataset_replacement(error):
+        nonlocal importing
+        if getattr(g, 'code_plot_import', False):
+            with lock:
+                importing = False
+            g.code_plot_import = False
 
     @bp.before_request
     def local_only():
@@ -133,6 +178,75 @@ def register_plotting(app):
     @bp.get('/session')
     def session():
         return jsonify(token=token)
+
+    @bp.get('/channels')
+    def channels():
+        with lock:
+            if importing:
+                return jsonify(error='Dataset import is in progress.'), 409
+            try:
+                if not Path(DB_PATH).is_file():
+                    return jsonify(channels=[])
+                with PlotData(DB_PATH) as data:
+                    return jsonify(channels=data.channels())
+            except Exception as exc:
+                return jsonify(error=str(exc)), 400
+
+    @bp.post('/table')
+    def import_table():
+        # Isolated table import: never changes WaveLab database.
+        import csv
+        import zipfile
+        file = request.files.get('file')
+        if file is None:
+            return jsonify(error='Choose a CSV or XLSX file.'), 400
+        raw = file.stream.read(2 * 1024 * 1024 + 1)
+        if len(raw) > 2 * 1024 * 1024:
+            return jsonify(error='Table file limit is 2 MiB.'), 400
+        try:
+            ext = Path(file.filename or '').suffix.lower()
+            if ext == '.csv':
+                reader = csv.reader(io.StringIO(raw.decode('utf-8-sig'), newline=''))
+                rows = []
+                for row in reader:
+                    rows.append(row)
+                    if len(rows) > 1001 or len(row) > 12:
+                        raise ValueError('Maximum 1000 data rows plus header and 12 columns.')
+            elif ext == '.xlsx':
+                from openpyxl import load_workbook
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    if sum(i.file_size for i in archive.infolist()) > 20 * 1024 * 1024:
+                        raise ValueError('Expanded XLSX exceeds 20 MiB.')
+                book = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+                try:
+                    sheet = book.worksheets[0]
+                    rows = []
+                    if (sheet.max_row or 0) > 1001 or (sheet.max_column or 0) > 12:
+                        raise ValueError('Maximum 1000 data rows plus header and 12 columns.')
+                    for row in sheet.iter_rows(max_row=1002, max_col=13, values_only=True):
+                        if len(rows) >= 1001 and any(v is not None for v in row):
+                            raise ValueError('Too many rows.')
+                        if row[12] is not None:
+                            raise ValueError('Too many columns.')
+                        if len(rows) < 1001:
+                            rows.append(['' if v is None else str(v) for v in row[:12]])
+                    while rows and not any(rows[-1]):
+                        rows.pop()
+                finally:
+                    book.close()
+            else:
+                raise ValueError('Only UTF-8 CSV and XLSX are supported.')
+            if not rows:
+                raise ValueError('Empty table.')
+            while rows and all(not row or not row[-1] for row in rows):
+                if not any(rows):
+                    break
+                rows = [row[:-1] for row in rows]
+            if any(len(cell) > 1000 for row in rows for cell in row):
+                raise ValueError('Cell text exceeds 1000 characters.')
+            return jsonify(rows=rows)
+        except Exception as exc:
+            return jsonify(error=str(exc)), 400
 
     def supervise(job_id, proc, directory, output):
         try:
@@ -170,14 +284,19 @@ def register_plotting(app):
         code = payload.get('code')
         if not isinstance(code, str) or not code.strip() or len(code.encode('utf-8')) > MAX_CODE:
             return jsonify(error='Enter Python code (maximum 128 KiB).'), 400
+        uses_db = payload.get('use_db') is True
         with lock:
+            if uses_db and importing:
+                return jsonify(error='Dataset import is in progress.'), 409
+            if uses_db and not Path(DB_PATH).is_file():
+                return jsonify(error='No WaveLab database loaded.'), 400
             if any(j['process'] is not None for j in jobs.values()):
                 return jsonify(error='A plot is already running. Stop it first.'), 409
             jobs.clear()
             directory = tempfile.TemporaryDirectory(prefix='wavelab-plot-')
             inp = Path(directory.name) / 'input.json'
             out = Path(directory.name) / 'output.json'
-            inp.write_text(json.dumps({'code': code, 'style': payload.get('style')}), encoding='utf-8')
+            inp.write_text(json.dumps({'code': code, 'style': payload.get('style'), 'db_path': str(Path(DB_PATH).resolve()) if uses_db else None}), encoding='utf-8')
             command = [sys.executable]
             if not getattr(sys, 'frozen', False):
                 command.append(str(Path(__file__).resolve().parents[1] / 'app.py'))
@@ -191,7 +310,7 @@ def register_plotting(app):
                 directory.cleanup()
                 return jsonify(error=str(exc)), 500
             job_id = secrets.token_urlsafe(18)
-            jobs[job_id] = {'state': 'running', 'process': proc, 'started': time.monotonic()}
+            jobs[job_id] = {'state': 'running', 'process': proc, 'started': time.monotonic(), 'uses_db': uses_db}
             threading.Thread(target=supervise, args=(job_id, proc, directory, out), daemon=True).start()
             return jsonify(id=job_id, state='running'), 202
 
