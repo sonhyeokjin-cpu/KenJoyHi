@@ -1078,6 +1078,7 @@
             #alignment-toolbar-group { margin-left:auto; flex:0 0 auto; border-right:0; padding-right:0; }
         #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='1') }}">
 </head>
 <body>
     <!-- WaveLab startup sequence -->
@@ -1116,6 +1117,7 @@
             <div class="sidebar-tabs">
                 <div class="tab active" data-tab="file">Data Base</div>
                 <div class="tab" data-tab="plot">Parameters</div>
+                <div class="tab" data-tab="code">Code Plotting</div>
             </div>
             
             <div class="tab-content">
@@ -1194,6 +1196,11 @@
                         <!-- Parameters will be populated here -->
                     </div>
                 </div>
+                <div class="tab-pane" id="code-tab">
+                    <div class="sidebar-section-label">PLOT TEMPLATE GALLERY</div>
+                    <input id="code-template-search" type="search" placeholder="Search chart templates" aria-label="Search chart templates">
+                    <div id="code-template-list">Loading templates…</div>
+                </div>
             </div>
         </div>
 
@@ -1248,6 +1255,45 @@
                 </div>
             </div>
 
+            <section id="code-workspace" hidden aria-label="Code Plotting workspace">
+                <div class="cp-toolbar">
+                    <button id="cp-run">▶ Run Plot</button><button id="cp-stop" disabled>■ Stop</button>
+                    <button id="cp-reset">Reset Example</button><button id="cp-open">Open .py</button>
+                    <input id="cp-file" type="file" accept=".py,.txt" hidden style="display:none">
+                    <button id="cp-save">Save .py</button>
+                    <span class="cp-spacer"></span>
+                    <label>Style <select id="cp-style"><option value="engineering">Engineering</option><option value="publication">Publication</option><option value="presentation">Presentation</option><option value="dark">Dark Lab</option></select></label>
+                </div>
+                <label class="cp-notice"><input type="checkbox" id="cp-trusted"> 신뢰할 수 있는 로컬 Python 코드임을 확인합니다. 실행 코드에는 현재 사용자 권한이 있으며 완전한 보안 샌드박스가 아닙니다.</label>
+                <div class="cp-layout">
+                    <div class="cp-panel">
+                        <div class="cp-head" id="cp-editor-title">PYTHON SCRIPT</div>
+                        <div id="cp-editor"><textarea id="cp-text" spellcheck="false" aria-label="Python code"></textarea></div>
+                        <div class="cp-options">
+                            <label>Title<input id="cp-title"></label>
+                            <label>X Label<input id="cp-xlabel"></label>
+                            <label>Y Label<input id="cp-ylabel"></label>
+                            <label>Color<input id="cp-color" type="color" value="#2166ac"></label>
+                            <label>Line Width<input id="cp-linewidth" type="number" min="0.1" max="20" step="0.1" value="1.5"></label>
+                            <label>Marker Size<input id="cp-marker" type="number" min="1" max="1000" value="45"></label>
+                            <label>Grid<select id="cp-grid"><option value="True">On</option><option value="False">Off</option></select></label>
+                            <button id="cp-apply">Apply to Code</button>
+                        </div>
+                        <div class="cp-notice" style="padding:8px">템플릿의 [1] DATA INPUT과 [2] PLOT OPTIONS를 수정하세요. Apply to Code는 등록된 변수 선언만 변경합니다.</div>
+                    </div>
+                    <div class="cp-panel">
+                        <div class="cp-head">FIGURE PREVIEW</div>
+                        <div id="cp-figure-tabs"></div>
+                        <div id="cp-preview">Run Plot을 클릭하면 실제 Python Figure가 표시됩니다.</div>
+                        <div class="cp-toolbar" style="padding:8px">
+                            <button data-cp-export="png" disabled>PNG</button><button data-cp-export="svg" disabled>SVG</button><button data-cp-export="pdf" disabled>PDF</button>
+                            <span class="cp-spacer"></span><span id="cp-status" role="status">READY</span>
+                        </div>
+                        <div class="cp-head">CONSOLE</div>
+                        <pre id="cp-console" aria-live="polite">템플릿 선택 → 코드 수정 → Run Plot</pre>
+                    </div>
+                </div>
+            </section>
             <!-- Plot Area -->
             <div class="plot-area" id="plot-area" style="display: none;">
                 <!-- Charts will be added here -->
@@ -1469,7 +1515,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261204-version-a-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261204-code-plotting-v1') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2328,5 +2374,6 @@
             <div class="line-dialog-actions"><button type="button" id="reference-line-delete">Delete</button><button type="submit" style="background:#0369a1">Save / Update</button><button type="button" onclick="this.closest('dialog').close()">Close</button></div>
         </form>
     </dialog>
+    <script src="{{ url_for('static', filename='js/code-plotting.js', v='1') }}"></script>
 </body>
 </html>

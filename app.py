@@ -1,3 +1,10 @@
+# Worker dispatch must precede Flask/DB/log initialization, including frozen builds.
+import sys
+if __name__ == '__main__' and len(sys.argv) == 4 and sys.argv[1] == '--wavelab-plot-worker':
+    from backend.code_plotting import worker_main
+    worker_main(sys.argv[2], sys.argv[3])
+    raise SystemExit(0)
+
 from flask import Flask, render_template, request, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
 from flask_cors import CORS
@@ -123,6 +130,8 @@ app = Flask(__name__,
            static_folder=static_folder,
            template_folder=template_folder)
 CORS(app)
+from backend.code_plotting import register_plotting
+register_plotting(app)
 
 # 지연 로딩을 위한 모듈 캐시
 _module_cache = {}
@@ -1153,6 +1162,7 @@ def shutdown_server():
                 logger.error(f"Error during cleanup: {str(e)}")
             
             # 강제 종료
+            app.extensions['code_plotting_stop']()
             os._exit(0)
         
         import threading
@@ -1197,6 +1207,7 @@ def check_heartbeat():
                     logger.error(f"Error during cleanup: {str(e)}")
                 
                 # 강제 종료
+                app.extensions['code_plotting_stop']()
                 os._exit(0)
             
             time.sleep(heartbeat_check_interval)
