@@ -134,6 +134,7 @@ function installStatisticsPanel(chart) {
     const panel=document.createElement('div');
     panel.className='chart-statistics-overlay';
     panel.hidden=true; panel.title='Drag to move Min/Max statistics';
+    panel.setAttribute('draggable','false');
     chart.plot.over.appendChild(panel);
     chart.statsPanel=panel;
     let drag=null;
@@ -249,7 +250,6 @@ function drawChartAnnotations(plot, chartId, background) {
         chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
         const stats = chart.statistics.results;
         const markers = [];
-        let row = 0;
         ctx.textAlign = 'left';
         for (const result of stats) {
             const seriesIndex = chart.parameters.indexOf(result.parameter) + 1;
@@ -270,7 +270,6 @@ function drawChartAnnotations(plot, chartId, background) {
         for (const {x,y,color,hollow} of markers.sort((a,b) => Number(a.hollow) - Number(b.hollow))) {
             ctx.beginPath(); ctx.arc(x,y,4.5*px,0,Math.PI*2);
             if (hollow) {
-                ctx.strokeStyle='#fff'; ctx.lineWidth=1.5*px; ctx.stroke();
                 ctx.strokeStyle=color; ctx.lineWidth=1.5*px; ctx.stroke();
             } else {
                 ctx.fillStyle=color; ctx.fill();
@@ -1857,6 +1856,8 @@ function showContextMenu(event, chartId) {
     menu.style.left = `${event.clientX}px`;
     menu.style.top = `${event.clientY}px`;
     menu.style.display = 'block';
+    menu.style.left = Math.max(0, Math.min(event.clientX, window.innerWidth-menu.offsetWidth))+'px';
+    menu.style.top = Math.max(0, Math.min(event.clientY, window.innerHeight-menu.offsetHeight))+'px';
 
     // Hide on next click
     setTimeout(() => {
@@ -3370,7 +3371,7 @@ function queueStatisticsRefresh(chart){
     if(!chart?.statisticsEnabled)return;
     clearTimeout(chart.statsTimer);
     chart.statisticsVersion=(chart.statisticsVersion||0)+1;
-    chart.statsTimer=setTimeout(()=>{if(charts.includes(chart)&&chart.statisticsEnabled)performMinMaxAnalysis(chart.id);},250);
+    chart.statsTimer=setTimeout(()=>{if(charts.includes(chart)&&chart.statisticsEnabled&&chart.parameters.length)performMinMaxAnalysis(chart.id);},250);
 }
 async function performMinMaxAnalysis(chartId) {
     const chart = charts.find(c => c.id === chartId);
@@ -3398,6 +3399,7 @@ async function performMinMaxAnalysis(chartId) {
 }
 minmaxBtn.addEventListener('click', () => {
     const targets=selectedStatisticsCharts();
+    if(!targets.length)return;
     const enable=!targets.every(c=>c.statisticsEnabled);
     for(const chart of targets){
         chart.statisticsEnabled=enable;
