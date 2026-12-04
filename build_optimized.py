@@ -39,6 +39,10 @@ REQUIRED_FILES = (
     "templates/index.html",
     "static/css/styles.css",
     "static/js/main.js",
+    "static/js/code-plotting.js",
+    "static/js/code-plot-templates.json",
+    "static/css/code-plotting.css",
+    "backend/code_plotting.py",
     "static/js/uPlot.iife.min.js",
     "static/js/html2canvas.min.js",
     "static/js/uPlot.min.css",
@@ -51,8 +55,11 @@ REQUIRED_FILES = (
 
 # NumPy는 PyInstaller 기본 hook으로 수집되지만, SciPy/h5py는 플랫폼별
 # 바이너리와 데이터 파일 누락 가능성이 있어 collect-all을 사용합니다.
-COLLECT_ALL_PACKAGES = ("numpy", "scipy", "h5py", "pandas")
+COLLECT_ALL_PACKAGES = ("numpy", "scipy", "h5py", "pandas", "matplotlib")
 HIDDEN_IMPORTS = (
+    "matplotlib.backends.backend_agg",
+    "matplotlib.backends.backend_svg",
+    "matplotlib.backends.backend_pdf",
     "numpy.f2py",
     "numpy.linalg.lapack_lite",
     "scipy._lib.array_api_compat",
@@ -158,6 +165,7 @@ def check_python_dependencies() -> bool:
         ("scipy", "scipy"),
         ("h5py", "h5py"),
         ("pandas", "pandas"),
+        ("matplotlib", "matplotlib"),
         ("PIL", "Pillow"),
         ("werkzeug", "werkzeug"),
         ("jinja2", "Jinja2"),
