@@ -366,20 +366,26 @@ def ensure_time_segments_table():
                 end REAL NOT NULL
             )
         ''')
+        if 'color' not in {row[1] for row in c.execute('PRAGMA table_info(time_segments)')}:
+            c.execute("ALTER TABLE time_segments ADD COLUMN color TEXT NOT NULL DEFAULT '#808080'")
         conn.commit()
     finally:
         conn.close()
 
-def save_time_segment(name, start, end):
+def save_time_segment(name, start, end, color='#808080'):
+    if not isinstance(color, str) or len(color) != 7 or color[0] != '#' or any(ch not in '0123456789abcdefABCDEF' for ch in color[1:]):
+        raise ValueError('Invalid segment color')
+    if not np.isfinite(start) or not np.isfinite(end) or start >= end:
+        raise ValueError('Invalid segment time range')
     """Save a time segment to the database."""
     ensure_time_segments_table()
     conn = sqlite3.connect(DB_PATH)
     try:
         c = conn.cursor()
         c.execute('''
-            INSERT INTO time_segments (name, start, end)
-            VALUES (?, ?, ?)
-        ''', (name, start, end))
+            INSERT INTO time_segments (name, start, end, color)
+            VALUES (?, ?, ?, ?)
+        ''', (name, start, end, color))
         conn.commit()
     finally:
         conn.close()
@@ -390,9 +396,9 @@ def get_time_segments():
     conn = sqlite3.connect(DB_PATH)
     try:
         c = conn.cursor()
-        c.execute('SELECT id, name, start, end FROM time_segments ORDER BY id DESC')
+        c.execute('SELECT id, name, start, end, color FROM time_segments ORDER BY id DESC')
         segments = c.fetchall()
-        return [{'id': row[0], 'name': row[1], 'start': row[2], 'end': row[3]} for row in segments]
+        return [{'id': row[0], 'name': row[1], 'start': row[2], 'end': row[3], 'color': row[4]} for row in segments]
     finally:
         conn.close()
 
