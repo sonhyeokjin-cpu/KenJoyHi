@@ -50,8 +50,11 @@ def execute_plot(code, style='engineering', db_path=None):
         if len(interactive) >= MAX_FIGURES:
             raise ValueError('Too many Plotly figures.')
         # Snapshot at show() time, including an offline Plotly.js bundle.
-        interactive.append(pio.to_html(fig, full_html=True, include_plotlyjs=True,
-                                        include_mathjax=False, config={'responsive': True}))
+        html = pio.to_html(fig, full_html=True, include_plotlyjs=True,
+                           include_mathjax=False, config={'responsive': True})
+        if sum(len(item.encode('utf-8')) for item in interactive) + len(html.encode('utf-8')) > MAX_OUTPUT:
+            raise ValueError('Interactive output exceeds 24 MiB.')
+        interactive.append(html)
 
     console = LimitedConsole()
     figures = []
@@ -238,10 +241,9 @@ def register_plotting(app):
                 raise ValueError('Only UTF-8 CSV and XLSX are supported.')
             if not rows:
                 raise ValueError('Empty table.')
-            while rows and all(not row or not row[-1] for row in rows):
-                if not any(rows):
-                    break
-                rows = [row[:-1] for row in rows]
+            if ext == '.xlsx':
+                while rows and rows[0] and all(not row[-1] for row in rows):
+                    rows = [row[:-1] for row in rows]
             if any(len(cell) > 1000 for row in rows for cell in row):
                 raise ValueError('Cell text exceeds 1000 characters.')
             return jsonify(rows=rows)
