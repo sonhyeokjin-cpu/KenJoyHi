@@ -68,6 +68,7 @@ HIDDEN_IMPORTS = (
     "openpyxl.cell._writer",
     "sqlite3",
     "PIL._imaging",
+    "defusedxml",
     "matplotlib.backends.backend_agg",
     "matplotlib.backends.backend_svg",
     "matplotlib.backends.backend_pdf",
@@ -148,7 +149,7 @@ def check_requirements(require_monaco=False) -> bool:
         print("Local Monaco resources verified.")
     # Audit application's authored HTML/CSS/JS (not bundled third-party code).
     import re
-    for name in ("templates/index.html", "static/css/styles.css",
+    for name in ("templates/index.html", "static/css/styles.css", "static/css/code-plotting.css",
                  "static/js/main.js", "static/js/code-plotting.js", "static/js/code-plot-tools.js"):
         source = (PROJECT_ROOT / name).read_text(encoding="utf-8")
         pattern = r"""(?:\b(?:src|href)\s*=\s*['"](?:https?:)?//|url\(\s*['"]?(?:https?:)?//|fetch\(\s*['"]https?://|@import\s*['"]https?://)"""
@@ -173,6 +174,7 @@ def check_python_dependencies() -> bool:
         ("matplotlib", "matplotlib"),
         ("plotly", "plotly"),
         ("openpyxl", "openpyxl"),
+        ("defusedxml", "defusedxml"),
         ("PIL", "Pillow"),
         ("werkzeug", "werkzeug"),
         ("jinja2", "Jinja2"),
@@ -274,18 +276,9 @@ def build_executable(mode: str) -> bool:
     print(f"Building {mode} executable...")
     print(" ".join(command))
 
-    result = subprocess.run(
-        command,
-        cwd=PROJECT_ROOT,
-        text=True,
-        capture_output=True,
-    )
-    if result.stdout:
-        print(result.stdout)
+    result = subprocess.run(command, cwd=PROJECT_ROOT)
     if result.returncode != 0:
         print("❌ PyInstaller build failed")
-        if result.stderr:
-            print(result.stderr)
         return False
 
     print("✅ PyInstaller build completed")
@@ -401,8 +394,8 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             token = json.loads(call(prefix + "/session"))["token"]
             boundary = "WaveLabSmokeBoundary"
             def upload(path, name, data, token=None):
-                body = (f"--{boundary}\\r\\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\\r\\n"
-                        "Content-Type: application/octet-stream\\r\\n\\r\\n").encode() + data + f"\\r\\n--{boundary}--\\r\\n".encode()
+                body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+                        "Content-Type: application/octet-stream\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
                 return json.loads(call(path, token=token, body=body,
                                        content_type="multipart/form-data; boundary=" + boundary))
             import io
@@ -416,7 +409,7 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             result = upload(prefix + "/table", "smoke.xlsx", buffer.getvalue(), token)
             if result.get("rows") != [["x", "y"], ["1", "2"]]:
                 raise RuntimeError("XLSX parser smoke failed.")
-            upload("/api/upload", "smoke.csv", b"Time,A,B\\n001 00:00:00.000000,1,2\\n001 00:00:01.000000,3,4\\n001 00:00:02.000000,5,6\\n")
+            upload("/api/upload", "smoke.csv", b"Time,A,B\n001 00:00:00.000000,1,2\n001 00:00:01.000000,3,4\n001 00:00:02.000000,5,6\n")
             if not {"A", "B"}.issubset(json.loads(call(prefix + "/channels", token=token))["channels"]):
                 raise RuntimeError("DB channels smoke failed.")
             code = """import numpy as np
@@ -442,7 +435,7 @@ go.Figure(go.Scatter(x=t, y=a)).show()
                 formats = [f["formats"] for f in state["figures"]]
                 if len(formats) != 2 or not all(k in formats[0] for k in ("png", "svg", "pdf")):
                     raise RuntimeError("Missing Matplotlib outputs.")
-                if not base64.b64decode(formats[0]["png"]).startswith(b"\\x89PNG"):
+                if not base64.b64decode(formats[0]["png"]).startswith(b"\x89PNG"):
                     raise RuntimeError("Invalid PNG.")
                 if b"Plotly.newPlot" not in base64.b64decode(formats[1]["html"]):
                     raise RuntimeError("Invalid Plotly HTML.")
@@ -476,10 +469,7 @@ def create_offline_checklist(
 ) -> Path:
     """빌드 결과와 자동 검증 결과를 JSON으로 기록합니다."""
     checklist_path = DIST_DIR / "offline_checklist.json"
-    monaco_loader = (
-        PROJECT_ROOT
-        / "static/js/monaco-editor/v0.52.2/min/vs/loader.js"
-    )
+    from download_monaco import DEST, REQUIRED
     payload = {
         "application": APP_NAME,
         "build_mode": mode,
@@ -487,7 +477,7 @@ def create_offline_checklist(
         "static_assets_bundled": True,
         "templates_bundled": True,
         "fonts_bundled": True,
-        "monaco_full_tree_detected": monaco_loader.is_file(),
+        "monaco_required_assets_detected": all((DEST / name).is_file() for name in REQUIRED),
         "database_location": "data/timeseries.db beside the executable",
         "upload_location": "uploads/ beside the executable",
         "runtime_smoke_test": runtime_test_passed,
@@ -531,7 +521,7 @@ def main() -> int:
     if not check_requirements(args.require_monaco) or not check_python_dependencies():
         return 1
 
-    if os.name != 'nt':
+    if os.name != 'nt' or sys.version_info[:2] != (3, 11) or sys.maxsize <= 2**32:
         print('Build Windows EXE on Windows x64 with Python 3.11.')
         return 1
     try:
