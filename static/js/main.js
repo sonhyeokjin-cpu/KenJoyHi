@@ -1102,6 +1102,8 @@ async function loadParameters() {
                                 text: text,
                                 forceMoveMarkers: true
                             }]);
+                        } else if (typeof editor.insertText === 'function') {
+                            editor.insertText(text);
                         } else if (typeof editor.getValue === 'function' && typeof editor.setValue === 'function') {
                             editor.setValue(editor.getValue() + text);
                         }
