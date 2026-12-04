@@ -876,8 +876,10 @@ def api_save_time_segment():
         if not name or start is None or end is None:
             return jsonify({'error': 'Missing required fields'}), 400
         db_module = get_backend_module('db')
-        db_module['save_time_segment'](name, float(start), float(end))
+        db_module['save_time_segment'](name, float(start), float(end), data.get('color', '#808080'))
         return jsonify({'success': True})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error saving time segment: {str(e)}")
         return jsonify({'error': str(e)}), 500

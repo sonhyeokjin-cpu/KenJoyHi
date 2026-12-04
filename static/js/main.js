@@ -12,6 +12,129 @@ let scatterChart = null;  // Scatter 차트 인스턴스
 let isRestoringLayout = false; // 차트 레이아웃 복원 중인지 여부 플래그
 let isFixedScale = false; // Fixed Scale 토글 상태
 let isRelativeX = localStorage.getItem('wavelab-relative-x') === 'true';
+let isIrigTime = localStorage.getItem('wavelab-irig-time') === 'true';
+let showTimeSegments = localStorage.getItem('wavelab-show-segments') === 'true';
+let sourceClockStart = null;
+let timeSegments = [];
+let segmentRequestVersion = 0;
+const segmentColors = ['#808080','#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#14b8a6','#06b6d4','#0ea5e9','#2563eb','#6366f1','#8b5cf6','#d946ef','#ec4899'];
+function safeSegmentColor(color) {
+    return /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#808080';
+}
+function formatIrigTime(value) {
+    if (!Number.isFinite(sourceClockStart) || !Number.isFinite(value)) return '--';
+    const ticks = ((Math.round((sourceClockStart + value) * 10) % 864000) + 864000) % 864000;
+    const pad = n => String(n).padStart(2, '0');
+    return pad(Math.floor(ticks / 36000)) + ':' + pad(Math.floor(ticks / 600) % 60) + ':' + pad(Math.floor(ticks / 10) % 60) + '.' + ticks % 10;
+}
+async function refreshTimeSegments() {
+    const version = ++segmentRequestVersion;
+    try {
+        const response = await fetch('/api/time_segment');
+        if (!response.ok) throw new Error('Unable to load time segments');
+        const data = await response.json();
+        if (version !== segmentRequestVersion) return;
+        timeSegments = Array.isArray(data) ? data : [];
+        redrawRelativeXAxis();
+    } catch (error) { console.warn(error); }
+}
+function setSegmentColor(color) {
+    const input = document.getElementById('segment-color');
+    const tile = document.getElementById('segment-color-tile');
+    const palette = document.getElementById('segment-palette');
+    input.value = safeSegmentColor(color);
+    tile.style.backgroundColor = input.value;
+    tile.title = input.value;
+    palette.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.color === input.value)));
+    palette.hidden = true;
+    tile.setAttribute('aria-expanded', 'false');
+}
+function initSegmentPalette() {
+    const tile = document.getElementById('segment-color-tile');
+    const palette = document.getElementById('segment-palette');
+    if (!tile || !palette) return;
+    segmentColors.forEach(color => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.color = color;
+        button.title = color;
+        button.setAttribute('aria-label', color);
+        button.style.backgroundColor = color;
+        button.onclick = () => setSegmentColor(color);
+        palette.appendChild(button);
+    });
+    tile.onclick = () => {
+        palette.hidden = !palette.hidden;
+        tile.setAttribute('aria-expanded', String(!palette.hidden));
+    };
+    setSegmentColor('#808080');
+}
+function drawChartAnnotations(plot, chartId, background) {
+    const chart = charts.find(c => c.id === chartId);
+    const { left, top, width, height } = plot.bbox;
+    const min = plot.scales.x.min, max = plot.scales.x.max;
+    if (!chart || !chart.parameters.length || !Number.isFinite(min) || !Number.isFinite(max) || max <= min || width <= 0 || height <= 0) return;
+    const ctx = plot.ctx, px = window.devicePixelRatio || 1;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
+    ctx.font = '600 ' + 11 * px + 'px sans-serif';
+    ctx.textBaseline = 'middle';
+    const segments = showTimeSegments ? timeSegments.filter(seg => Number(seg.end) > min && Number(seg.start) < max) : [];
+    for (const seg of segments) {
+        const x = plot.valToPos(Math.max(min, Number(seg.start)), 'x', true);
+        const right = plot.valToPos(Math.min(max, Number(seg.end)), 'x', true);
+        const color = safeSegmentColor(seg.color);
+        if (background) {
+            ctx.fillStyle = hexToRgba(color, 0.18);
+            ctx.fillRect(x, top, right - x, height);
+        } else {
+            const w = Math.min(right - x, ctx.measureText(String(seg.name)).width + 12 * px);
+            if (w < 8 * px) continue;
+            const labelX = x + (right - x - w) / 2;
+            ctx.fillStyle = 'rgba(15,23,42,0.78)';
+            ctx.fillRect(labelX, top + 3 * px, w, 18 * px);
+            ctx.fillStyle = '#fff';
+            ctx.textAlign = 'center';
+            ctx.save();
+            ctx.beginPath(); ctx.rect(labelX + 2 * px, top, Math.max(0,w - 4 * px), 24 * px); ctx.clip();
+            ctx.fillText(String(seg.name), labelX + w / 2, top + 12 * px);
+            ctx.restore();
+        }
+    }
+    if (!background && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
+        chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
+        const stats = chart.statistics.results;
+        const markers = [];
+        let row = 0;
+        ctx.textAlign = 'left';
+        for (const result of stats) {
+            for (const [time, value, color] of [[result.min_time,result.min,'#1565ff'],[result.max_time,result.max,'#ef2020']]) {
+                if (!Number.isFinite(time) || !Number.isFinite(value)) continue;
+                const seriesIndex = chart.parameters.indexOf(result.parameter) + 1;
+                const scale = plot.series[seriesIndex]?.scale || 'y';
+                const x = plot.valToPos(time,'x',true), y = plot.valToPos(value,scale,true);
+                if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+                markers.push({x,y,color});
+            }
+            const fmt = n => Number.isFinite(n) ? n.toFixed(6) : '--';
+            const label = result.parameter + '  Min: ' + fmt(result.min) + '  Max: ' + fmt(result.max) + '  Average: ' + fmt(result.average);
+            const y = top + (segments.length ? 25 : 3)*px + row*19*px;
+            const boxWidth = Math.min(width-6*px,ctx.measureText(label).width+12*px);
+            if (boxWidth > 0) {
+                ctx.fillStyle='rgba(255,255,255,0.86)';
+                ctx.fillRect(left+3*px,y,boxWidth,18*px);
+                ctx.fillStyle='#0f172a';
+                ctx.fillText(label,left+8*px,y+9*px,Math.max(1,boxWidth-10*px));
+            }
+            row++;
+        }
+        for (const {x,y,color} of markers) {
+            ctx.beginPath(); ctx.arc(x,y,5*px,0,Math.PI*2);
+            ctx.fillStyle=color; ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=1.5*px; ctx.stroke();
+        }
+    }
+    ctx.restore();
+}
 let isShowDescription = false; // Show Description 토글 상태
 let lineAlphaPercent = 0; // 라인 투명도 (% 0~100)
 let alignmentPolicy = localStorage.getItem('wavelab-alignment-policy') || 'linear';
@@ -92,6 +215,7 @@ function relativeXOrigin(plot) {
 
 function formatXAxisValues(plot, ticks) {
     if (!ticks || ticks.length === 0) return ticks;
+    if (isIrigTime) return ticks.map(value => formatIrigTime(Number(value)));
     const displayed = ticks.map(value => Number(value) - relativeXOrigin(plot));
     const interval = displayed.length > 1 ? Math.abs(displayed[1] - displayed[0]) : 0;
     let decimals = 0;
@@ -106,13 +230,14 @@ function formatXAxisValues(plot, ticks) {
 
 function formatCursorTime(plot, value) {
     if (value == null || !Number.isFinite(Number(value))) return '--';
+    if (isIrigTime) return formatIrigTime(Number(value));
     const displayed = Number(value) - relativeXOrigin(plot);
     return displayed.toFixed(3);
 }
 
 function redrawRelativeXAxis() {
     charts.forEach(chart => {
-        if (typeof chart.plot?.redraw === 'function') chart.plot.redraw(false, false);
+        if (typeof chart.plot?.redraw === 'function') chart.plot.redraw(false, true);
     });
 }
 
@@ -175,8 +300,7 @@ const fftBtn = document.getElementById('fft-btn');
 const scatterBtn = document.getElementById('scatter-btn');
 const plotArea = document.getElementById('plot-area');
 const parametersList = document.getElementById('parameters-list');
-const minmaxInfoText = document.getElementById('minmax-info-text');
-const minmaxStatus = document.getElementById('minmax-status');
+
 const fftPopup = document.getElementById('fft-popup');
 const fftChartElement = document.getElementById('fft-chart');
 const scatterPopup = document.getElementById('scatter-popup');
@@ -1056,11 +1180,12 @@ window.addEventListener('DOMContentLoaded', () => {
                         if (selectedChart) {
                             const chart = charts.find(c => c.id === selectedChart);
                             if (chart && chart.plot && chart.plot.scales && chart.plot.scales.x) {
-                                min = Math.round(chart.plot.scales.x.min);
-                                max = Math.round(chart.plot.scales.x.max);
+                                min = chart.plot.scales.x.min;
+                                max = chart.plot.scales.x.max;
                             }
                         }
                         nameInput.value = '';
+                        setSegmentColor('#808080');
                         startInput.value = min;
                         endInput.value = max;
                         popup.style.display = 'flex';
@@ -1076,10 +1201,12 @@ window.addEventListener('DOMContentLoaded', () => {
                                 body: JSON.stringify({
                                     name: nameInput.value,
                                     start: Number(startInput.value),
-                                    end: Number(endInput.value)
+                                    end: Number(endInput.value),
+                                    color: document.getElementById('segment-color').value
                                 })
                             }).then(res => res.json()).then(data => {
                                 if (data.success) {
+                                    refreshTimeSegments();
                                     popup.style.display = 'none';
                                 } else {
                                     alert('세그먼트 저장 실패: ' + (data.error || 'Unknown error'));
@@ -1112,8 +1239,8 @@ window.addEventListener('DOMContentLoaded', () => {
                             listDiv.style.marginTop = '10px';
                             listDiv.innerHTML = segments.map(seg =>
                                 `<div class="segment-item" style="display: flex; align-items: center; margin-bottom: 8px; gap: 8px;">
-                                    <button class="btn segment-select-btn" data-start="${seg.start}" data-end="${seg.end}" style="flex: 1;">${seg.name} (${Math.round(seg.start)} ~ ${Math.round(seg.end)}s)</button>
-                                    <button class="btn segment-delete-btn" data-id="${seg.id}" data-name="${seg.name}" style="background-color: #dc3545; color: white; padding: 4px 8px; font-size: 0.8em;">삭제</button>
+                                    <button class="btn segment-select-btn" data-start="${seg.start}" data-end="${seg.end}" style="flex: 1;">${escapeHtml(seg.name)} (${Math.round(seg.start)} ~ ${Math.round(seg.end)}s)</button>
+                                    <button class="btn segment-delete-btn" data-id="${seg.id}" data-name="${escapeHtml(seg.name)}" style="background-color: #dc3545; color: white; padding: 4px 8px; font-size: 0.8em;">삭제</button>
                                 </div>`
                             ).join('');
                             popup.querySelector('.popup-content').appendChild(listDiv);
@@ -1155,6 +1282,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                             method: 'DELETE'
                                         }).then(res => res.json()).then(data => {
                                             if (data.success) {
+                                                refreshTimeSegments();
                                                 // 삭제된 세그먼트를 목록에서 제거
                                                 btn.closest('.segment-item').remove();
                                                 // 목록이 비어있으면 팝업 닫기
@@ -1469,6 +1597,7 @@ function createChart() {
                 labelSize: 0,
                 labelGap: 0,
                 padding: 0,
+                space: () => isIrigTime ? 90 : 50,
                 values: formatXAxisValues
             },
             { scale: 'y', label: '', stroke: '#2196F3', size: 40, labelSize: 0, labelGap: 0, padding: 0 }
@@ -1481,6 +1610,8 @@ function createChart() {
         ],
         padding: [10, 10, 10, 10],
         hooks: {
+            drawClear: [u => drawChartAnnotations(u, chartId, true)],
+            draw: [u => drawChartAnnotations(u, chartId, false)],
             setScale: [(u, scaleKey) => {
                 if (scaleKey === 'x') scheduleChartRangeReload(chartId, u);
             }]
@@ -2474,10 +2605,10 @@ function createFFTChart(frequencies, magnitudes, parameter) {
 
 // 버튼 상태 업데이트 함수 수정
 function updateButtonStates() {
-    // 복수 차트 선택 시 Min/Max, FFT, Filter 비활성화
+    // Min/Max supports multiple selected charts; FFT and Filter remain single-chart.
     if (selectedCharts.length > 1) {
-        minmaxBtn.disabled = true;
-        minmaxBtn.classList.add('disabled');
+        minmaxBtn.disabled = !charts.some(c => selectedCharts.includes(c.id) && c.parameters.length);
+        minmaxBtn.classList.toggle('disabled', minmaxBtn.disabled);
         fftBtn.disabled = true;
         fftBtn.classList.add('disabled');
         fftBtn.classList.remove('primary');
@@ -3071,73 +3202,31 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
 // Min/Max analysis for the selected standard chart.
 async function performMinMaxAnalysis(chartId) {
     const chart = charts.find(c => c.id === chartId);
-    if (!chart || chart.parameters.length === 0 || !chart.plot) return;
-
+    if (!chart?.parameters.length || !chart.plot) return;
+    const start = chart.plot.scales.x.min, end = chart.plot.scales.x.max;
+    const parameters = chart.parameters.slice();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return;
+    const version = (chart.statisticsVersion || 0) + 1;
+    chart.statisticsVersion = version;
     try {
-        openInspector('minmax');
-        if (minmaxStatus) minmaxStatus.textContent = 'Calculating exact statistics…';
-        if (minmaxInfoText) minmaxInfoText.innerHTML = '';
-
-        const currentScale = chart.plot.scales.x || chart.initialScale;
-        const start = Number(currentScale?.min);
-        const end = Number(currentScale?.max);
-        if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
-            throw new Error('The selected chart does not have a valid visible time range');
-        }
-
-        // 서버가 원본 샘플을 청크 단위로 읽어 정확한 통계를 계산한다.
-        const responses = await Promise.all(chart.parameters.map(async parameter => {
-            const response = await fetch(`/api/statistics?parameter=${encodeURIComponent(parameter)}&start=${start}&end=${end}`);
+        const results = await Promise.all(parameters.map(async parameter => {
+            const response = await fetch('/api/statistics?parameter=' + encodeURIComponent(parameter) + '&start=' + start + '&end=' + end);
             const body = await response.json();
             if (!response.ok) throw new Error(body.error || 'Statistics request failed');
             return { parameter, ...body };
         }));
-        const results = responses.filter(r => r.valid_count > 0).map(r => ({
-            parameter: r.parameter, minValue: r.min, maxValue: r.max,
-            minTime: r.min_time, maxTime: r.max_time, dataPoints: r.count
-        }));
-
-        // 결과 표시
-        const timeRangeStr = `${(end - start).toFixed(2)} seconds`;
-        const resultsHtml = results.map(result => `
-            <div class="parameter-section">
-                <div class="parameter-name">${escapeHtml(result.parameter)}</div>
-                <div class="value-row">
-                    <span class="value-label">Min Value:</span>
-                    <span class="value-data">${result.minValue.toFixed(6)}</span>
-                </div>
-                <div class="value-row">
-                    <span class="value-label">Min Time:</span>
-                    <span class="value-data">${result.minTime.toFixed(2)}s</span>
-                </div>
-                <div class="value-row">
-                    <span class="value-label">Max Value:</span>
-                    <span class="value-data">${result.maxValue.toFixed(6)}</span>
-                </div>
-                <div class="value-row">
-                    <span class="value-label">Max Time:</span>
-                    <span class="value-data">${result.maxTime.toFixed(2)}s</span>
-                </div>
-                <div class="time-info">
-                    Time Range: ${timeRangeStr} | Data Points: ${result.dataPoints.toLocaleString()}
-                </div>
-            </div>
-        `).join('');
-
-        minmaxInfoText.innerHTML = resultsHtml || '<div class="inspector-empty-result">No finite samples were found in the visible range.</div>';
-        if (minmaxStatus) {
-            minmaxStatus.textContent = `${results.length} channel${results.length === 1 ? '' : 's'} · ${timeRangeStr}`;
-        }
+        if (chart.statisticsVersion !== version || !charts.includes(chart) ||
+            chart.plot.scales.x.min !== start || chart.plot.scales.x.max !== end ||
+            chart.parameters.join('\u0000') !== parameters.join('\u0000')) return;
+        chart.statistics = { start, end, parameters, results };
+        chart.plot.redraw(false, false);
     } catch (error) {
-        console.error('Error performing Min/Max analysis:', error);
-        if (minmaxStatus) minmaxStatus.textContent = `Unable to calculate statistics: ${error.message}`;
         showNotification('Min/Max error: ' + error.message, 'error');
     }
 }
-
-// Min/Max 버튼 클릭 이벤트
 minmaxBtn.addEventListener('click', () => {
-    if (selectedChart) performMinMaxAnalysis(selectedChart);
+    const ids = selectedCharts.length ? selectedCharts.slice() : selectedChart ? [selectedChart] : [];
+    ids.forEach(performMinMaxAnalysis);
 });
 
 // 화면 캡처 함수 구현
@@ -3297,6 +3386,9 @@ async function updateGlobalTimeInfo() {
         // retained as source-clock values for the header display.
         globalChartRange = validTimeRange(data.data_start, data.data_end)
             || validTimeRange(data.start, data.end);
+        sourceClockStart = Number.isFinite(data.start) && data.data_time_basis === 'relative_seconds' ? data.start : null;
+        redrawRelativeXAxis();
+        if (showTimeSegments) refreshTimeSegments();
         console.log('Fetched global time:', data); // 진단용 로그
         const startStr = formatGlobalTime(data.start);
         const endStr = formatGlobalTime(data.end);
@@ -3613,6 +3705,10 @@ function extractParameterNamesFromCode(code, availableParams) {
 
 // Time segment 캐시 초기화 함수
 function clearTimeSegmentCache() {
+    ++segmentRequestVersion;
+    timeSegments = [];
+    sourceClockStart = null;
+    redrawRelativeXAxis();
     // Time segment 팝업이 열려있다면 닫기
     const timeSegmentPopup = document.getElementById('time-segment-popup');
     if (timeSegmentPopup) {
@@ -5151,6 +5247,27 @@ function setupToggleEventListeners() {
         relativeXToggle.addEventListener('change', function() {
             isRelativeX = this.checked;
             localStorage.setItem('wavelab-relative-x', String(isRelativeX));
+            redrawRelativeXAxis();
+        });
+    }
+
+    initSegmentPalette();
+    const irigToggle = document.getElementById('irig-time-toggle');
+    if (irigToggle) {
+        irigToggle.checked = isIrigTime;
+        irigToggle.addEventListener('change', () => {
+            isIrigTime = irigToggle.checked;
+            localStorage.setItem('wavelab-irig-time', String(isIrigTime));
+            redrawRelativeXAxis();
+        });
+    }
+    const segmentsToggle = document.getElementById('show-segments-toggle');
+    if (segmentsToggle) {
+        segmentsToggle.checked = showTimeSegments;
+        segmentsToggle.addEventListener('change', () => {
+            showTimeSegments = segmentsToggle.checked;
+            localStorage.setItem('wavelab-show-segments', String(showTimeSegments));
+            if (showTimeSegments) refreshTimeSegments();
             redrawRelativeXAxis();
         });
     }
