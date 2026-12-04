@@ -485,6 +485,42 @@ def get_parameters_list():
         logger.error(traceback.format_exc())
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/data/binary')
+def get_binary_data():
+    """WL64 v1: 16-byte LE header followed by independent Float64 T and Y."""
+    import struct
+    from flask import Response
+    from backend.storage import read_arrays
+    from backend.db import DB_PATH as active_db_path
+    from time import perf_counter
+    try:
+        parameter = request.args.get('parameter')
+        if not parameter:
+            return jsonify({'error': 'parameter is required'}), 400
+        start = float(request.args.get('start', '-inf'))
+        end = float(request.args.get('end', 'inf'))
+        begun = perf_counter()
+        t, y = read_arrays(active_db_path, parameter, start, end)
+        read_ms = (perf_counter() - begun) * 1000
+        begun = perf_counter()
+        if t.size != y.size:
+            raise ValueError('Time/value length mismatch')
+        # Preserve the stored Float64 bit patterns; no resampling or time reconstruction.
+        header = struct.pack('<4sIQ', b'WL64', 1, t.size)
+        body = b''.join((header, t.astype('<f8', copy=False).tobytes(),
+                         y.astype('<f8', copy=False).tobytes()))
+        encode_ms = (perf_counter() - begun) * 1000
+        return Response(body, mimetype='application/octet-stream', headers={
+            'Cache-Control': 'no-store',
+            'Server-Timing': f'db;dur={read_ms:.3f}, encode;dur={encode_ms:.3f}',
+        })
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception as exc:
+        logger.exception('Binary data read failed')
+        return jsonify({'error': str(exc)}), 500
+
+
 @app.route('/api/data')
 def get_data():
     parameter = request.args.get('parameter')
