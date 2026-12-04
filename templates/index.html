@@ -1058,6 +1058,23 @@
             border-left: 5px solid #dc3545; /* Red error border */
             display: block;
         }
+            .chart-statistics-overlay { position:absolute; z-index:15; cursor:grab; touch-action:none; user-select:none; background:rgba(255,255,255,.86); border:1px solid #94a3b8; border-radius:4px; padding:4px 7px; font:600 11px/1.5 sans-serif; max-width:100%; max-height:100%; box-sizing:border-box; overflow:auto; overflow-wrap:anywhere; }
+        .chart-statistics-overlay:active { cursor:grabbing; }
+        .chart-statistics-overlay[hidden] { display:none; }
+        .app-container .toolbar #minMaxBtn.statistics-on { background:#dbeafe; color:#075985; border-color:#0284c7; }
+        #minMaxBtn .stats-switch { display:inline-block; width:25px; height:14px; border-radius:10px; background:#94a3b8; position:relative; vertical-align:middle; margin-right:5px; }
+        #minMaxBtn .stats-switch::before { content:''; position:absolute; width:10px; height:10px; top:2px; left:2px; background:white; border-radius:50%; }
+        #minMaxBtn.statistics-on .stats-switch { background:#0891b2; }
+        #minMaxBtn.statistics-on .stats-switch::before { transform:translateX(11px); }
+        #reference-line-dialog { border:1px solid #64748b; border-radius:8px; padding:20px; width:min(440px,90vw); color:#e2e8f0; background:#142235; }
+        #reference-line-dialog::backdrop { background:rgba(15,23,42,.45); }
+        #reference-line-dialog form { display:grid; gap:10px; }
+        #reference-line-dialog label { display:grid; gap:4px; font-size:12px; }
+        #reference-line-dialog input:not([type=checkbox]), #reference-line-dialog select { min-width:0; width:100%; padding:7px; box-sizing:border-box; color:#e2e8f0; background:#24364b; border:1px solid #64748b; border-radius:4px; }
+        #reference-line-dialog input[type=color] { height:34px; padding:3px; }
+        #reference-line-dialog .line-dialog-actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+        #reference-line-dialog .line-dialog-actions button { padding:7px 12px; border:1px solid #64748b; border-radius:4px; background:#24364b; color:white; cursor:pointer; }
+        #reference-line-dialog .line-dialog-actions button:disabled { opacity:.4; cursor:default; }
     </style>
 </head>
 <body>
@@ -1200,7 +1217,7 @@
                 </div>
                 <div id="analysis-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">ANALYSIS</span>
-                    <button id="minMaxBtn" class="btn btn-primary"><span class="shortcut-badge" style="display:none;">3</span>Min/Max</button>
+                    <button id="minMaxBtn" class="btn btn-primary" aria-pressed="false"><span class="shortcut-badge" style="display:none;">3</span><span class="stats-switch" aria-hidden="true"></span>Min/Max</button>
                     <button id="fft-btn" class="btn" title="FFT Analysis (Alt+4)"><span class="shortcut-badge" style="display:none;">4</span>FFT</button>
                     <button id="scatter-btn" class="btn disabled" disabled title="Scatter Plot (Alt+5)"><span class="shortcut-badge" style="display:none;">5</span>Scatter</button>
                     <div class="filter-dropdown">
@@ -1449,7 +1466,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261204-annotations-v2') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261204-reference-lines-v1') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2294,5 +2311,18 @@
             </form>
         </div>
     </div>
+    <dialog id="reference-line-dialog" aria-labelledby="reference-line-heading">
+        <h3 id="reference-line-heading">Set Line</h3>
+        <form id="reference-line-form">
+            <label>Existing lines<select id="reference-line-select"></select></label>
+            <div id="reference-line-list" aria-live="polite"></div>
+            <label>Line Type<select id="reference-line-type"><option value="solid">Solid (실선)</option><option value="dashed">Dashed (파선)</option><option value="dotted">Dotted (점선)</option><option value="dashdot">Dash-dot (1점 쇄선)</option><option value="dashdotdot">Dash-dot-dot (2점 쇄선)</option></select></label>
+            <label>Line Color<input type="color" id="reference-line-color" value="#dc2626"></label>
+            <label>Line Name<input type="text" id="reference-line-name" maxlength="100"></label>
+            <label>Value<input type="number" id="reference-line-value" step="any" required></label>
+            <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="reference-line-label" checked>Show line name at chart top</label>
+            <div class="line-dialog-actions"><button type="button" id="reference-line-delete">Delete</button><button type="submit" style="background:#0369a1">Save / Update</button><button type="button" onclick="this.closest('dialog').close()">Close</button></div>
+        </form>
+    </dialog>
 </body>
 </html>
