@@ -91,13 +91,14 @@ function drawChartAnnotations(plot, chartId, background) {
         } else {
             // Draw narrow ranges above the traces so dense data cannot obscure them.
             const span = right - x;
-            if (span < 18 * px) {
+            const labelWidth = ctx.measureText(String(seg.name || '')).width + 12 * px;
+            if (span < Math.max(24 * px, labelWidth)) {
                 ctx.save();
                 ctx.strokeStyle = color;
-                ctx.lineWidth = 1.5 * px;
+                ctx.lineWidth = 2 * px;
                 ctx.setLineDash([4 * px, 3 * px]);
                 ctx.beginPath();
-                const positions = span < 4 * px ? [(x + right) / 2] : [x, right];
+                const positions = span < 6 * px ? [(x + right) / 2] : [x, right];
                 for (const position of positions) {
                     const lineX = Math.max(left + px, Math.min(left + width - px, position));
                     ctx.moveTo(lineX, top);
@@ -119,7 +120,7 @@ function drawChartAnnotations(plot, chartId, background) {
             }
             labelRows[labelRow].push([labelX, labelX + w]);
             const labelY = top + (3 + labelRow * 20) * px;
-            ctx.fillStyle = 'rgba(15,23,42,0.78)';
+            ctx.fillStyle = 'rgba(15,23,42,0.88)';
             ctx.fillRect(labelX, labelY, w, 18 * px);
             ctx.fillStyle = '#fff';
             ctx.textAlign = 'center';
