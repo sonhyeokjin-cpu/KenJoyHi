@@ -2,11 +2,9 @@
 """
 WaveLab 폐쇄망용 PyInstaller 빌드 스크립트.
 
-기본값은 one-file EXE입니다. 개발/검증 시에는
-    python build_optimized.py --mode onedir
-최종 배포 시에는
-    python build_optimized.py --mode onefile
-을 사용합니다.
+기본값은 onedir 폴더 배포입니다.
+    python build_optimized.py --mode onedir --require-monaco
+전체 Monaco 편집기 포함 배포를 권장합니다. 대상 PC에는 Python이 필요하지 않습니다.
 
 빌드 머신에서만 PyInstaller와 애플리케이션 의존성이 필요하며,
 생성된 EXE를 실행하는 대상 PC에는 Python이나 인터넷 연결이 필요하지 않습니다.
@@ -19,6 +17,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
+import tempfile
+import base64
 import subprocess
 import sys
 import time
@@ -45,6 +46,9 @@ REQUIRED_FILES = (
     "static/js/code-plot-templates.json",
     "static/css/code-plotting.css",
     "backend/code_plotting.py",
+    "requirements.txt",
+    "docs/code_plotting.md",
+    "docs/offline_build.md",
     "static/js/uPlot.iife.min.js",
     "static/js/html2canvas.min.js",
     "static/js/uPlot.min.css",
@@ -59,6 +63,13 @@ REQUIRED_FILES = (
 # 바이너리와 데이터 파일 누락 가능성이 있어 collect-all을 사용합니다.
 COLLECT_ALL_PACKAGES = ("numpy", "scipy", "h5py", "pandas", "matplotlib", "plotly", "openpyxl")
 HIDDEN_IMPORTS = (
+    "backend.code_plotting",
+    "backend.plot_data",
+    "plotly.io._html",
+    "openpyxl.cell._writer",
+    "sqlite3",
+    "PIL._imaging",
+    "defusedxml",
     "matplotlib.backends.backend_agg",
     "matplotlib.backends.backend_svg",
     "matplotlib.backends.backend_pdf",
@@ -93,24 +104,10 @@ def rel_path(path: Path) -> str:
         return str(path)
 
 
-def find_built_executable() -> Path | None:
-    """one-file/one-dir 양쪽의 WaveLab.exe를 찾습니다."""
-    expected = DIST_DIR / f"{APP_NAME}.exe"
-    if expected.is_file():
-        return expected
-
-    expected_dir = DIST_DIR / APP_NAME / f"{APP_NAME}.exe"
-    if expected_dir.is_file():
-        return expected_dir
-
-    if DIST_DIR.exists():
-        candidates = sorted(DIST_DIR.rglob("*.exe"))
-        wave_candidates = [p for p in candidates if p.name.lower().startswith("wavelab")]
-        if wave_candidates:
-            return wave_candidates[0]
-        if candidates:
-            return candidates[0]
-    return None
+def find_built_executable(mode: str) -> Path | None:
+    expected = (DIST_DIR / APP_NAME / f"{APP_NAME}.exe"
+                if mode == "onedir" else DIST_DIR / f"{APP_NAME}.exe")
+    return expected if expected.is_file() else None
 
 
 def pick_existing_icon_path() -> Path | None:
@@ -122,7 +119,7 @@ def pick_existing_icon_path() -> Path | None:
     return None
 
 
-def check_requirements() -> bool:
+def check_requirements(require_monaco=False) -> bool:
     """소스, 템플릿, 정적 리소스가 모두 존재하는지 확인합니다."""
     print("Checking source and static resources...")
     missing = [
@@ -142,16 +139,24 @@ def check_requirements() -> bool:
     else:
         print("⚠️ Icon file not found; PyInstaller default icon will be used.")
 
-    # Monaco는 전체 트리가 존재하면 static 폴더를 통해 자동 포함됩니다.
-    # 없더라도 현재 index.html의 textarea fallback으로 실행할 수 있습니다.
-    monaco_loader = (
-        PROJECT_ROOT
-        / "static/js/monaco-editor/v0.52.2/min/vs/loader.js"
-    )
-    if monaco_loader.is_file():
-        print(f"✅ Monaco assets: {rel_path(monaco_loader.parent)}")
+    from download_monaco import DEST, REQUIRED
+    missing_monaco = [name for name in REQUIRED if not (DEST / name).is_file()]
+    if missing_monaco:
+        print("Monaco unavailable: textarea fallback only.")
+        if require_monaco:
+            print("Prepare full Monaco: python download_monaco.py --archive monaco-editor-0.52.2.tgz")
+            return False
     else:
-        print("ℹ️ Monaco full tree not found; editor fallback will be used.")
+        print("Local Monaco resources verified.")
+    # Audit application's authored HTML/CSS/JS (not bundled third-party code).
+    import re
+    for name in ("templates/index.html", "static/css/styles.css", "static/css/code-plotting.css",
+                 "static/js/main.js", "static/js/code-plotting.js", "static/js/code-plot-tools.js"):
+        source = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+        pattern = r"""(?:\b(?:src|href)\s*=\s*['"](?:https?:)?//|url\(\s*['"]?(?:https?:)?//|fetch\(\s*['"]https?://|@import\s*['"]https?://)"""
+        if re.search(pattern, source, re.I):
+            print("External runtime resource reference:", name)
+            return False
 
     print(f"✅ {len(REQUIRED_FILES)} source/resource checks passed")
     return True
@@ -170,6 +175,7 @@ def check_python_dependencies() -> bool:
         ("matplotlib", "matplotlib"),
         ("plotly", "plotly"),
         ("openpyxl", "openpyxl"),
+        ("defusedxml", "defusedxml"),
         ("PIL", "Pillow"),
         ("werkzeug", "werkzeug"),
         ("jinja2", "Jinja2"),
@@ -189,6 +195,8 @@ def check_python_dependencies() -> bool:
             print(f"   - {package}")
         return False
 
+    if subprocess.run([sys.executable, "-m", "pip", "check"], cwd=PROJECT_ROOT).returncode:
+        return False
     print("✅ All Python dependencies found")
     return True
 
@@ -196,6 +204,8 @@ def check_python_dependencies() -> bool:
 def clean_build() -> None:
     """이전 PyInstaller 결과를 프로젝트 내부에서만 정리합니다."""
     print("Cleaning previous build files...")
+    if DIST_DIR.exists() and any(p.is_file() for p in DIST_DIR.rglob('*.db')):
+        raise RuntimeError('Existing DB under dist/. Back it up outside dist and remove the old distribution first.')
     for path in (BUILD_DIR, DIST_DIR, PROJECT_ROOT / "__pycache__"):
         if not path.exists():
             continue
@@ -229,6 +239,7 @@ def build_command(mode: str) -> list[str]:
         "--clean",
         "--noconfirm",
         "--windowed",
+        "--noupx",
         "--name",
         APP_NAME,
         # app.py와 같은 디렉터리에 app.spec가 있어도 기존 spec을 덮어쓰지 않도록
@@ -248,6 +259,7 @@ def build_command(mode: str) -> list[str]:
 
     command.extend(["--add-data", data_argument(PROJECT_ROOT / "templates", "templates")])
     command.extend(["--add-data", data_argument(PROJECT_ROOT / "static", "static")])
+    command.extend(["--add-data", data_argument(PROJECT_ROOT / "docs", "docs")])
 
     # app.py가 직접 import하지 않는 backend 분기와 SciPy/h5py의
     # 플랫폼별 모듈까지 명시적으로 포함합니다.
@@ -267,18 +279,9 @@ def build_executable(mode: str) -> bool:
     print(f"Building {mode} executable...")
     print(" ".join(command))
 
-    result = subprocess.run(
-        command,
-        cwd=PROJECT_ROOT,
-        text=True,
-        capture_output=True,
-    )
-    if result.stdout:
-        print(result.stdout)
+    result = subprocess.run(command, cwd=PROJECT_ROOT)
     if result.returncode != 0:
         print("❌ PyInstaller build failed")
-        if result.stderr:
-            print(result.stderr)
         return False
 
     print("✅ PyInstaller build completed")
@@ -287,29 +290,35 @@ def build_executable(mode: str) -> bool:
 
 def verify_build_output(mode: str) -> tuple[bool, Path | None]:
     """one-file과 one-dir의 출력 구조를 구분하여 검증합니다."""
-    executable = find_built_executable()
+    executable = find_built_executable(mode)
     if executable is None:
         print("❌ WaveLab.exe was not found in dist/")
         return False, None
 
     size_mb = executable.stat().st_size / (1024 * 1024)
-    if size_mb < 1:
+    if size_mb < 0.1:
         print(f"❌ Executable is unexpectedly small: {size_mb:.1f} MB")
         return False, executable
 
     if mode == "onedir":
         bundle_root = executable.parent
-        required_bundle_files = (
-            bundle_root / "templates/index.html",
-            bundle_root / "static/css/styles.css",
-            bundle_root / "static/js/uPlot.iife.min.js",
-            bundle_root / "static/fonts/DancingScript-Regular.ttf",
-        )
+        resource_root = bundle_root / "_internal"
+        if not resource_root.is_dir():
+            print("Missing PyInstaller 6 _internal directory.")
+            return False, executable
+        required_bundle_files = [
+            resource_root / name for name in REQUIRED_FILES
+            if name.startswith(("static/", "templates/", "docs/"))
+        ]
+        required_bundle_files.append(resource_root / "plotly/package_data/plotly.min.js")
+        required_bundle_files.append(resource_root / "matplotlib/mpl-data/matplotlibrc")
+        from download_monaco import DEST, REQUIRED
+        if all((DEST / name).is_file() for name in REQUIRED):
+            required_bundle_files.extend(resource_root / DEST.relative_to(PROJECT_ROOT) / name
+                                         for name in REQUIRED)
         missing = [rel_path(path) for path in required_bundle_files if not path.is_file()]
         if missing:
-            print("❌ Bundled resource checks failed:")
-            for path in missing:
-                print(f"   - {path}")
+            print("Bundled resource checks failed:", missing)
             return False, executable
 
         file_count = sum(1 for path in bundle_root.rglob("*") if path.is_file())
@@ -325,46 +334,141 @@ def verify_build_output(mode: str) -> tuple[bool, Path | None]:
     return True, executable
 
 
-def test_executable(executable: Path, timeout: float = 20.0) -> bool:
-    """프로세스를 시작하고 Flask 루트가 HTTP 200을 반환하는지 확인합니다."""
-    print("Testing executable startup and local HTTP endpoint...")
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+def test_executable(executable: Path, timeout: float = 45.0) -> bool:
+    """Exercise frozen worker, static assets, offline Plotly and table API."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    origin = SERVER_URL.rstrip("/")
     process = None
+    # Never test against an already running application or its database.
+    with socket.socket() as sock:
+        if sock.connect_ex(("127.0.0.1", 9840)) == 0:
+            print("Port 9840 occupied. Close WaveLab before building.")
+            return False
 
-    try:
-        process = subprocess.Popen(
-            [str(executable)],
-            cwd=PROJECT_ROOT,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=creationflags,
-        )
-        deadline = time.monotonic() + timeout
+    def call(path, payload=None, token=None, body=None, content_type=None):
+        headers = {}
+        if token:
+            headers["X-WaveLab-Plot-Token"] = token
+        if payload is not None:
+            body = json.dumps(payload).encode("utf-8")
+            content_type = "application/json"
+        if content_type:
+            headers["Content-Type"] = content_type
+        req = urllib.request.Request(origin + path, data=body, headers=headers)
+        with opener.open(req, timeout=10) as response:
+            return response.read()
 
-        while time.monotonic() < deadline:
-            if process.poll() is not None:
-                print(f"❌ Executable exited early with code {process.returncode}")
-                return False
+    with tempfile.TemporaryDirectory(prefix="wavelab-smoke-") as temp:
+        env = dict(os.environ, WAVELAB_NO_BROWSER="1", WAVELAB_DATA_DIR=temp,
+                   NO_PROXY="127.0.0.1,localhost")
+        try:
+            process = subprocess.Popen([str(executable)], cwd=executable.parent,
+                                       env=env, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            deadline = time.monotonic() + timeout
+            while True:
+                if process.poll() is not None:
+                    raise RuntimeError(f"EXE exited: {process.returncode}")
+                try:
+                    html = call("/")
+                    if b"code-workspace" not in html:
+                        raise RuntimeError("Unexpected root HTML.")
+                    break
+                except (urllib.error.URLError, TimeoutError):
+                    if time.monotonic() > deadline:
+                        raise RuntimeError("Server startup timed out.")
+                    time.sleep(.25)
 
-            try:
-                with urllib.request.urlopen(SERVER_URL, timeout=1.0) as response:
-                    if response.status == 200:
-                        print("✅ Local Flask endpoint returned HTTP 200")
-                        return True
-            except (urllib.error.URLError, TimeoutError, OSError):
-                pass
-            time.sleep(0.25)
-
-        print(f"❌ Timed out waiting for {SERVER_URL}")
-        return False
-    finally:
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+            for name in REQUIRED_FILES:
+                if name.startswith("static/") and not call("/" + name):
+                    raise RuntimeError("Empty resource: " + name)
+            templates = json.loads(call("/static/js/code-plot-templates.json"))
+            if len(templates) < 32:
+                raise RuntimeError("Missing plotting templates.")
+            from download_monaco import DEST, REQUIRED
+            if all((DEST / name).is_file() for name in REQUIRED):
+                for name in REQUIRED:
+                    if not call("/static/" + str(DEST.relative_to(PROJECT_ROOT / "static") / name).replace(os.sep, "/")):
+                        raise RuntimeError("Missing Monaco asset: " + name)
+                if b"min/vs/loader.js" not in html:
+                    raise RuntimeError("Monaco loader not enabled.")
+            prefix = "/api/code-plotting"
+            token = json.loads(call(prefix + "/session"))["token"]
+            boundary = "WaveLabSmokeBoundary"
+            def upload(path, name, data, token=None):
+                body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+                        "Content-Type: application/octet-stream\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+                return json.loads(call(path, token=token, body=body,
+                                       content_type="multipart/form-data; boundary=" + boundary))
+            import io
+            from openpyxl import Workbook
+            book = Workbook()
+            book.active.append(["x", "y"])
+            book.active.append([1, 2])
+            buffer = io.BytesIO()
+            book.save(buffer)
+            book.close()
+            result = upload(prefix + "/table", "smoke.xlsx", buffer.getvalue(), token)
+            if result.get("rows") != [["x", "y"], ["1", "2"]]:
+                raise RuntimeError("XLSX parser smoke failed.")
+            upload("/api/upload", "smoke.csv", b"Time,A,B\n001 00:00:00.000000,1,2\n001 00:00:01.000000,3,4\n001 00:00:02.000000,5,6\n")
+            import struct
+            binary = call("/api/data/binary?parameter=A")
+            if len(binary) != 64 or struct.unpack("<4sIQ", binary[:16]) != (b"WL64", 1, 3):
+                raise RuntimeError("Binary chart transport smoke failed.")
+            if struct.unpack("<3d", binary[40:]) != (1., 3., 5.):
+                raise RuntimeError("Binary chart values changed.")
+            if not {"A", "B"}.issubset(json.loads(call(prefix + "/channels", token=token))["channels"]):
+                raise RuntimeError("DB channels smoke failed.")
+            code = """import numpy as np
+from scipy.signal import welch
+import pandas as pd
+import plotly.graph_objects as go
+t, a = wl.channel("A")
+tt, aa, bb = wl.align(["A","B"], reference="A", method="linear")
+assert len(t) == 3 and np.array_equal(a, aa)
+assert np.array_equal(bb, [2,4,6])
+plt.plot(t,a)
+go.Figure(go.Scatter(x=t, y=a)).show()
+"""
+            result = json.loads(call(prefix + "/run", {"code": code, "trusted": True, "use_db": True}, token))
+            deadline = time.monotonic() + 75
+            while time.monotonic() < deadline:
+                state = json.loads(call(prefix + "/jobs/" + result["id"], token=token))
+                if state["state"] == "running":
+                    time.sleep(.5)
+                    continue
+                if state["state"] != "completed":
+                    raise RuntimeError(state.get("error", str(state["state"])))
+                formats = [f["formats"] for f in state["figures"]]
+                if len(formats) != 2 or not all(k in formats[0] for k in ("png", "svg", "pdf")):
+                    raise RuntimeError("Missing Matplotlib outputs.")
+                if not base64.b64decode(formats[0]["png"]).startswith(b"\x89PNG"):
+                    raise RuntimeError("Invalid PNG.")
+                if b"Plotly.newPlot" not in base64.b64decode(formats[1]["html"]):
+                    raise RuntimeError("Invalid Plotly HTML.")
+                print("PASS: local assets, XLSX, CSV DB, wl.channel/align, frozen Matplotlib and Plotly worker")
+                return True
+            raise RuntimeError("Plotting smoke test timed out.")
+        except Exception as exc:
+            print("Runtime smoke failed:", exc)
+            log = Path(temp) / "wavelab.log"
+            if log.is_file():
+                (DIST_DIR / "smoke_failure.log").write_text(log.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+            return False
+        finally:
+            if process is not None and process.poll() is None:
+                try:
+                    call("/api/shutdown", {})
+                    process.wait(timeout=8)
+                except Exception:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
 
 
 def create_offline_checklist(
@@ -374,10 +478,7 @@ def create_offline_checklist(
 ) -> Path:
     """빌드 결과와 자동 검증 결과를 JSON으로 기록합니다."""
     checklist_path = DIST_DIR / "offline_checklist.json"
-    monaco_loader = (
-        PROJECT_ROOT
-        / "static/js/monaco-editor/v0.52.2/min/vs/loader.js"
-    )
+    from download_monaco import DEST, REQUIRED
     payload = {
         "application": APP_NAME,
         "build_mode": mode,
@@ -385,10 +486,12 @@ def create_offline_checklist(
         "static_assets_bundled": True,
         "templates_bundled": True,
         "fonts_bundled": True,
-        "monaco_full_tree_detected": monaco_loader.is_file(),
+        "monaco_required_assets_detected": all((DEST / name).is_file() for name in REQUIRED),
         "database_location": "data/timeseries.db beside the executable",
         "upload_location": "uploads/ beside the executable",
-        "runtime_http_200_test": runtime_test_passed,
+        "runtime_smoke_test": runtime_test_passed,
+        "smoke_scope": "HTTP/static/Monaco (if present)/XLSX/CSV DB/WL64/alignment/frozen Matplotlib+Plotly worker",
+        "network_isolation_verified": False,
         "manual_offline_tests_required": True,
     }
     DIST_DIR.mkdir(parents=True, exist_ok=True)
@@ -407,9 +510,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         choices=("onefile", "onedir"),
-        default="onefile",
+        default="onedir",
         help="onefile is the portable single EXE; onedir is easier to diagnose.",
     )
+    parser.add_argument('--require-monaco', action='store_true', help='Fail if full local editor assets are absent.')
     parser.add_argument(
         "--skip-runtime-test",
         action="store_true",
@@ -423,10 +527,17 @@ def main() -> int:
     os.chdir(PROJECT_ROOT)
 
     print(f"=== WaveLab offline build ({args.mode}) ===")
-    if not check_requirements() or not check_python_dependencies():
+    if not check_requirements(args.require_monaco) or not check_python_dependencies():
         return 1
 
-    clean_build()
+    if os.name != 'nt' or sys.version_info[:2] != (3, 11) or sys.maxsize <= 2**32:
+        print('Build Windows EXE on Windows x64 with Python 3.11.')
+        return 1
+    try:
+        clean_build()
+    except RuntimeError as exc:
+        print(exc)
+        return 1
     if not build_executable(args.mode):
         return 1
 
@@ -443,7 +554,7 @@ def main() -> int:
     create_offline_checklist(args.mode, executable, runtime_test_passed)
     print("=== Build finished ===")
     print(f"Executable: {executable}")
-    return 0
+    return 1 if runtime_test_passed is False else 0
 
 
 if __name__ == "__main__":

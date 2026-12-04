@@ -1,5 +1,11 @@
 # Worker dispatch must precede Flask/DB/log initialization, including frozen builds.
 import sys
+import os
+# PyInstaller windowed mode has no standard streams; libraries may still use them.
+if getattr(sys, 'frozen', False):
+    for name, mode in (('stdin', 'r'), ('stdout', 'w'), ('stderr', 'w')):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, mode, encoding='utf-8'))
 if __name__ == '__main__' and len(sys.argv) == 4 and sys.argv[1] == '--wavelab-plot-worker':
     from backend.code_plotting import worker_main
     worker_main(sys.argv[2], sys.argv[3])
@@ -76,6 +82,11 @@ else:
     # 일반 Python 실행의 경우
     application_path = os.path.dirname(os.path.abspath(__file__))
     data_path = application_path
+
+# Optional isolated data root for build smoke tests (never use production data).
+if os.environ.get('WAVELAB_DATA_DIR'):
+    data_path = os.path.abspath(os.environ['WAVELAB_DATA_DIR'])
+    os.makedirs(data_path, exist_ok=True)
 
 # 로그 파일 경로 설정
 log_file = os.path.join(data_path, 'wavelab.log')
@@ -200,9 +211,11 @@ def not_found_error(error):
 @app.before_request
 def before_request():
     logger.info(f"Request: {request.method} {request.path}")
-    logger.info(f"Request Headers: {dict(request.headers)}")
-    if request.is_json:
-        logger.info(f"Request JSON: {request.get_json()}")
+    # Avoid recording plotting tokens, user scripts or pasted sensitive data.
+    if not request.path.startswith('/api/code-plotting'):
+        logger.info(f"Request Headers: {dict(request.headers)}")
+        if request.is_json:
+            logger.info(f"Request JSON: {request.get_json()}")
 
 # 모든 응답 후에 실행되는 미들웨어
 @app.after_request
@@ -299,7 +312,12 @@ heartbeat_check_interval = 300  # 5분마다 heartbeat 체크
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    monaco_root = os.path.join(static_folder, 'js', 'monaco-editor', 'v0.52.2', 'min', 'vs')
+    monaco_available = all(os.path.isfile(os.path.join(monaco_root, name)) for name in (
+        'loader.js', 'editor/editor.main.js', 'editor/editor.main.css',
+        'base/worker/workerMain.js', 'basic-languages/python/python.js',
+        'base/browser/ui/codicons/codicon/codicon.ttf'))
+    return render_template('index.html', monaco_available=monaco_available)
 
 @app.route('/favicon.ico')
 def favicon():
@@ -1827,7 +1845,8 @@ def extract_parameters_from_custom_py(custom_py_content, available_params):
 if __name__ == '__main__':
     # 데이터베이스 초기화를 앱 시작 시점에 수행 (필수 초기화)
     initialize_database()
-    Timer(1, open_browser).start()  # 1초 후 브라우저 열기
+    if os.environ.get('WAVELAB_NO_BROWSER') != '1':
+        Timer(1, open_browser).start()
     try:
         app.run(debug=False, port=9840)  # 배포 시에는 debug=False로 설정, 포트 9840으로 변경
     finally:
