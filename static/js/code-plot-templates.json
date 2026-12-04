@@ -173,5 +173,54 @@
     "name": "Multi-panel / Multiple Figures",
     "description": "하나의 스크립트에서 복수 subplot 및 Figure 생성",
     "code": "# WaveLab Code Plotting | Multi-panel / Multiple Figures\n# 사용법: [1] 데이터 입력, [2] 옵션 수정 후 Run Plot 클릭\n# 하나의 스크립트에서 복수 subplot 및 Figure 생성\n# 모든 데이터는 설명을 위한 예시입니다.\nimport numpy as np\nimport matplotlib.pyplot as plt\n\n# [1] DATA INPUT — 숫자, 배열 또는 수식을 수정하세요.\n# [] 안에 쉼표로 값을 구분합니다. X/Y 쌍은 같은 길이여야 합니다.\nx = np.linspace(0, 2*np.pi, 200)\ny = np.sin(x)\nz = np.cos(x)\n\n# [2] PLOT OPTIONS — 제목, 축 단위, 색상 및 표시 설정\nTITLE = \"Multi-panel / Multiple Figures\"\nX_LABEL = \"\"\nY_LABEL = \"sin(x)\"\nCOLOR = \"#2166AC\"  # HEX 색상 (예: #DC2626 빨강)\nLINE_WIDTH = 1.5  # 선 두께 (pt)\nMARKER_SIZE = 45  # 마커 면적 (pt²)\nSHOW_GRID = True  # False: 격자 숨김\nFIGURE_SIZE = (8, 5)  # (가로, 세로), inch\nDPI = 150  # 해상도\nX_LIMIT = None  # 예: (0, 180), None: 자동\nY_LIMIT = None  # 예: (-1, 5), None: 자동\n\n# [3] PLOTTING — 아래 계산과 그리기 코드는 자유롭게 수정 가능\nfig = plt.figure(figsize=FIGURE_SIZE, dpi=DPI)\nax = fig.add_subplot(211)\nax.plot(x, y, color=COLOR, label='sin(x)')\nax2 = fig.add_subplot(212)\nax2.plot(x, z, color='#e18727')\nax2.set(xlabel='Angle (rad)', ylabel='cos(x)')\nax2.grid(True, alpha=0.25) if SHOW_GRID else ax2.grid(False)\nfig2, bx = plt.subplots(figsize=FIGURE_SIZE, dpi=DPI)\nbx.scatter(y, z, s=12, color=COLOR)\nbx.set(title='Phase portrait', xlabel='sin(x)', ylabel='cos(x)')\nbx.set_aspect('equal')\nfig2.tight_layout()\nax.set_title(TITLE)\nax.set(xlabel=X_LABEL, ylabel=Y_LABEL)\nif X_LIMIT is not None:\n    ax.set_xlim(X_LIMIT)\nif Y_LIMIT is not None:\n    ax.set_ylim(Y_LIMIT)\nax.grid(True, alpha=0.25) if SHOW_GRID else ax.grid(False)\nhandles, labels = ax.get_legend_handles_labels()\nif handles:\n    ax.legend()\nfig.tight_layout()\nplt.show()\n"
+  },
+  {
+    "id": "plotly-scatter",
+    "category": "Interactive",
+    "name": "Interactive Scatter",
+    "description": "Hover, 확대/축소, 범례 토글; X/Y 길이는 동일",
+    "code": "# WaveLab Code Plotting | Interactive Scatter\n# Hover, 확대/축소, 범례 토글; X/Y 길이는 동일\n# [1] 값과 [2] 옵션을 수정한 후 Run Plot을 클릭하세요.\n# fig.show()가 WaveLab에 인터랙티브 결과를 전달합니다.\nimport plotly.graph_objects as go\n\n# [1] DATA INPUT\nx = [20, 40, 60, 80, 100, 120]\ny = [0.5, 0.9, 1.4, 1.6, 2.3, 2.5]\n\n# [2] PLOT OPTIONS\nTITLE = \"Interactive Scatter\"\nX_LABEL = \"Airspeed (kt)\"\nY_LABEL = \"Acceleration (g)\"\nCOLOR = \"#2166AC\"\nMARKER_SIZE = 10  # Plotly는 px 단위\nLINE_WIDTH = 2.0\nSHOW_GRID = True\n\n# [3] PLOTTING\nfig = go.Figure(go.Scatter(x=x, y=y, mode='markers', marker=dict(size=MARKER_SIZE, color=COLOR), name='Test points'))\nfig.update_layout(title=TITLE, template='plotly_white', xaxis_title=X_LABEL, yaxis_title=Y_LABEL)\nfig.update_xaxes(showgrid=SHOW_GRID)\nfig.update_yaxes(showgrid=SHOW_GRID)\nfig.show()\n"
+  },
+  {
+    "id": "plotly-line",
+    "category": "Interactive",
+    "name": "Interactive Multi-line",
+    "description": "두 계열 비교, 범례 클릭으로 계열 숨김",
+    "code": "# WaveLab Code Plotting | Interactive Multi-line\n# 두 계열 비교, 범례 클릭으로 계열 숨김\n# [1] 값과 [2] 옵션을 수정한 후 Run Plot을 클릭하세요.\n# fig.show()가 WaveLab에 인터랙티브 결과를 전달합니다.\nimport plotly.graph_objects as go\n\n# [1] DATA INPUT\nx = [0, 1, 2, 3, 4, 5]\ny = [1, 3, 2, 5, 4, 6]\ny2 = [2, 2, 3, 4, 4, 5]\n\n# [2] PLOT OPTIONS\nTITLE = \"Interactive Multi-line\"\nX_LABEL = \"Time (s)\"\nY_LABEL = \"Response\"\nCOLOR = \"#2166AC\"\nMARKER_SIZE = 10  # Plotly는 px 단위\nLINE_WIDTH = 2.0\nSHOW_GRID = True\n\n# [3] PLOTTING\nfig = go.Figure()\nfig.add_scatter(x=x, y=y, mode='lines+markers', line=dict(color=COLOR, width=LINE_WIDTH), name='A')\nfig.add_scatter(x=x, y=y2, mode='lines', name='B')\nfig.update_layout(title=TITLE, template='plotly_white', xaxis_title=X_LABEL, yaxis_title=Y_LABEL)\nfig.update_xaxes(showgrid=SHOW_GRID)\nfig.update_yaxes(showgrid=SHOW_GRID)\nfig.show()\n"
+  },
+  {
+    "id": "plotly-3d",
+    "category": "Interactive",
+    "name": "Interactive 3D Scatter",
+    "description": "3D 회전·확대, 세 배열의 길이는 동일",
+    "code": "# WaveLab Code Plotting | Interactive 3D Scatter\n# 3D 회전·확대, 세 배열의 길이는 동일\n# [1] 값과 [2] 옵션을 수정한 후 Run Plot을 클릭하세요.\n# fig.show()가 WaveLab에 인터랙티브 결과를 전달합니다.\nimport plotly.graph_objects as go\n\n# [1] DATA INPUT\nx = [0, 1, 2, 3, 4, 5]\ny = [2, 4, 3, 7, 5, 8]\nz = [5, 6, 7, 5, 8, 9]\n\n# [2] PLOT OPTIONS\nTITLE = \"Interactive 3D Scatter\"\nX_LABEL = \"\"\nY_LABEL = \"\"\nCOLOR = \"#2166AC\"\nMARKER_SIZE = 6  # Plotly는 px 단위\nLINE_WIDTH = 2.0\nSHOW_GRID = True\n\n# [3] PLOTTING\nfig = go.Figure(go.Scatter3d(x=x, y=y, z=z, mode='markers', marker=dict(size=MARKER_SIZE, color=z, colorscale='Viridis', showscale=True)))\nfig.update_layout(scene=dict(xaxis_title='X', yaxis_title='Y', zaxis_title='Z'))\nfig.update_layout(title=TITLE, template='plotly_white', xaxis_title=X_LABEL, yaxis_title=Y_LABEL)\nfig.update_xaxes(showgrid=SHOW_GRID)\nfig.update_yaxes(showgrid=SHOW_GRID)\nfig.show()\n"
+  },
+  {
+    "id": "plotly-surface",
+    "category": "Interactive",
+    "name": "Interactive 3D Surface",
+    "description": "격자 X/Y의 Z 응답; 회전 가능한 3D 지도",
+    "code": "# WaveLab Code Plotting | Interactive 3D Surface\n# 격자 X/Y의 Z 응답; 회전 가능한 3D 지도\n# [1] 값과 [2] 옵션을 수정한 후 Run Plot을 클릭하세요.\n# fig.show()가 WaveLab에 인터랙티브 결과를 전달합니다.\nimport plotly.graph_objects as go\n\n# [1] DATA INPUT\nimport numpy as np\nx = np.linspace(-3, 3, 50)\ny = np.linspace(-3, 3, 50)\nX, Y = np.meshgrid(x, y)\nZ = np.exp(-(X**2+Y**2))\n\n# [2] PLOT OPTIONS\nTITLE = \"Interactive 3D Surface\"\nX_LABEL = \"\"\nY_LABEL = \"\"\nCOLOR = \"#2166AC\"\nMARKER_SIZE = 10  # Plotly는 px 단위\nLINE_WIDTH = 2.0\nSHOW_GRID = True\n\n# [3] PLOTTING\nfig = go.Figure(go.Surface(x=X, y=Y, z=Z, colorscale='Viridis'))\nfig.update_layout(scene=dict(xaxis_title='X', yaxis_title='Y', zaxis_title='Response'))\nfig.update_layout(title=TITLE, template='plotly_white', xaxis_title=X_LABEL, yaxis_title=Y_LABEL)\nfig.update_xaxes(showgrid=SHOW_GRID)\nfig.update_yaxes(showgrid=SHOW_GRID)\nfig.show()\n"
+  },
+  {
+    "id": "plotly-heatmap",
+    "category": "Interactive",
+    "name": "Interactive Heatmap",
+    "description": "행렬을 색상으로 시현; Hover로 값 확인",
+    "code": "# WaveLab Code Plotting | Interactive Heatmap\n# 행렬을 색상으로 시현; Hover로 값 확인\n# [1] 값과 [2] 옵션을 수정한 후 Run Plot을 클릭하세요.\n# fig.show()가 WaveLab에 인터랙티브 결과를 전달합니다.\nimport plotly.graph_objects as go\n\n# [1] DATA INPUT\nz = [[1, 0.7, 0.2], [0.7, 1, -0.4], [0.2, -0.4, 1]]\nlabels = ['A', 'B', 'C']\n\n# [2] PLOT OPTIONS\nTITLE = \"Interactive Heatmap\"\nX_LABEL = \"\"\nY_LABEL = \"\"\nCOLOR = \"#2166AC\"\nMARKER_SIZE = 10  # Plotly는 px 단위\nLINE_WIDTH = 2.0\nSHOW_GRID = True\n\n# [3] PLOTTING\nfig = go.Figure(go.Heatmap(z=z, x=labels, y=labels, colorscale='RdBu', zmin=-1, zmax=1))\nfig.update_layout(title=TITLE, template='plotly_white', xaxis_title=X_LABEL, yaxis_title=Y_LABEL)\nfig.update_xaxes(showgrid=SHOW_GRID)\nfig.update_yaxes(showgrid=SHOW_GRID)\nfig.show()\n"
+  },
+  {
+    "id": "db-independent",
+    "category": "WaveLab DB",
+    "name": "DB Independent Time Axes",
+    "description": "DB Channels에서 독립 배열 삽입 후 각 원본 시간축으로 표시",
+    "code": "# DB 없이 실행할 수 있는 예시입니다.\n# 실제 DB 사용 시 DB Channels에서 파라미터를 2개 선택하고\n# Insert independent arrays 버튼을 누르세요.\n# [3] 위에 t1,p1,t2,p2가 추가되며 예시 데이터를 대체합니다.\nimport numpy as np\nimport matplotlib.pyplot as plt\n# [1] DATA INPUT (예시)\nt1, p1 = np.array([0, 1, 2, 3]), np.array([1, 2, 1, 3])\nt2, p2 = np.array([0.2, 1.2, 2.2]), np.array([2, 3, 2])\n# [2] PLOT OPTIONS\nTITLE = \"Independent time axes\"\nX_LABEL = \"Time (s)\"\nY_LABEL = \"Value\"\nCOLOR = \"#2166AC\"\nSHOW_GRID = True\n# [3] PLOTTING\nfig, ax = plt.subplots()\nax.plot(t1, p1, color=COLOR, label='Parameter 1')\nax.plot(t2, p2, label='Parameter 2')\nax.set(title=TITLE, xlabel=X_LABEL, ylabel=Y_LABEL)\nax.grid(SHOW_GRID)\nax.legend()\nplt.show()\n"
+  },
+  {
+    "id": "db-aligned",
+    "category": "WaveLab DB",
+    "name": "DB Aligned Scatter",
+    "description": "명시적 기준 시간축에 맞춘 X/Y 데이터의 Scatter",
+    "code": "# 예시 배열로 실행하거나 DB Channels에서 2개를 선택하고\n# 기준 파라미터 및 보간 정책을 설정한 후 Insert aligned arrays.\n# p1, p2는 선택 순서대로 X/Y에 대응합니다.\n# 실제 DB 결측 및 범위 밖 데이터는 NaN으로 남습니다.\nimport numpy as np\nimport matplotlib.pyplot as plt\n# [1] DATA INPUT\nt = np.array([0, 1, 2, 3])\np1 = np.array([10, 20, 30, 40])\np2 = np.array([0.3, 0.8, 1.4, 1.9])\n# [2] PLOT OPTIONS\nTITLE = \"Aligned DB Scatter\"\nX_LABEL = \"Parameter 1\"\nY_LABEL = \"Parameter 2\"\nCOLOR = \"#2166AC\"\nMARKER_SIZE = 45\nSHOW_GRID = True\n# [3] PLOTTING\nvalid = np.isfinite(p1) & np.isfinite(p2)\nfig, ax = plt.subplots()\nax.scatter(p1[valid], p2[valid], color=COLOR, s=MARKER_SIZE)\nax.set(title=TITLE, xlabel=X_LABEL, ylabel=Y_LABEL)\nax.grid(SHOW_GRID)\nplt.show()\n"
   }
 ]
