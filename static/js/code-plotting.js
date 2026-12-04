@@ -56,6 +56,8 @@
         selected = template;
         baseline = template.code;
         setCode(template.code);
+        $('cp-use-db').checked=false;
+        $('cp-trusted').checked=false;
         $('cp-editor-title').textContent = 'PYTHON SCRIPT / ' + template.name;
         syncOptions();
         renderGallery();
@@ -86,6 +88,7 @@
         $('cp-stop').disabled = !value || !job;
     }
     async function api(path, options={}) {
+        if(path!=='/session'&&!token)token=(await api('/session')).token;
         const response = await fetch('/api/code-plotting'+path, {
             ...options, cache:'no-store', credentials:'same-origin',
             headers:{'X-WaveLab-Plot-Token':token, ...(options.headers||{})}
@@ -115,11 +118,16 @@
             button.setAttribute('aria-pressed', String(i===index));
             button.onclick=()=>showFigure(i); tabs.append(button);
         }
-        if (figure) {
+        if (figure?.formats.html) {
+            previewURL=URL.createObjectURL(dataBlob(figure.formats.html,'text/html;charset=utf-8'));
+            const frame=document.createElement('iframe');
+            frame.title=figure.name;frame.setAttribute('sandbox','allow-scripts');
+            frame.src=previewURL;preview.append(frame);
+        } else if (figure?.formats.png) {
             previewURL=URL.createObjectURL(dataBlob(figure.formats.png,'image/png'));
             const img=document.createElement('img'); img.alt=figure.name; img.src=previewURL; preview.append(img);
-        } else preview.textContent='No figures. Use plt.plot(), plt.subplots(), etc. to create a figure.';
-        workspace.querySelectorAll('[data-cp-export]').forEach(b=>b.disabled=!figure);
+        } else preview.textContent='No figures. Create a Matplotlib figure or call fig.show() for Plotly.';
+        workspace.querySelectorAll('[data-cp-export]').forEach(b=>b.disabled=!figure?.formats[b.dataset.cpExport]);
     }
     async function run() {
         if (busy) return;
@@ -130,7 +138,7 @@
         figures=[]; showFigure();
         try {
             if(!token) token=(await api('/session')).token;
-            const result=await api('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,style:$('cp-style').value,trusted:true})});
+            const result=await api('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,style:$('cp-style').value,trusted:true,use_db:$('cp-use-db').checked})});
             job=result.id; setBusy(true); status('RUNNING');
             while(true) {
                 await new Promise(resolve=>setTimeout(resolve,350));
@@ -159,14 +167,14 @@
         if(!file)return;
         if(file.size>128*1024){notice('Maximum script size is 128 KiB.');return;}
         if(getCode()!==baseline&&!window.confirm('편집한 코드를 교체할까요?'))return;
-        try { const code=await file.text(); selected=null;baseline=code;setCode(code);$('cp-editor-title').textContent=file.name;syncOptions();renderGallery();$('cp-trusted').checked=false;notice('불러온 코드를 검토한 후 실행하세요.'); }
+        try { const code=await file.text(); selected=null;baseline=code;setCode(code);$('cp-use-db').checked=false;$('cp-editor-title').textContent=file.name;syncOptions();renderGallery();$('cp-trusted').checked=false;notice('불러온 코드를 검토한 후 실행하세요.'); }
         catch(error){notice(error.message);}
     };
     $('cp-save').onclick=()=>download(new Blob([getCode()],{type:'text/x-python;charset=utf-8'}),(selected?.id||'wavelab-plot')+'.py');
     workspace.querySelectorAll('[data-cp-export]').forEach(b=>b.onclick=()=>{
         const format=b.dataset.cpExport, figure=figures[current];
-        if(!figure)return;
-        const mime={png:'image/png',svg:'image/svg+xml',pdf:'application/pdf'}[format];
+        if(!figure?.formats[format])return;
+        const mime={png:'image/png',svg:'image/svg+xml',pdf:'application/pdf',html:'text/html;charset=utf-8'}[format];
         download(dataBlob(figure.formats[format],mime),(selected?.id||'plot')+'-figure-'+(current+1)+'.'+format);
     });
     $('code-template-search').oninput=renderGallery;
@@ -187,7 +195,31 @@
             },()=>{});
         }catch(error){console.warn('Plot editor fallback',error);}
     }
-    fetch('/static/js/code-plot-templates.json?v=1',{cache:'no-store'}).then(r=>{
+    window.WaveLabPlotTools.setup({
+        getCode,setCode,notice,syncOptions,api,
+        insertAtCursor(text){
+            if(editor){
+                const selection=editor.getSelection();
+                // Insert without replacing selected user text.
+                const pos=selection.getEndPosition();
+                editor.executeEdits('plot-tools',[{range:new monaco.Range(pos.lineNumber,pos.column,pos.lineNumber,pos.column),text,forceMoveMarkers:true}]);
+            }else{
+                const area=$('cp-text'),pos=area.selectionEnd;
+                area.setRangeText(text,pos,pos,'end');
+            }
+        },
+        loadCustom(item){
+            if(getCode()!==baseline&&!window.confirm('편집한 코드를 교체할까요?'))return false;
+            selected=null;baseline=item.code;setCode(item.code);
+            $('cp-editor-title').textContent='MY TEMPLATE / '+item.name;
+            $('cp-style').value=item.style||'engineering';
+            if(!$('cp-style').value)$('cp-style').value='engineering';
+            $('cp-use-db').checked=item.useDB===true;
+            $('cp-trusted').checked=false;
+            syncOptions();renderGallery();return true;
+        }
+    });
+    fetch('/static/js/code-plot-templates.json?v=2',{cache:'no-store'}).then(r=>{
         if(!r.ok)throw Error('Template download failed');return r.json();
     }).then(data=>{
         templates=data;
