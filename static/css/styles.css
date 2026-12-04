@@ -1637,11 +1637,18 @@ th {
 
 .sidebar .tab {
     position: relative;
-    padding: 13px 8px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 3px;
+    white-space: nowrap;
+    line-height: 1.2;
     color: #8396ae;
     font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.03em;
+    letter-spacing: 0;
     background: transparent;
 }
 
