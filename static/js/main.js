@@ -1774,6 +1774,10 @@ function createChart() {
         title: '',
         cursor: {
             show: true,
+            points: {
+                fill: (u, i) => sampleCursorColor(u, i, 'fill'),
+                stroke: (u, i) => sampleCursorColor(u, i, 'stroke')
+            },
             sync: {
                 key: 'shared',
             },
@@ -1808,9 +1812,11 @@ function createChart() {
         ],
         series: [
             { label: 'Time', value: formatCursorTime },
-            { label: '', stroke: '#2196F3', scale: 'y' },
-            { label: '', stroke: '#FF5722', scale: 'y' },
-            { label: '', stroke: '#4CAF50', scale: 'y' }
+            ...baseSeriesColors.map(stroke => ({
+                label: '', stroke, scale: 'y',
+                points: { show: false, filter: rawSamplePointIndices },
+                value: formatSampleCursorValue
+            }))
         ],
         padding: [10, 10, 10, 10],
         hooks: {
@@ -1956,6 +1962,7 @@ async function deleteParameter(chartId, paramIndex) {
             new Float64Array(0),
             new Float64Array(0)
         ];
+        rawSampleSources.delete(chart.plot);
         chart.plot.setData(emptyData);
         chart.data = {
             time: new Float64Array(0),
@@ -2154,11 +2161,80 @@ function commonInteriorRange(datasets) {
     return min < max ? { min, max } : null;
 }
 
+// Keep the original sorted channel arrays associated with the displayed plot.
+// No per-sample mask or duplicate timestamp array is required.
+const rawSampleSources = new WeakMap();
+
+function isFiniteChartValue(value) {
+    return value != null && Number.isFinite(Number(value));
+}
+
+function sampleTimeBound(times, target, upper = false) {
+    let lo = 0, hi = times.length;
+    while (lo < hi) {
+        const mid = lo + Math.floor((hi - lo) / 2);
+        if (times[mid] < target || (upper && times[mid] === target)) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+function isRawSampleAt(plot, seriesIndex, dataIndex) {
+    if (!Number.isInteger(dataIndex) || dataIndex < 0) return false;
+    const source = rawSampleSources.get(plot)?.[seriesIndex - 1];
+    const timestamp = plot.data?.[0]?.[dataIndex];
+    if (!source?.time?.length || !Number.isFinite(timestamp)) return false;
+    const i = sampleTimeBound(source.time, timestamp);
+    // Exact Float64 equality: never coalesce close but distinct acquisition times.
+    return i < source.time.length && source.time[i] === timestamp &&
+        isFiniteChartValue(source.value[i]) &&
+        isFiniteChartValue(plot.data?.[seriesIndex]?.[dataIndex]);
+}
+
+function rawSamplePointIndices(plot, seriesIndex) {
+    const source = rawSampleSources.get(plot)?.[seriesIndex - 1];
+    const shared = plot.data?.[0];
+    const values = plot.data?.[seriesIndex];
+    const min = plot.scales?.x?.min, max = plot.scales?.x?.max;
+    if (!source?.time?.length || !shared?.length || !values ||
+        !Number.isFinite(min) || !Number.isFinite(max) || min > max) return null;
+    const first = sampleTimeBound(source.time, min);
+    const end = sampleTimeBound(source.time, max, true);
+    const pointSpace = plot.series[seriesIndex].points.space || 10;
+    const pixelWidth = plot.bbox.width / (plot.pxRatio || 1);
+    // Base automatic marker density on THIS channel, not on the shared axis.
+    // Reject dense views before scanning any samples.
+    if (end <= first || !(pixelWidth > 0) ||
+        end - first > Math.max(1, Math.floor(pixelWidth / pointSpace))) return null;
+    const indices = [];
+    for (let i = first; i < end; i++) {
+        if (!isFiniteChartValue(source.value[i])) continue;
+        const j = sampleTimeBound(shared, source.time[i]);
+        if (j < shared.length && shared[j] === source.time[i] &&
+            isFiniteChartValue(values[j])) indices.push(j);
+    }
+    return indices.length ? indices : null;
+}
+
+function formatSampleCursorValue(plot, value, seriesIndex, dataIndex) {
+    if (!isFiniteChartValue(value)) return '--';
+    const formatted = Number(value).toLocaleString('en-US', { maximumFractionDigits: 3 });
+    return formatted + (isRawSampleAt(plot, seriesIndex, dataIndex) ? ' [Raw]' : ' [Aligned]');
+}
+
+function sampleCursorColor(plot, seriesIndex, kind) {
+    // The cursor may still read aligned values, but never draw a sample dot there.
+    if (!isRawSampleAt(plot, seriesIndex, plot.cursor?.idxs?.[seriesIndex])) return 'transparent';
+    const points = plot.series[seriesIndex].points;
+    return (kind === 'fill' ? points._fill || points._stroke : points._stroke || points._fill) ||
+        plot.series[seriesIndex].stroke?.(plot, seriesIndex) || 'transparent';
+}
+
 function finiteValueCount(values) {
     if (!values || typeof values.length !== 'number') return 0;
     let count = 0;
     for (let i = 0; i < values.length; i++) {
-        if (Number.isFinite(Number(values[i]))) count++;
+        if (isFiniteChartValue(values[i])) count++;
     }
     return count;
 }
@@ -2182,8 +2258,7 @@ function buildPlotData(chart, timeData, valueData) {
         const padded = new Array(timeData.length).fill(null);
         const count = Math.min(values.length || 0, timeData.length);
         for (let index = 0; index < count; index++) {
-            const numeric = Number(values[index]);
-            if (Number.isFinite(numeric)) padded[index] = numeric;
+            if (isFiniteChartValue(values[index])) padded[index] = Number(values[index]);
         }
         plotData.push(padded);
     }
@@ -2226,23 +2301,25 @@ function renderChartData(chart, parameterList, datasets, range = null) {
     const interiorRange = parameterList.length > 1 && isFullRange
         ? commonInteriorRange(normalizedDatasets)
         : null;
-    const renderDatasets = interiorRange
+    let renderDatasets = interiorRange
         ? normalizedDatasets.map(data => datasetForRender(data, interiorRange))
         : normalizedDatasets.map(data => datasetForRender(data, requestedRange));
 
     let timeData = buildSharedTimeAxis(renderDatasets);
     if (!timeData.length) {
         // A mismatched full-range request must never leave an empty canvas.
-        timeData = buildSharedTimeAxis(normalizedDatasets);
+        renderDatasets = normalizedDatasets;
+        timeData = buildSharedTimeAxis(renderDatasets);
     }
 
     const valueData = normalizedDatasets.map((_, index) => {
         const source = renderDatasets[index] || { time: [], value: [] };
-        return alignSeries(timeData, source.time, source.value);
+        return alignSeries(timeData, source.time, source.value, alignmentPolicy, true);
     });
     const plotData = buildPlotData(chart, timeData, valueData);
 
     chart.data = { time: timeData, values: valueData };
+    rawSampleSources.set(chart.plot, renderDatasets);
     const actualRange = datasetRange({ time: timeData });
     const hasOverlap = actualRange && requestedRange &&
         actualRange.max >= requestedRange.min && actualRange.min <= requestedRange.max;
@@ -2574,7 +2651,7 @@ function buildSharedTimeAxis(datasets) {
     return new Float64Array(merged);
 }
 
-function alignSeries(referenceTime, sourceTime, sourceValues, policy = alignmentPolicy) {
+function alignSeries(referenceTime, sourceTime, sourceValues, policy = alignmentPolicy, preserveExact = false) {
     // uPlot expects null for missing samples. Keep the shared X axis intact
     // while representing out-of-channel-range samples as explicit gaps.
     const out = new Array(referenceTime.length).fill(null);
@@ -2588,6 +2665,9 @@ function alignSeries(referenceTime, sourceTime, sourceValues, policy = alignment
         if (j >= t.length || x < t[0] || x > t[t.length - 1]) continue;
         const v0 = (v[j] === null || v[j] === undefined) ? NaN : Number(v[j]);
         if (!Number.isFinite(v0)) continue;
+        // Rendering must retain the exact original ordinate (including signed zero).
+        // Existing Scatter callers retain their previous alignment behavior.
+        if (preserveExact && x === t[j]) { out[i] = v0; continue; }
         if (policy === 'hold-last' || j + 1 >= t.length || t[j + 1] === t[j]) {
             out[i] = v0;
             continue;
@@ -3702,6 +3782,8 @@ document.addEventListener('DOMContentLoaded', () => {
             localStorage.setItem('wavelab-alignment-policy', alignmentPolicy);
             charts.forEach(chart => {
                 if (chart.parameters?.length && chart.plot?.scales?.x) {
+                    // Re-align cached original data even when the viewport did not change.
+                    chart.renderedParameters = [];
                     updateChartData(chart.id, chart.parameters,
                                     chart.plot.scales.x.min, chart.plot.scales.x.max);
                 }
@@ -5637,7 +5719,7 @@ function applyFixedScaleToAllCharts() {
                                 // 원래 로직 적용 (유효한 데이터가 있는지 확인)
                                 const hasValidData = chart.data && chart.data.values && 
                                                    chart.data.values[index - 1] && 
-                                                   chart.data.values[index - 1].some(value => !isNaN(value));
+                                                   chart.data.values[index - 1].some(isFiniteChartValue);
                                 series.show = hasValidData;
                             }
                         } else {
@@ -5654,10 +5736,14 @@ function applyFixedScaleToAllCharts() {
                 updateChartTitle(chart);
             } else {
                 // 오토스케일로 복원
-                const yValues = (chart.data && chart.data.values && chart.data.values[0]) ? chart.data.values[0].filter(v => isFinite(v)) : [];
-                if (yValues.length > 0) {
-                    const yMin = Math.min(...yValues);
-                    const yMax = Math.max(...yValues);
+                const yValues = chart.data?.values?.[0] || [];
+                let yMin = Infinity, yMax = -Infinity;
+                for (const value of yValues) {
+                    if (!isFiniteChartValue(value)) continue;
+                    yMin = Math.min(yMin, Number(value));
+                    yMax = Math.max(yMax, Number(value));
+                }
+                if (yMin !== Infinity) {
                     if (isFinite(yMin) && isFinite(yMax) && yMin !== yMax) {
                         chart.plot.setScale('y', { min: yMin, max: yMax });
                     }
@@ -5675,7 +5761,7 @@ function applyFixedScaleToAllCharts() {
                             // 파라미터 시리즈 (index 1부터) - 원래 로직 적용
                             const hasValidData = chart.data && chart.data.values && 
                                                chart.data.values[index - 1] && 
-                                               chart.data.values[index - 1].some(value => !isNaN(value));
+                                               chart.data.values[index - 1].some(isFiniteChartValue);
                             series.show = hasValidData;
                         } else {
                             // Line1~6 시리즈는 제거되므로 표시하지 않음
@@ -5729,6 +5815,7 @@ function addLimitLineSeries(chart, config) {
                 stroke: lineColor,
                 scale: 'y',
                 dash: [5, 5], // 점선 패턴
+                points: { show: false },
                 width: 1
             });
         }
