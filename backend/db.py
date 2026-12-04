@@ -27,6 +27,7 @@ else:
     application_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     data_path = application_path
 
+data_path = os.path.abspath(os.environ.get('WAVELAB_DATA_DIR') or data_path)
 DB_PATH = os.path.join(data_path, 'data', 'timeseries.db')
 logger.info(f"Database path set to: {DB_PATH}")
 
