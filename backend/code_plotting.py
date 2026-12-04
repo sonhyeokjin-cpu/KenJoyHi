@@ -150,7 +150,10 @@ def register_plotting(app):
         except Exception as exc:
             result = {'state': 'failed', 'error': str(exc)}
         finally:
-            directory.cleanup()
+            try:
+                directory.cleanup()
+            except OSError:
+                pass
         with lock:
             job = jobs[job_id]
             if job.get('cancelled'):
@@ -218,10 +221,13 @@ def register_plotting(app):
         with lock:
             for job in jobs.values():
                 if job['process'] is not None:
+                    job['cancelled'] = True
                     try:
                         job['process'].kill()
-                    except OSError:
+                        job['process'].wait(timeout=3)
+                    except (OSError, subprocess.TimeoutExpired):
                         pass
 
+    app.extensions['code_plotting_stop'] = stop_all
     atexit.register(stop_all)
     app.register_blueprint(bp)
