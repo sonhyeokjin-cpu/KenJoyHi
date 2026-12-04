@@ -1162,6 +1162,7 @@ def shutdown_server():
                 logger.error(f"Error during cleanup: {str(e)}")
             
             # 강제 종료
+            app.extensions['code_plotting_stop']()
             os._exit(0)
         
         import threading
@@ -1206,6 +1207,7 @@ def check_heartbeat():
                     logger.error(f"Error during cleanup: {str(e)}")
                 
                 # 강제 종료
+                app.extensions['code_plotting_stop']()
                 os._exit(0)
             
             time.sleep(heartbeat_check_interval)
