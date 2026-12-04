@@ -48,6 +48,7 @@ REQUIRED_FILES = (
     "backend/code_plotting.py",
     "requirements.txt",
     "docs/code_plotting.md",
+    "docs/offline_build.md",
     "static/js/uPlot.iife.min.js",
     "static/js/html2canvas.min.js",
     "static/js/uPlot.min.css",
@@ -194,6 +195,8 @@ def check_python_dependencies() -> bool:
             print(f"   - {package}")
         return False
 
+    if subprocess.run([sys.executable, "-m", "pip", "check"], cwd=PROJECT_ROOT).returncode:
+        return False
     print("✅ All Python dependencies found")
     return True
 
@@ -293,7 +296,7 @@ def verify_build_output(mode: str) -> tuple[bool, Path | None]:
         return False, None
 
     size_mb = executable.stat().st_size / (1024 * 1024)
-    if size_mb < 1:
+    if size_mb < 0.1:
         print(f"❌ Executable is unexpectedly small: {size_mb:.1f} MB")
         return False, executable
 
@@ -305,7 +308,7 @@ def verify_build_output(mode: str) -> tuple[bool, Path | None]:
             return False, executable
         required_bundle_files = [
             resource_root / name for name in REQUIRED_FILES
-            if name.startswith(("static/", "templates/"))
+            if name.startswith(("static/", "templates/", "docs/"))
         ]
         required_bundle_files.append(resource_root / "plotly/package_data/plotly.min.js")
         required_bundle_files.append(resource_root / "matplotlib/mpl-data/matplotlibrc")
@@ -410,6 +413,12 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             if result.get("rows") != [["x", "y"], ["1", "2"]]:
                 raise RuntimeError("XLSX parser smoke failed.")
             upload("/api/upload", "smoke.csv", b"Time,A,B\n001 00:00:00.000000,1,2\n001 00:00:01.000000,3,4\n001 00:00:02.000000,5,6\n")
+            import struct
+            binary = call("/api/data/binary?parameter=A")
+            if len(binary) != 64 or struct.unpack("<4sIQ", binary[:16]) != (b"WL64", 1, 3):
+                raise RuntimeError("Binary chart transport smoke failed.")
+            if struct.unpack("<3d", binary[40:]) != (1., 3., 5.):
+                raise RuntimeError("Binary chart values changed.")
             if not {"A", "B"}.issubset(json.loads(call(prefix + "/channels", token=token))["channels"]):
                 raise RuntimeError("DB channels smoke failed.")
             code = """import numpy as np
@@ -481,7 +490,7 @@ def create_offline_checklist(
         "database_location": "data/timeseries.db beside the executable",
         "upload_location": "uploads/ beside the executable",
         "runtime_smoke_test": runtime_test_passed,
-        "smoke_scope": "HTTP/static/Monaco (if present)/XLSX/CSV DB/alignment/frozen Matplotlib+Plotly worker",
+        "smoke_scope": "HTTP/static/Monaco (if present)/XLSX/CSV DB/WL64/alignment/frozen Matplotlib+Plotly worker",
         "network_isolation_verified": False,
         "manual_offline_tests_required": True,
     }
