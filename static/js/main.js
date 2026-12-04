@@ -75,33 +75,76 @@ function normalizeReferenceLines(lines) {
     return (Array.isArray(lines) ? lines : []).filter(l => l && typeof l.value === 'number' && Number.isFinite(l.value)).map(l => ({
         name: String(l.name || ''), value: l.value,
         type: Object.hasOwn(referenceLinePatterns,l.type) ? l.type : 'dashed',
-        color: safeSegmentColor(l.color), showLabel: l.showLabel !== false
+        color: safeSegmentColor(l.color), showLabel: l.showLabel !== false,
+        labelAlign: ['left','center','right'].includes(l.labelAlign) ? l.labelAlign : 'right'
     }));
+}
+// Find the nearest available label position, preferring above its own line.
+function placeReferenceLabel(x, w, lineY, bounds, occupied, px) {
+    const h=18*px, gap=3*px;
+    const minY=bounds.top+2*px, maxY=bounds.top+bounds.height-h-2*px;
+    if(maxY<minY)return null;
+    const ideal=lineY-h-gap;
+    const candidates=[ideal, lineY+gap, minY, maxY];
+    for(const box of occupied){
+        candidates.push(box.y-h-gap,box.y+box.h+gap);
+    }
+    const positions=[...new Set(candidates.map(y=>Math.max(minY,Math.min(maxY,y))))];
+    positions.sort((a,b)=>{
+        const score=y=>Math.abs(y-ideal)+(y+h>lineY? h+gap:0);
+        return score(a)-score(b);
+    });
+    for(const y of positions){
+        const box={x,y,w,h};
+        if(occupied.every(o=>x+w+gap<=o.x||x>=o.x+o.w+gap||y+h+gap<=o.y||y>=o.y+o.h+gap))return box;
+    }
+    return null;
 }
 function drawReferenceLines(plot, chart, labelRows, px) {
     const {left,top,width,height} = plot.bbox, ctx = plot.ctx;
     const lines = chart.referenceLines || [];
+    const visible=[];
     for (const line of lines) {
         const y = plot.valToPos(line.value,'y',true);
         if (!Number.isFinite(y) || y < top || y > top+height) continue;
         ctx.save();
         ctx.strokeStyle=line.color; ctx.lineWidth=1.5*px;
-        ctx.setLineDash(referenceLinePatterns[line.type].map(n=>n*px));
+        ctx.setLineDash((referenceLinePatterns[line.type]||referenceLinePatterns.dashed).map(n=>n*px));
         ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(left+width,y); ctx.stroke();
         ctx.restore();
+        if(line.showLabel && line.name)visible.push({line,y});
     }
-    const names=lines.filter(l=>l.showLabel && l.name);
-    for (const line of names) {
-        const w=Math.min(width-6*px,ctx.measureText(line.name).width+12*px);
+    // Reserve the existing time-segment name boxes as well.
+    const occupied=labelRows.flatMap((intervals,row)=>intervals.map(([a,b])=>({x:a,y:top+(3+row*20)*px,w:b-a,h:18*px})));
+    // Do not cover a visible, manually positioned statistics panel.
+    const panel=chart.statsPanel, over=chart.plot?.over;
+    if(panel && !panel.hidden && over){
+        occupied.push({x:left+panel.offsetLeft*px,y:top+panel.offsetTop*px,w:panel.offsetWidth*px,h:panel.offsetHeight*px});
+    }
+    visible.sort((a,b)=>a.y-b.y);
+    for (const {line,y:lineY} of visible) {
+        const w=Math.min(width-12*px,ctx.measureText(line.name).width+12*px);
         if(w<=0) continue;
-        const x=left+width-w-3*px;
-        let row=labelRows.findIndex(intervals=>intervals.every(([a,b])=>x+w+3*px<=a||x>=b+3*px));
-        if(row<0){row=labelRows.length;labelRows.push([]);}
-        labelRows[row].push([x,x+w]);
-        const y=top+(3+row*20)*px;
-        ctx.fillStyle='rgba(255,255,255,0.90)'; ctx.fillRect(x,y,w,18*px);
-        ctx.strokeStyle=line.color; ctx.lineWidth=2*px; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x,y+18*px); ctx.stroke();
-        ctx.fillStyle=line.color; ctx.textAlign='center'; ctx.fillText(line.name,x+w/2,y+9*px,Math.max(1,w-8*px));
+        const align=line.labelAlign||'right';
+        const x=align==='left'?left+6*px:align==='center'?left+(width-w)/2:left+width-w-6*px;
+        const box=placeReferenceLabel(x,w,lineY,{top,height},occupied,px);
+        // In an overcrowded plot, omit a label rather than overlap another.
+        if(!box)continue;
+        occupied.push(box);
+        const {y,h}=box;
+        ctx.save();
+        // Connect displaced labels to the exact reference line.
+        const anchor=y+h<=lineY?y+h:y;
+        if(Math.abs(anchor-lineY)>4*px){
+            const cx=x+w/2;
+            ctx.strokeStyle=line.color;ctx.lineWidth=px;ctx.setLineDash([]);
+            ctx.beginPath();ctx.moveTo(cx,anchor);ctx.lineTo(cx,lineY);ctx.stroke();
+        }
+        ctx.fillStyle='rgba(255,255,255,0.90)'; ctx.fillRect(x,y,w,h);
+        ctx.fillStyle=line.color;ctx.fillRect(x,y,2*px,h);
+        ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText(line.name,x+w/2,y+h/2,Math.max(1,w-8*px));
+        ctx.restore();
     }
 }
 function positionStatisticsPanel(chart, defaultTop) {
@@ -162,6 +205,7 @@ function openReferenceLineEditor(chart) {
     const name=document.getElementById('reference-line-name'), value=document.getElementById('reference-line-value');
     const type=document.getElementById('reference-line-type'), color=document.getElementById('reference-line-color'), label=document.getElementById('reference-line-label');
     const del=document.getElementById('reference-line-delete');
+    const align=document.getElementById('reference-line-align');
     chart.referenceLines ||= [];
     function refresh(index=-1){
         select.replaceChildren(new Option('New line','-1'));
@@ -169,7 +213,7 @@ function openReferenceLineEditor(chart) {
         select.value=String(index);
         const line=chart.referenceLines[index];
         name.value=line?.name||''; value.value=line?.value??''; type.value=line?.type||'dashed';
-        color.value=line?.color||'#dc2626'; label.checked=line?.showLabel??true; del.disabled=!line;
+        color.value=line?.color||'#dc2626'; label.checked=line?.showLabel??true; align.value=line?.labelAlign||'right'; del.disabled=!line;
         list.textContent=chart.referenceLines.length+' configured line(s)';
     }
     select.onchange=()=>refresh(Number(select.value));
@@ -178,7 +222,7 @@ function openReferenceLineEditor(chart) {
         if(!charts.includes(chart)||!form.reportValidity())return;
         const numeric=Number(value.value);
         if(!value.value.trim()||!Number.isFinite(numeric))return;
-        const line=normalizeReferenceLines([{name:name.value.trim(),value:numeric,type:type.value,color:color.value,showLabel:label.checked}])[0];
+        const line=normalizeReferenceLines([{name:name.value.trim(),value:numeric,type:type.value,color:color.value,showLabel:label.checked,labelAlign:align.value}])[0];
         const index=Number(select.value);
         if(index<0){chart.referenceLines.push(line);refresh(chart.referenceLines.length-1);}
         else {chart.referenceLines[index]=line;refresh(index);}
