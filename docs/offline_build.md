@@ -1,5 +1,5 @@
 # WaveLab Windows x64 폐쇄망 배포 (2026-12-04)
-기본 빌드 모드는 onedir입니다. Windows x64 CPython 3.11에서 실행하세요. 기존 dist 아래 DB가 있으면 외부 경로에 백업 후 이전 폴더를 정리하십시오. 실행 중 WaveLab을 종료해야 합니다.
+기본 빌드 모드는 onedir입니다. Windows x64 CPython 3.11 또는 3.12에서 실행하세요. 3.12 환경에서는 아래 예시의 py -3.11을 py -3.12로 변경합니다. 기존 dist 아래 DB가 있으면 외부 경로에 백업 후 이전 폴더를 정리하십시오. 실행 중 WaveLab을 종료해야 합니다.
 
 ## 인터넷 연결 빌드 PC
 ```powershell
@@ -13,7 +13,7 @@ py -3.11 -m venv .venv
 Monaco 준비 과정만 별도 인터넷 접속을 사용합니다. --require-monaco를 생략하면 리소스가 없을 때 textarea로 대체되며 Python 실행 및 분석은 유지되지만 Monaco 구문 색상·편집 편의 기능은 제공되지 않습니다.
 
 ## 빌드 PC도 폐쇄망인 경우
-동일한 Windows x64/Python 3.11의 연결 PC에서 다음으로 wheelhouse를 준비:
+빌드 PC와 동일한 Windows x64/Python 3.11 또는 3.12의 연결 PC에서 다음으로 wheelhouse를 준비:
 ```powershell
 py -3.11 -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
 ```
