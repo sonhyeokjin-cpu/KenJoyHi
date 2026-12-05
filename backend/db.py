@@ -375,7 +375,7 @@ def ensure_time_segments_table():
     finally:
         conn.close()
 
-def save_time_segment(name, start, end, color='#808080', chart_ids=None):
+def save_time_segment(name, start, end, color='#808080', chart_ids=None, track_undo=False):
     import json
     if chart_ids is not None and (not isinstance(chart_ids, list) or not 1 <= len(chart_ids) <= 25 or any(not isinstance(x, str) or not x or len(x)>128 for x in chart_ids)):
         raise ValueError('Select valid chart IDs or All charts')
@@ -393,7 +393,13 @@ def save_time_segment(name, start, end, color='#808080', chart_ids=None):
             INSERT INTO time_segments (name, start, end, color, chart_ids)
             VALUES (?, ?, ?, ?, ?)
         ''', (name, start, end, color, scope))
+        segment_id = c.lastrowid
+        token = None
+        if track_undo:
+            from .undo import log_receipt
+            token = log_receipt(conn, 'created_log', (segment_id, name, start, end, color, scope))
         conn.commit()
+        return {'id': segment_id, 'undo_token': token}
     finally:
         conn.close()
 
@@ -410,15 +416,23 @@ def get_time_segments():
     finally:
         conn.close()
 
-def delete_time_segment(segment_id):
+def delete_time_segment(segment_id, track_undo=False):
     """Delete a time segment from the database by ID."""
     ensure_time_segments_table()
     conn = sqlite3.connect(DB_PATH)
     try:
         c = conn.cursor()
+        conn.execute('BEGIN IMMEDIATE')
+        row = c.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(segment_id,)).fetchone()
+        if row is None:
+            return False
         c.execute('DELETE FROM time_segments WHERE id = ?', (segment_id,))
+        token = None
+        if track_undo:
+            from .undo import log_receipt
+            token = log_receipt(conn, 'deleted_log', row)
         conn.commit()
-        return c.rowcount > 0  # Return True if a row was deleted
+        return {'undo_token': token} if track_undo else True
     finally:
         conn.close()
 
