@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import sqlite3
+from contextlib import closing
 import secrets
 import numpy as np
 from backend import db, analysis
@@ -28,7 +29,7 @@ class WorkspaceUndoTests(unittest.TestCase):
             w.append(self.t,values)
 
     def names(self):
-        with sqlite3.connect(self.path) as c:
+        with closing(sqlite3.connect(self.path)) as c, c:
             return {r[0] for r in c.execute('SELECT name FROM parameters')}
 
     def test_derived_undo_preserves_raw(self):

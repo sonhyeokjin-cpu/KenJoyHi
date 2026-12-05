@@ -3,6 +3,7 @@ import base64
 import json
 import io
 import sqlite3
+from contextlib import closing
 import tempfile
 import numpy as np
 from pathlib import Path
@@ -87,7 +88,7 @@ class PlottingTests(unittest.TestCase):
             av = np.array([1., 2., np.nan, -0., 5.])
             b = np.array([.003, .007, .015])
             bv = np.array([10., 20., 30.])
-            with sqlite3.connect(path) as conn:
+            with closing(sqlite3.connect(path)) as conn, conn:
                 ensure_schema(conn)
                 for name, t, y in [('A', a, av), ('B', b, bv)]:
                     w = ChannelWriter(conn, name)

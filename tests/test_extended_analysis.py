@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import numpy as np
 import scipy.io
 import h5py
@@ -76,7 +77,7 @@ class ComparisonTests(unittest.TestCase):
         p=self.root/'flight.db'
         with channel_writer(str(p),'ACC-X') as w:
             w.append(np.array([5.,6.,7.]),np.array([1.,2.,3.]))
-        with sqlite3.connect(p) as c:
+        with closing(sqlite3.connect(p)) as c, c:
             c.execute('CREATE TABLE global_time(id INTEGER,start_time REAL,end_time REAL,time_basis TEXT)')
             c.execute("INSERT INTO global_time VALUES(1,36000,37000,'day_of_year_seconds')")
         before=p.read_bytes()

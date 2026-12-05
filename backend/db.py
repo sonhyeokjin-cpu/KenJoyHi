@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import numpy as np
 import os
 import logging
@@ -331,7 +332,7 @@ def set_global_time(start, end, time_basis='epoch'):
     if not np.isfinite(start) or not np.isfinite(end) or start > end:
         raise ValueError('Invalid global time range')
     ensure_global_time_table()
-    with sqlite3.connect(DB_PATH) as conn:
+    with closing(sqlite3.connect(DB_PATH)) as conn, conn:
         cols = {row[1] for row in conn.execute('PRAGMA table_info(global_time)')}
         if 'time_basis' not in cols:
             conn.execute("ALTER TABLE global_time ADD COLUMN time_basis TEXT DEFAULT 'legacy'")
@@ -517,7 +518,7 @@ def reset_database():
             init_db()
 
             # A reset must never silently retain parameters from the previous file.
-            with sqlite3.connect(DB_PATH) as conn:
+            with closing(sqlite3.connect(DB_PATH)) as conn, conn:
                 parameter_count = conn.execute(
                     "SELECT COUNT(*) FROM parameters"
                 ).fetchone()[0]
