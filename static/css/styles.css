@@ -3204,3 +3204,8 @@ th {
 #freq-peaks table {width:100%;border-collapse:collapse;text-align:right;}
 #freq-peaks th,#freq-peaks td {padding:3px 7px;border-bottom:1px solid #dbe4ee;}
 #fft-chart canvas.spectrogram-canvas {display:block;width:100%;height:auto;}
+
+/* Chart Layout: only the plot workspace scrolls; toolbars and sidebar stay fixed. */
+#plot-area.chart-layout-scroll {overflow-y: scroll; overflow-x:hidden; align-content:start;}
+#alignment-toolbar-group {flex-wrap:nowrap;}
+#chart-layout-mode {cursor:pointer;}

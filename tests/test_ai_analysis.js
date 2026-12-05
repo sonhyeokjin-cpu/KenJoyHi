@@ -2,7 +2,7 @@
 async function runAiTests(source){
     let count=0;
     function check(value,label){if(!value)throw Error('FAIL: '+label);count++;}
-    async function scenario(segments,failAt=0){
+    async function scenario(segments,failAt=0,chartCount=1,scroll=false,populated=null){
         const elements=new Map(),calls=[],ranges=[],captures=[];
         const $=id=>{
             if(!elements.has(id))elements.set(id,{value:'',textContent:'',disabled:false,clientWidth:800,clientHeight:500,
@@ -14,7 +14,17 @@ async function runAiTests(source){
         const chart={id:'a',parameters:['A'],plot:{scales:{x:{min:2,max:8},y:{min:0,max:1}},
             setScale(key,v){if(v.min!=null)this.scales[key]={...v};},redraw(){}},
             dataRange:{min:0,max:100},statisticsEnabled:false};
-        const charts=[chart];
+        const charts=[chart,...Array.from({length:chartCount-1},(_,i)=>({...chart,id:'chart-'+(i+2),parameters:['P'+(i+2)],plot:{...chart.plot,scales:{x:{min:2,max:8},y:{min:0,max:1}}}}))];
+        if(populated)charts.forEach((c,i)=>{if(!populated.includes(i))c.parameters=[];});
+        $('plot-area').dataset={chartLayout:scroll?'scroll':'auto'};
+        $('plot-area').scrollTop=380;
+        for(const c of charts)$(c.id).getBoundingClientRect=()=>({width:260,height:160});
+        const cloneCaptures=[];
+        function makeClone(){
+            const children=charts.map(c=>({id:c.id,style:{}}));
+            const area={id:'plot-area',style:{},children,scrollTop:380,scrollLeft:0,parentElement:{style:{},parentElement:null},contains:c=>children.includes(c)};
+            return {area,children,doc:{getElementById:id=>id==='plot-area'?area:children.find(c=>c.id===id)}};
+        }
         const settings={base_url:'https://local.test/v1/',model:'test-model',revision:'confirmed',max_tokens:10000,temperature:.7};
         const response=(data,ok=true)=>({ok,json:async()=>data});
         const fakeFetch=async (url,options)=>{
@@ -31,17 +41,27 @@ async function runAiTests(source){
         };
         const env={
             document:{getElementById:$},fetch:fakeFetch,confirm:()=>true,
+            getComputedStyle:()=>({gap:'5px',paddingTop:'5px',paddingBottom:'5px'}),
             URL:class{constructor(){this.protocol='https:';this.origin='https://local.test';}},
             charts,configGeneration:1,channelCacheGeneration:1,isFixedScale:false,isRelativeX:false,isIrigTime:false,
             validTimeRange:(min,max)=>Number.isFinite(min)&&Number.isFinite(max)&&min<max?{min,max}:null,
             refreshTimeSegments:async()=>{},updateChartData:async(id,params,min,max,strict)=>{ranges.push([min,max,strict]);},
             setChartXRange:(c,range)=>{c.plot.scales.x={...range};},
             requestAnimationFrame:fn=>fn(),clearTimeout:()=>{},performMinMaxAnalysis:async()=>{},
-            html2canvas:async()=>{captures.push({...chart.plot.scales.x});return {toDataURL:()=> 'data:image/png;base64,TEST'+captures.length,remove(){}};}
+            html2canvas:async(area,options)=>{
+                captures.push({...chart.plot.scales.x});
+                if(options.onclone){const clone=makeClone();options.onclone(clone.doc);
+                    cloneCaptures.push({ids:clone.children.filter(c=>c.style.display!=='none').map(c=>c.id),
+                        height:options.height,width:options.width,rows:clone.area.style.gridTemplateRows,
+                        overflow:clone.area.style.overflow,scrollTop:clone.area.scrollTop,
+                        ancestorOverflow:clone.area.parentElement.style.overflow});
+                }
+                return {toDataURL:()=> 'data:image/png;base64,TEST'+captures.length,remove(){}};
+            }
         };
         new Function(...Object.keys(env),source)(...Object.values(env));
         await $('ai-run').onclick();
-        return {calls,ranges,captures,report:$('ai-report').value,status:$('ai-status').textContent,chart};
+        return {calls,ranges,captures,cloneCaptures,scrollTop:$('plot-area').scrollTop,report:$('ai-report').value,status:$('ai-status').textContent,chart,charts};
     }
     const segments=[{id:2,name:'second',start:30,end:40},{id:1,name:'first',start:10,end:20},{id:3,name:'outside',start:101,end:110}];
     let r=await scenario(segments);
@@ -66,6 +86,33 @@ async function runAiTests(source){
     check(r.calls.length===2&&!r.calls.some(c=>c.stage==='final'),'failed segment stops synthesis');
     check(r.report.includes('Report 1')&&r.report.includes('Synthetic failure')&&r.report.includes('incomplete'),'partial output retained');
     check(r.chart.plot.scales.x.min===2,'failure restores chart range');
+    r=await scenario([{id:1,name:'log',start:10,end:20}],0,25,true);
+    check(r.calls.length===6,'25 charts: three log pages and three full pages');
+    check(r.calls.map(c=>c.stage).join(',')==='segment,segment,segment,segment,segment,final','paged stage sequence');
+    check(r.cloneCaptures.map(c=>c.ids.length).join(',')==='9,9,7,9,9,7','every populated chart captured in batches');
+    check(new Set(r.cloneCaptures.slice(0,3).flatMap(c=>c.ids)).size===25,'log coverage no duplicates');
+    check(new Set(r.cloneCaptures.slice(3).flatMap(c=>c.ids)).size===25,'full coverage no duplicates');
+    check(r.cloneCaptures.every(c=>c.overflow==='visible'&&c.ancestorOverflow==='visible'&&c.scrollTop===0&&c.height===500),'clone has explicit three-row height and no clipping');
+    check(r.scrollTop===380,'live scroll position preserved');
+    check(r.calls[5].context.includes('25 populated charts across 3 pages')&&r.calls[5].context.includes('Full range · Chart page 1 / 3')&&r.calls[5].context.includes('Full range · Chart page 2 / 3'),'final synthesizes prior full-range pages');
+    check(r.calls[5].context.includes('Time Log 1 / 1')&&r.calls[5].context.includes('Chart page 3 / 3'),'final includes prior log page evidence');
+    check(r.charts.every(c=>c.plot.scales.x.min===2&&c.plot.scales.x.max===8),'all original chart ranges restored');
+    r=await scenario([],0,10,true);
+    check(r.calls.length===2&&r.cloneCaptures.map(c=>c.ids.length).join(',')==='9,1','10 charts no logs still analyzes last chart');
+    check(r.cloneCaptures[1].height===170,'partial page capture height');
+    r=await scenario([],0,10,false);
+    check(r.calls.length===1&&r.cloneCaptures.length===0,'Auto Grid existing single capture');
+    r=await scenario([],2,25,true);
+    check(r.calls.length===2&&r.report.includes('incomplete')&&!r.report.includes('Final integrated report'),'failed page cannot falsely complete report');
+    r=await scenario([],0,25,true,[9,14,24]);
+    check(r.calls.length===1&&r.cloneCaptures.length===1,'sparse off-screen charts use one isolated page');
+    check(r.cloneCaptures[0].ids.join(',')==='chart-10,chart-15,chart-25','only populated off-screen tiles captured');
+    check(r.cloneCaptures[0].height===170,'sparse page packs into one row');
+    const a=source.indexOf('    function pageSnapshot('),b=source.indexOf('    async function captureRange(',a);
+    const makePage=new Function(source.slice(a,b)+'\nreturn pageSnapshot;')();
+    const root={toolCount:23,fftCache:null};const p1=makePage(root,[],0,2),p2=makePage(root,[],1,2);
+    p1.toolCount++;p1.fftCache={key:'shared'};
+    check(root.toolCount===24&&p2.toolCount===24&&p2.fftCache.key==='shared','shared agent budget and FFT cache across pages');
     return count;
 }
 if(typeof module!=='undefined')module.exports=runAiTests;

@@ -1072,8 +1072,8 @@ document.querySelectorAll('.tab').forEach(tab => {
                 for (let i = 0; i < INITIAL_CHARTS; i++) {
                     createChart();
                 }
-                updateGridLayout();
             }
+            updateGridLayout();
         } else if (tab.dataset.tab === 'file') {
             plotArea.style.display = 'none';
             notepadArea.style.display = 'flex';
@@ -1429,18 +1429,25 @@ async function loadParameters() {
 // 최대 차트 개수
 const MAX_CHARTS = 25;
 const INITIAL_CHARTS = 4;
+let chartLayoutMode=localStorage.getItem('wavelab-chart-layout')==='scroll'?'scroll':'auto';
 
+function chartGridSpec(count,mode){
+    if(count<=4)return {cols:2,rows:2,visibleRows:2,scroll:false};
+    if(mode==='scroll')return {cols:3,rows:Math.max(3,Math.ceil(count/3)),visibleRows:3,scroll:count>9};
+    if(count<=9)return {cols:3,rows:3,visibleRows:3,scroll:false};
+    if(count<=16)return {cols:4,rows:4,visibleRows:4,scroll:false};
+    if(count<=20)return {cols:4,rows:5,visibleRows:5,scroll:false};
+    return {cols:5,rows:5,visibleRows:5,scroll:false};
+}
 function updateGridLayout() {
     const plotArea = document.getElementById('plot-area');
     const chartCount = charts.length;
-    if (!plotArea || chartCount === 0 || getComputedStyle(plotArea).display === 'none') return;
-
-    let cols, rows;
-    if (chartCount <= 4) { cols = 2; rows = 2; }
-    else if (chartCount <= 9) { cols = 3; rows = 3; }
-    else if (chartCount <= 16) { cols = 4; rows = 4; }
-    else if (chartCount <= 20) { cols = 4; rows = 5; }
-    else { cols = 5; rows = 5; }
+    if (!plotArea) return;
+    const {cols,rows,visibleRows,scroll}=chartGridSpec(chartCount,chartLayoutMode);
+    plotArea.dataset.chartLayout=chartLayoutMode;
+    plotArea.classList.toggle('chart-layout-scroll',scroll);
+    if(!scroll)plotArea.scrollTop=0;
+    if(chartCount===0||getComputedStyle(plotArea).display==='none')return;
 
     const areaStyle = getComputedStyle(plotArea);
     const gap = Number.parseFloat(areaStyle.gap) || 5;
@@ -1451,7 +1458,7 @@ function updateGridLayout() {
     const contentWidth = Math.max(1, plotArea.clientWidth - paddingLeft - paddingRight);
     const contentHeight = Math.max(1, plotArea.clientHeight - paddingTop - paddingBottom);
     const chartWidth = Math.max(1, Math.floor((contentWidth - gap * (cols - 1)) / cols));
-    const chartHeight = Math.max(1, Math.floor((contentHeight - gap * (rows - 1)) / rows));
+    const chartHeight = Math.max(1, Math.floor((contentHeight - gap * (visibleRows - 1)) / visibleRows));
 
     plotArea.style.gridTemplateColumns = Array(cols).fill(`${chartWidth}px`).join(' ');
     plotArea.style.gridTemplateRows = Array(rows).fill(`${chartHeight}px`).join(' ');
@@ -4091,6 +4098,17 @@ async function updateGlobalTimeInfo() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    const layoutSelect=document.getElementById('chart-layout-mode');
+    if(layoutSelect){
+        layoutSelect.value=chartLayoutMode;
+        layoutSelect.addEventListener('change',()=>{
+            chartLayoutMode=layoutSelect.value==='scroll'?'scroll':'auto';
+            localStorage.setItem('wavelab-chart-layout',chartLayoutMode);
+            const area=document.getElementById('plot-area');
+            if(area)area.scrollTop=0;
+            updateGridLayout();
+        });
+    }
     const policySelect = document.getElementById('alignment-policy');
     if (policySelect) {
         policySelect.value = alignmentPolicy;
