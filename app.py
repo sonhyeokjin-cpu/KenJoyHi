@@ -11,7 +11,7 @@ if __name__ == '__main__' and len(sys.argv) == 4 and sys.argv[1] == '--wavelab-p
     worker_main(sys.argv[2], sys.argv[3])
     raise SystemExit(0)
 
-from flask import Flask, render_template, request, jsonify, send_from_directory
+from flask import Flask, render_template, request, jsonify, send_from_directory, Response
 from werkzeug.utils import secure_filename
 from flask_cors import CORS
 import os
@@ -850,50 +850,85 @@ def create_derived_parameter():
         logger.error(traceback.format_exc())
         return jsonify({'error': str(e)}), 500
 
-@app.route('/api/save_database', methods=['POST'])
-def save_database():
+def database_export_name(value):
+    name = secure_filename(str(value or '').strip())
+    if not name:
+        raise ValueError('Enter a database filename.')
+    return name if name.lower().endswith('.db') else name + '.db'
+
+
+def create_database_snapshot(destination, charts_info):
+    """SQLite backup includes committed WAL data; never overwrite the live DB."""
+    if not isinstance(charts_info, list) or len(charts_info) > 25:
+        raise ValueError('Invalid chart layout.')
+    if not os.path.isfile(DB_PATH):
+        raise ValueError('No database loaded.')
+    from pathlib import Path
+    from contextlib import closing
+    with closing(sqlite3.connect(Path(DB_PATH).resolve().as_uri() + '?mode=ro', uri=True)) as source:
+        with closing(sqlite3.connect(destination)) as target:
+            source.backup(target)
+    save_chart_layout(charts_info, db_path=destination)
+
+
+@app.route('/api/export_database', methods=['POST'])
+def export_database():
+    import tempfile
+    from urllib.parse import quote
+    directory = None
     try:
         data = request.get_json(silent=True) or {}
-        file_name = data.get('file_name')
-        charts_info = data.get('charts_info', [])  # 차트 정보 추가
-        
-        file_name = secure_filename(file_name or '')
-        if not file_name or not file_name.endswith('.db'):
-            return jsonify({'error': '파일명을 입력하세요(.db 확장자 포함)'}), 400
-        
-        save_path = os.path.join(data_path, 'data', file_name)
-        current_db = os.path.join(data_path, 'data', 'timeseries.db')
-        
-        # 현재 데이터베이스를 임시로 복사
-        temp_db = os.path.join(data_path, 'data', 'temp_timeseries.db')
-        shutil.copy2(current_db, temp_db)
-        
-        try:
-            # 차트 레이아웃 정보 저장
-            if charts_info:
-                db_module = get_backend_module('db')
-                db_module['save_chart_layout'](charts_info)
-                logger.info(f"Saved chart layout with {len(charts_info)} charts")
-            
-            # 최종 데이터베이스 파일로 복사
-            shutil.copy2(current_db, save_path)
-            
-            return jsonify({
-                'success': True,
-                'message': 'DB가 성공적으로 저장되었습니다.',
-                'path': f'data/{file_name}'
-            })
-        finally:
-            # 임시 파일 정리
-            if os.path.exists(temp_db):
-                try:
-                    os.remove(temp_db)
-                except Exception as e:
-                    logger.warning(f"Failed to remove temp database: {str(e)}")
-                    
-    except Exception as e:
-        logger.error(f"Error saving database: {str(e)}")
-        return jsonify({'error': str(e)}), 500
+        # The browser chooses the destination; no arbitrary server file path is accepted.
+        name = str(data.get('file_name') or 'WaveLab.db').strip()
+        if not name.lower().endswith('.db'):
+            name += '.db'
+        if any(c in name for c in ('/', chr(92), chr(0), chr(13), chr(10))) or len(name)>255:
+            raise ValueError('Invalid database filename.')
+        directory = tempfile.TemporaryDirectory(prefix='wavelab-export-')
+        snapshot = os.path.join(directory.name, 'snapshot.db')
+        create_database_snapshot(snapshot, data.get('charts_info', []))
+        size = os.path.getsize(snapshot)
+        def stream():
+            try:
+                with open(snapshot, 'rb') as file:
+                    while True:
+                        block = file.read(1024 * 1024)
+                        if not block:
+                            break
+                        yield block
+            finally:
+                directory.cleanup()
+        response = Response(stream(), mimetype='application/x-sqlite3', headers={
+            'Content-Disposition': "attachment; filename*=UTF-8''" + quote(name, safe=''),
+            'Content-Length': str(size), 'Cache-Control': 'no-store',
+        })
+        response.call_on_close(directory.cleanup)
+        return response
+    except Exception as exc:
+        if directory is not None:
+            directory.cleanup()
+        logger.error("Database export failed: %s", exc)
+        return jsonify(error=str(exc)), 400 if isinstance(exc, ValueError) else 500
+
+
+@app.route('/api/save_database', methods=['POST'])
+def save_database():
+    # Retain legacy local-save API without copying an open SQLite file.
+    import tempfile
+    try:
+        data = request.get_json(silent=True) or {}
+        name = database_export_name(data.get('file_name'))
+        directory = os.path.dirname(DB_PATH)
+        destination = os.path.join(directory, name)
+        if os.path.normcase(os.path.abspath(destination)) == os.path.normcase(os.path.abspath(DB_PATH)):
+            raise ValueError('Cannot overwrite the active database.')
+        with tempfile.TemporaryDirectory(dir=directory) as temp:
+            snapshot = os.path.join(temp, 'snapshot.db')
+            create_database_snapshot(snapshot, data.get('charts_info', []))
+            os.replace(snapshot, destination)
+        return jsonify(success=True, path='data/' + name)
+    except Exception as exc:
+        return jsonify(error=str(exc)), 400 if isinstance(exc, ValueError) else 500
 
 @app.route('/api/download_database')
 def download_database():
@@ -939,7 +974,7 @@ def api_save_time_segment():
         if not name or start is None or end is None:
             return jsonify({'error': 'Missing required fields'}), 400
         db_module = get_backend_module('db')
-        db_module['save_time_segment'](name, float(start), float(end), data.get('color', '#808080'))
+        db_module['save_time_segment'](name, float(start), float(end), data.get('color', '#808080'), data.get('chart_ids'))
         return jsonify({'success': True})
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
