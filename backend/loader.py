@@ -7,7 +7,7 @@ import logging
 import os
 import traceback
 import stat
-from .csv_loader import process_csv_file, sanitize_parameter_name
+from .csv_loader import process_csv_file
 from .db import set_global_time
 
 # 로깅 설정
@@ -176,8 +176,7 @@ def process_matlab_v7(mat_data, file_type='regular'):
 
     global_start_time = min(first_times)
     for time_var in time_vars:
-        param_name = time_var[:-len(time_suffix)]  # Remove time suffix
-        param_name = sanitize_parameter_name(param_name)  # Sanitize parameter name
+        param_name = time_var[:-len(time_suffix)]  # Remove only the time suffix; preserve source name.
         data_var = time_var[:-len(time_suffix)] + data_suffix  # Use data suffix for data lookup
         if data_var in mat_data:
             logger.info(f"Processing time series: {param_name}")
@@ -241,7 +240,7 @@ def process_matlab_v73(h5_data, file_type='regular'):
 
     # Pass 2: Process each variable, chunking if necessary
     for time_var in time_vars:
-        param_name = sanitize_parameter_name(time_var[:-len(time_suffix)])
+        param_name = time_var[:-len(time_suffix)]  # Preserve exact source name.
         data_var = time_var[:-len(time_suffix)] + data_suffix
         
         if data_var in h5_data:

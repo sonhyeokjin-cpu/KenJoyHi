@@ -33,3 +33,57 @@ class ChannelNamesTests(unittest.TestCase):
         code, names = prepare_recipe(dict(parameter_name='OUT-X', formula='ch("A-B") + 1'), {'A-B'})
         self.assertEqual(names, ['A-B'])
         np.testing.assert_array_equal(execute_derived_parameter(code, {'A-B':[1,2]}), [2,3])
+
+
+class ImportChannelNamesTests(unittest.TestCase):
+    """Run real loaders and verify separate names AND values in SQLite."""
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        from backend import db, csv_loader, loader
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = str(self.root / 'test.db')
+        for module in (db, csv_loader, loader):
+            context = patch.object(module, 'DB_PATH', self.path)
+            context.start()
+            self.addCleanup(context.stop)
+
+    def check_channels(self):
+        from backend import db
+        self.assertEqual(set(db.get_parameters()), {'ROTOR-RPM', 'ROTOR_RPM'})
+        for name, expected in [('ROTOR-RPM', [100,200,300]), ('ROTOR_RPM', [10,20,30])]:
+            raw = db.get_timeseries_data(name, -np.inf, np.inf)
+            np.testing.assert_array_equal(raw['time'], [0,1,2])
+            np.testing.assert_array_equal(raw['value'], expected)
+
+    def test_csv_import(self):
+        from backend.loader import process_file
+        p = self.root / 'sample.csv'
+        p.write_text('Time,ROTOR-RPM,ROTOR_RPM\n001 00:00:00.000000,100,10\n001 00:00:01.000000,200,20\n001 00:00:02.000000,300,30\n', encoding='utf-8')
+        process_file(str(p))
+        self.check_channels()
+
+    def test_mat_v7_import(self):
+        from scipy.io import savemat
+        from backend.loader import process_file
+        p = self.root / 'sample.mat'
+        times = np.array([1000000,2000000,3000000], dtype=np.float64)
+        savemat(p, {'ROTOR-RPM_time': times, 'ROTOR-RPM_data': [100.,200.,300.],
+                    'ROTOR_RPM_time': times, 'ROTOR_RPM_data': [10.,20.,30.]})
+        process_file(str(p))
+        self.check_channels()
+
+    def test_mat_v73_loader(self):
+        import h5py
+        from backend.loader import process_matlab_v73
+        p = self.root / 'sample.h5'
+        with h5py.File(p, 'w') as f:
+            for name, values in [('ROTOR-RPM', [100.,200.,300.]), ('ROTOR_RPM', [10.,20.,30.])]:
+                f[name + '_time'] = np.array([1000000,2000000,3000000], dtype=np.float64)
+                f[name + '_data'] = values
+        with h5py.File(p, 'r') as f:
+            process_matlab_v73(f)
+        self.check_channels()

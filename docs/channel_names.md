@@ -5,3 +5,10 @@ New MAT/CSV imports preserve the source channel name, including ASCII hyphen. SQ
 Existing databases are not renamed: a historical underscore cannot be reversed reliably. Reimport from the original CSV/MAT to recover original names. Old formulas using valid Python identifier names still work on old databases. After reimport, a bare identifier matching a possible old dash-to-underscore name is rejected with an explicit migration error (even if an actual underscore channel also exists). Use ch("exact-name") or ch("exact_name") to disambiguate. No automatic guessing or metadata/configuration migration is performed; review old chart layouts, configuration and formulas after reimport. Channel references must be literal strings. Existing numerical processing and alignment rules are unchanged.
 
 Manual checks: CSV/MAT import with both A-B and A_B, chart/filter/FFT/DB save/restore, New Derived using both names, Configuration dependency order, old underscore-only DB, and ambiguous legacy formula error.
+
+
+## Diagnosing names that still appear normalized
+
+A merge does not update a locally built EXE. Close every running WaveLab process, pull main and rebuild; for onedir deployments copy the entire new folder, not just the EXE. Back up databases outside build/dist before cleaning. Open the original CSV/MAT (not a previously exported DB). Verify the actual source header/key, since upstream export software may have normalized names already. Do not blindly replace underscores in an existing DB.
+
+Run `python -m unittest discover -s tests -p test_channel_names.py` on the source checkout. The tests exercise CSV and MAT loaders with separate ROTOR-RPM and ROTOR_RPM names and verify numeric values in SQLite. The Windows build smoke test also checks both names via the upload, binary chart and Code Plotting APIs; a failed smoke test is not a verified deployment.

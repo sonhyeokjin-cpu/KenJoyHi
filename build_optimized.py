@@ -421,14 +421,22 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             result = upload(prefix + "/table", "smoke.xlsx", buffer.getvalue(), token)
             if result.get("rows") != [["x", "y"], ["1", "2"]]:
                 raise RuntimeError("XLSX parser smoke failed.")
-            upload("/api/upload", "smoke.csv", b"Time,A,B\n001 00:00:00.000000,1,2\n001 00:00:01.000000,3,4\n001 00:00:02.000000,5,6\n")
+            # Distinct dash/underscore names must survive the frozen import path.
+            imported = upload("/api/upload", "smoke.csv", b"Time,A,B,ROTOR-RPM,ROTOR_RPM\n001 00:00:00.000000,1,2,100,10\n001 00:00:01.000000,3,4,200,20\n001 00:00:02.000000,5,6,300,30\n")
+            expected_channels = {"A", "B", "ROTOR-RPM", "ROTOR_RPM"}
+            if set(imported.get("parameters", [])) != expected_channels:
+                raise RuntimeError("Exact CSV channel name smoke failed: " + repr(imported.get("parameters")))
             import struct
             binary = call("/api/data/binary?parameter=A")
             if len(binary) != 64 or struct.unpack("<4sIQ", binary[:16]) != (b"WL64", 1, 3):
                 raise RuntimeError("Binary chart transport smoke failed.")
             if struct.unpack("<3d", binary[40:]) != (1., 3., 5.):
                 raise RuntimeError("Binary chart values changed.")
-            if not {"A", "B"}.issubset(json.loads(call(prefix + "/channels", token=token))["channels"]):
+            for name, expected in (("ROTOR-RPM", (100., 200., 300.)), ("ROTOR_RPM", (10., 20., 30.))):
+                raw = call("/api/data/binary?parameter=" + name)
+                if len(raw) != 64 or struct.unpack("<3d", raw[40:]) != expected:
+                    raise RuntimeError("Exact channel data smoke failed: " + name)
+            if set(json.loads(call(prefix + "/channels", token=token))["channels"]) != expected_channels:
                 raise RuntimeError("DB channels smoke failed.")
             code = """import numpy as np
 from scipy.signal import welch
@@ -438,6 +446,8 @@ t, a = wl.channel("A")
 tt, aa, bb = wl.align(["A","B"], reference="A", method="linear")
 assert len(t) == 3 and np.array_equal(a, aa)
 assert np.array_equal(bb, [2,4,6])
+assert np.array_equal(wl.channel("ROTOR-RPM")[1], [100,200,300])
+assert np.array_equal(wl.channel("ROTOR_RPM")[1], [10,20,30])
 plt.plot(t,a)
 go.Figure(go.Scatter(x=t, y=a)).show()
 """
@@ -457,7 +467,7 @@ go.Figure(go.Scatter(x=t, y=a)).show()
                     raise RuntimeError("Invalid PNG.")
                 if b"Plotly.newPlot" not in base64.b64decode(formats[1]["html"]):
                     raise RuntimeError("Invalid Plotly HTML.")
-                print("PASS: local assets, XLSX, CSV DB, wl.channel/align, frozen Matplotlib and Plotly worker")
+                print("PASS: local assets, XLSX, CSV DB, exact dash/underscore names, wl.channel/align, frozen Matplotlib and Plotly worker")
                 return True
             raise RuntimeError("Plotting smoke test timed out.")
         except Exception as exc:
@@ -499,7 +509,7 @@ def create_offline_checklist(
         "database_location": "data/timeseries.db beside the executable",
         "upload_location": "uploads/ beside the executable",
         "runtime_smoke_test": runtime_test_passed,
-        "smoke_scope": "HTTP/static/Monaco (if present)/XLSX/CSV DB/WL64/alignment/frozen Matplotlib+Plotly worker",
+        "smoke_scope": "HTTP/static/Monaco (if present)/XLSX/CSV DB/exact dash-underscore names/WL64/alignment/frozen Matplotlib+Plotly worker",
         "network_isolation_verified": False,
         "manual_offline_tests_required": True,
     }
