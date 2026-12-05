@@ -2,13 +2,17 @@
 async function runUndoTests(source){
  const i=source.indexOf('const UNDO_LIMIT='),j=source.indexOf('let draggedChartId',i);
  if(i<0||j<0)throw Error('Undo anchors missing');
+ const a=source.indexOf('function scheduleChartRangeReload('),b=source.indexOf('\n}',a);
+ if(a<0||b<0)throw Error('Zoom hook missing');
+ const zoomSource=source.slice(a,b+2);
  const calls=[],els=new Map(),button={disabled:true};
  const el=id=>{if(!els.has(id))els.set(id,{style:{display:'none'},classList:{toggle(){}},remove(){calls.push(['remove',id]);}});return els.get(id);};
  let activeText=false,plotActive=true,modal=false,apiFail=false;
  const document={getElementById:id=>id==='undo-action-btn'?button:id==='time-segment-popup'?null:el(id),
    querySelector:q=>q==='[data-tab="plot"].active'?(plotActive?{}:null):q==='dialog[open]'?(modal?{}:null):null,activeElement:{}};
  const env=new Function('document','calls','fetch','el','textEditing',
-   'let charts=[],selectedChart=null,selectedCharts=[],isRestoringLayout=false,isFixedScale=false,filterInfoPanel={hidden:false};'+
+   'let charts=[],selectedChart=null,selectedCharts=[],isRestoringLayout=false,isFixedScale=false,filterInfoPanel={hidden:false},suppressChartRangeReload=false;const RANGE_RELOAD_DEBOUNCE_MS=100;'+
+   'const setTimeout=()=>1;const clearTimeout=()=>{};'+
    'const sameRange=(a,b)=>a.min===b.min&&a.max===b.max;const configEditorVisible=()=>false;const isTextEditingTarget=textEditing;'+
    'const showNotification=(s,t)=>calls.push(["notify",s,t]);const normalizeReferenceLines=x=>x;const rangeContains=()=>true;'+
    'function make(id,parameters=[]){return {id,parameters,rawDataByParameter:new Map(),referenceLines:[],segmentScopeKey:id,plot:{scales:{x:{min:0,max:100},y:{min:0,max:5}},setScale(k,v){this.scales[k]={...v}},redraw(){},destroy(){calls.push(["destroy",id])}}};}'+
@@ -16,11 +20,19 @@ async function runUndoTests(source){
    'function setChartXRange(c,r){c.plot.setScale("x",r);c.lastZoom=r;}async function synchronizeChartRange(r){calls.push(["range",r]);charts.forEach(c=>setChartXRange(c,r));}'+
    'async function updateChartData(id,p,a,b,strict){calls.push(["load",id,p.slice(),a,b,strict]);}async function deleteParameter(id,index){const c=charts.find(x=>x.id===id);if(index==="all")c.parameters=[];else c.parameters.splice(index,1);}'+
    'function invalidateChannelCache(){calls.push(["invalidate"]);}async function loadParameters(){calls.push(["parameters"]);}async function refreshTimeSegments(){calls.push(["logs"]);}'+
-   source.slice(i,j)+
-   'return {pushUndo,clearUndoHistory,rememberRangeUndo,captureUndoCharts,rememberChartUndo,rememberDatabaseUndo,undoLastAction,workspaceUndoKey,beginUndoWork,endUndoWork,history:()=>undoHistory,setCharts(v){charts=v},getCharts:()=>charts,make,select(id){selectedChart=id;selectedCharts=[id]}};'
+   source.slice(i,j)+zoomSource+'\n'+
+   'return {scheduleChartRangeReload,pushUndo,clearUndoHistory,rememberRangeUndo,captureUndoCharts,rememberChartUndo,rememberDatabaseUndo,undoLastAction,workspaceUndoKey,beginUndoWork,endUndoWork,history:()=>undoHistory,setCharts(v){charts=v},getCharts:()=>charts,make,select(id){selectedChart=id;selectedCharts=[id]}};'
  )(document,calls,async(url,options)=>{calls.push(['api',JSON.parse(options.body).token]);return {ok:!apiFail,json:async()=>apiFail?{error:'stale'}:{success:true,kind:'created_channel',parameter:'NEW-X'}};},el,()=>activeText);
  let n=0;const check=(v,m)=>{if(!v)throw Error(m);n++;};
  env.setCharts([env.make('a',['RAW-X']),env.make('b',['RAW-X'])]);env.select('a');
+ const c=env.getCharts()[0];c.lastZoom={min:0,max:100};c.plot.scales.x={min:20,max:40};
+ env.scheduleChartRangeReload('a',c.plot);
+ check(env.history().length===1&&env.history()[0].range.max===100,'real zoom hook stores previous viewport');
+ check(env.getCharts()[1].plot.scales.x.min===20,'zoom synchronizes other charts');
+ c.plot.scales.x={min:25,max:30};env.scheduleChartRangeReload('a',c.plot);
+ check(env.history().length===2&&env.history().at(-1).range.min===20,'second zoom records immediate prior range');
+ await env.undoLastAction();check(c.plot.scales.x.min===20&&c.plot.scales.x.max===40,'undo second zoom');
+ await env.undoLastAction();check(c.plot.scales.x.min===0&&c.plot.scales.x.max===100,'undo first zoom');
  const before=env.captureUndoCharts();check(!JSON.stringify(before).includes('rawDataByParameter'),'metadata only');
  check(env.rememberRangeUndo('Zoom',{min:0,max:100},{min:20,max:40}),'record zoom');
  check(!env.rememberRangeUndo('Same',{min:0,max:100},{min:0,max:100}),'no-op zoom ignored');
