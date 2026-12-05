@@ -3185,7 +3185,10 @@ th {
 #comparison-popup .comparison-results {min-height:0;overflow:auto;padding:10px;background:#e7edf4;}
 #comparison-popup [hidden] {display:none!important;}
 .comparison-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:10px;}
-.comparison-card,.comparison-overlay {min-width:0;background:white;border:1px solid #cbd6e2;border-radius:5px;padding:10px;color:#24364b;}
+.comparison-card,.comparison-overlay {min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;background:white;border:1px solid #cbd6e2;border-radius:5px;padding:10px;color:#24364b;}
+#comparison-popup .cmp-plot-host {display:block;width:100%;min-width:0;max-width:100%;overflow:hidden;box-sizing:border-box;}
+#comparison-popup .cmp-plot-host > .uplot {margin:0;}
+#comparison-popup .cmp-axis-title {width:100%;min-width:0;text-align:center;color:#24364b;font:600 12px/1.5 Inter,'Segoe UI',sans-serif;padding:2px 0 0;box-sizing:border-box;}
 .comparison-card.selected {border-color:#0284c7;box-shadow:inset 0 0 0 1px #0284c7;}
 .comparison-card h4 {margin:0;font-size:13px;overflow-wrap:anywhere;}
 .comparison-card header {display:flex;align-items:flex-start;gap:8px;justify-content:space-between;}

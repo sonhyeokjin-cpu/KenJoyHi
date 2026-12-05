@@ -4,11 +4,14 @@ def register_extended_analysis(app):
     import secrets
     import threading
     from flask import Blueprint, jsonify, request
-    from .comparison import choose_folder, scan_folder, load_channel, read_connection
+    from .comparison import (choose_folder, scan_folder, load_channel, read_connection,
+                             read_last_comparison_folder, remember_comparison_folder,
+                             valid_initial_folder)
     bp=Blueprint('extended_analysis',__name__,url_prefix='/api/extended-analysis')
     token=secrets.token_urlsafe(32)
     lock=threading.Lock()
     session={}
+    last_folder=None  # Session fallback if the user settings directory is not writable.
     @bp.before_request
     def guard():
         try:
@@ -41,6 +44,7 @@ def register_extended_analysis(app):
     def scan():
         payload=request.get_json(silent=True) or {}
         def run():
+            nonlocal last_folder
             from contextlib import closing
             from .db import DB_PATH
             name=payload.get('parameter')
@@ -49,9 +53,13 @@ def register_extended_analysis(app):
             with closing(read_connection(DB_PATH)) as conn:
                 if not conn.execute('SELECT 1 FROM parameters WHERE name=? COLLATE BINARY',(name,)).fetchone():
                     raise ValueError('Select a channel from the current dataset.')
-            folder=choose_folder()
+            initial = valid_initial_folder(last_folder) or read_last_comparison_folder()
+            folder=choose_folder(initial)
             if folder is None:
                 return dict(cancelled=True)
+            last_folder=folder
+            # Remember the confirmed selection even when there are no matching channels.
+            remember_comparison_folder(folder)
             matches,errors,total=scan_folder(folder,name)
             sid=secrets.token_urlsafe(24)
             session.clear()

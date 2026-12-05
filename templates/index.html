@@ -6,7 +6,7 @@
     <title>WaveLab</title>
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261205-extended-analysis-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261205-comparison-layout-v2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
     <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/html2canvas.min.js') }}"></script>
@@ -1548,7 +1548,7 @@
                     <button id="comparison-prev" type="button" class="btn">Previous</button><span id="comparison-page"></span><button id="comparison-next" type="button" class="btn">Next</button>
                     <span id="comparison-selected"></span><button id="comparison-clear" type="button" class="btn">Clear selection</button>
                 </div>
-                <section id="comparison-overlay" class="comparison-overlay" hidden><h4>Overlay · Relative time (s)</h4><div id="comparison-legend" class="comparison-legend"></div><div id="comparison-overplot"></div></section>
+                <section id="comparison-overlay" class="comparison-overlay" hidden><h4>Overlay · Relative time (s)</h4><div id="comparison-legend" class="comparison-legend"></div><div id="comparison-overplot" class="cmp-plot-host"></div><div class="cmp-axis-title">Elapsed time (s)</div></section>
                 <div id="comparison-grid" class="comparison-grid"></div>
                 <details id="comparison-errors" hidden><summary>Files that could not be read</summary><pre></pre></details>
             </div>
@@ -1613,7 +1613,7 @@
         }, { once: true });
     </script>
     <script src="{{ url_for('static', filename='js/main.js', v='20261205-extended-analysis-v1') }}"></script>
-    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='2') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
