@@ -14,13 +14,18 @@ let isRestoringLayout = false; // 차트 레이아웃 복원 중인지 여부 �
 let isFixedScale = false; // Fixed Scale 토글 상태
 let isRelativeX = localStorage.getItem('wavelab-relative-x') === 'true';
 let isIrigTime = localStorage.getItem('wavelab-irig-time') === 'true';
-let showTimeSegments = localStorage.getItem('wavelab-show-segments') === 'true';
+// Display-only switch: always OFF at startup; old positive-visibility preferences are ignored.
+let hideAllLogs = false;
 let sourceClockStart = null;
 let timeSegments = [];
 let segmentRequestVersion = 0;
 const segmentColors = ['#808080','#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#14b8a6','#06b6d4','#0ea5e9','#2563eb','#6366f1','#8b5cf6','#d946ef','#ec4899'];
 function segmentVisibleOnChart(segment,chart) {
     return !Array.isArray(segment.chart_ids) || segment.chart_ids.includes(chart.segmentScopeKey||chart.id);
+}
+function visibleTimeLogs(logs, chart, min, max, hidden) {
+    if (hidden) return [];
+    return logs.filter(log => segmentVisibleOnChart(log, chart) && Number(log.end) > min && Number(log.start) < max);
 }
 function safeSegmentColor(color) {
     return /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#808080';
@@ -35,7 +40,7 @@ async function refreshTimeSegments() {
     const version = ++segmentRequestVersion;
     try {
         const response = await fetch('/api/time_segment');
-        if (!response.ok) throw new Error('Unable to load time segments');
+        if (!response.ok) throw new Error('Unable to load Time Logs');
         const data = await response.json();
         if (version !== segmentRequestVersion) return;
         timeSegments = Array.isArray(data) ? data : [];
@@ -298,7 +303,7 @@ function drawChartAnnotations(plot, chartId, background) {
     ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
     ctx.font = '600 ' + 11 * px + 'px sans-serif';
     ctx.textBaseline = 'middle';
-    const segments = showTimeSegments ? timeSegments.filter(seg => segmentVisibleOnChart(seg,chart) && Number(seg.end) > min && Number(seg.start) < max) : [];
+    const segments = visibleTimeLogs(timeSegments, chart, min, max, hideAllLogs);
     const labelRows = [];
     for (const seg of segments) {
         const x = plot.valToPos(Math.max(min, Number(seg.start)), 'x', true);
@@ -1408,14 +1413,14 @@ window.addEventListener('DOMContentLoaded', () => {
             timeSegmentBtn = document.createElement('button');
             timeSegmentBtn.id = 'time-segment-btn';
             timeSegmentBtn.className = 'btn';
-            timeSegmentBtn.textContent = 'Time Segment';
+            timeSegmentBtn.textContent = 'Time Log';
             timeSegmentBtn.style.whiteSpace = 'nowrap'; // 줄바꿈 방지
             // 드롭다운 메뉴
             const dropdownContent = document.createElement('div');
             dropdownContent.className = 'dropdown-content';
             dropdownContent.innerHTML = `
-                <a href="#" data-segment="set">Set segment</a>
-                <a href="#" data-segment="select">Select segment</a>
+                <a href="#" data-segment="set">Set Log</a>
+                <a href="#" data-segment="select">Move to Log</a>
             `;
             timeSegmentDropdown.appendChild(timeSegmentBtn);
             timeSegmentDropdown.appendChild(dropdownContent);
@@ -1456,7 +1461,7 @@ window.addEventListener('DOMContentLoaded', () => {
                             }
                         }
                         popup.querySelector('.segment-list')?.remove();
-                        popup.querySelector('.popup-header h3').textContent='Set segment';
+                        popup.querySelector('.popup-header h3').textContent='Set Log';
                         form.style.display='';
                         const allChartsInput=document.getElementById('segment-all-charts');
                         allChartsInput.checked=true;
@@ -1485,16 +1490,14 @@ window.addEventListener('DOMContentLoaded', () => {
                                 })
                             }).then(res => res.json()).then(data => {
                                 if (data.success) {
-                                    showTimeSegments=true;
-                                    localStorage.setItem('wavelab-show-segments','true');
-                                    document.getElementById('show-segments-toggle').checked=true;
+                                    // Saving a log must not override the user's global hide switch.
                                     refreshTimeSegments();
                                     popup.style.display = 'none';
                                 } else {
-                                    alert('세그먼트 저장 실패: ' + (data.error || 'Unknown error'));
+                                    alert('Time Log 저장 실패: ' + (data.error || 'Unknown error'));
                                 }
                             }).catch(err => {
-                                alert('세그먼트 저장 실패: ' + err);
+                                alert('Time Log 저장 실패: ' + err);
                             });
                         };
                     }
@@ -1502,7 +1505,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     if (link.dataset.segment === 'select') {
                         fetch('/api/time_segment').then(res => res.json()).then(segments => {
                             if (!Array.isArray(segments) || segments.length === 0) {
-                                alert('저장된 세그먼트가 없습니다.');
+                                alert('저장된 Time Log가 없습니다.');
                                 return;
                             }
                             // 팝업 생성
@@ -1510,7 +1513,7 @@ window.addEventListener('DOMContentLoaded', () => {
                             if (!popup) return;
                             popup.style.display = 'flex';
                             // 팝업 타이틀 변경
-                            popup.querySelector('.popup-header h3').textContent = 'Select segment';
+                            popup.querySelector('.popup-header h3').textContent = 'Move to Log';
                             const form = document.getElementById('time-segment-form');
                             form.style.display = 'none';
                             // 기존 목록 제거
@@ -1531,7 +1534,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                 popup.style.display = 'none';
                                 form.style.display = '';
                                 // 팝업 타이틀 원복
-                                popup.querySelector('.popup-header h3').textContent = 'Set segment';
+                                popup.querySelector('.popup-header h3').textContent = 'Set Log';
                                 listDiv.remove();
                             };
                             // 선택 버튼 핸들러
@@ -1550,7 +1553,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                     popup.style.display = 'none';
                                     form.style.display = '';
                                     // 팝업 타이틀 원복
-                                    popup.querySelector('.popup-header h3').textContent = 'Set segment';
+                                    popup.querySelector('.popup-header h3').textContent = 'Set Log';
                                     listDiv.remove();
                                 };
                             });
@@ -1559,7 +1562,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                 btn.onclick = () => {
                                     const segmentId = Number(btn.dataset.id);
                                     const segmentName = btn.dataset.name;
-                                    if (confirm(`"${segmentName}" 세그먼트를 삭제하시겠습니까?`)) {
+                                    if (confirm(`"${segmentName}" Time Log를 삭제하시겠습니까?`)) {
                                         fetch(`/api/time_segment/${segmentId}`, {
                                             method: 'DELETE'
                                         }).then(res => res.json()).then(data => {
@@ -1571,14 +1574,14 @@ window.addEventListener('DOMContentLoaded', () => {
                                                 if (listDiv.querySelectorAll('.segment-item').length === 0) {
                                                     popup.style.display = 'none';
                                                     form.style.display = '';
-                                                    popup.querySelector('.popup-header h3').textContent = 'Set segment';
+                                                    popup.querySelector('.popup-header h3').textContent = 'Set Log';
                                                     listDiv.remove();
                                                 }
                                             } else {
-                                                alert('세그먼트 삭제 실패: ' + (data.error || 'Unknown error'));
+                                                alert('Time Log 삭제 실패: ' + (data.error || 'Unknown error'));
                                             }
                                         }).catch(err => {
-                                            alert('세그먼트 삭제 실패: ' + err);
+                                            alert('Time Log 삭제 실패: ' + err);
                                         });
                                     }
                                 };
@@ -3845,7 +3848,7 @@ async function updateGlobalTimeInfo() {
             || validTimeRange(data.start, data.end);
         sourceClockStart = Number.isFinite(data.start) && data.data_time_basis === 'relative_seconds' ? data.start : null;
         redrawRelativeXAxis();
-        if (showTimeSegments) refreshTimeSegments();
+        refreshTimeSegments();
         console.log('Fetched global time:', data); // 진단용 로그
         const startStr = formatGlobalTime(data.start);
         const endStr = formatGlobalTime(data.end);
@@ -4141,7 +4144,7 @@ function clearTimeSegmentCache() {
         // 팝업 타이틀 원복
         const title = timeSegmentPopup.querySelector('.popup-header h3');
         if (title) {
-            title.textContent = 'Set segment';
+            title.textContent = 'Set Log';
         }
         // 세그먼트 목록 제거
         const listDiv = timeSegmentPopup.querySelector('.segment-list');
@@ -4149,7 +4152,7 @@ function clearTimeSegmentCache() {
             listDiv.remove();
         }
     }
-    console.log('Time segment cache cleared');
+    console.log('Time Log cache cleared');
 }
 
 // BIT Extractor Popup logic
@@ -5529,14 +5532,14 @@ function setupToggleEventListeners() {
             redrawRelativeXAxis();
         });
     }
-    const segmentsToggle = document.getElementById('show-segments-toggle');
-    if (segmentsToggle) {
-        segmentsToggle.checked = showTimeSegments;
-        segmentsToggle.addEventListener('change', () => {
-            showTimeSegments = segmentsToggle.checked;
-            localStorage.setItem('wavelab-show-segments', String(showTimeSegments));
-            if (showTimeSegments) refreshTimeSegments();
+    const hideLogsToggle = document.getElementById('hide-all-logs-toggle');
+    if (hideLogsToggle) {
+        hideLogsToggle.checked = hideAllLogs;
+        hideLogsToggle.addEventListener('change', () => {
+            hideAllLogs = hideLogsToggle.checked;
+            // Redraw both canvas annotation layers immediately, without touching data or scales.
             redrawRelativeXAxis();
+            if (!hideAllLogs) refreshTimeSegments();
         });
     }
 
