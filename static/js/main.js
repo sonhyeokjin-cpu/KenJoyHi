@@ -1,4 +1,120 @@
 // Global variables
+
+// Session-only undo: metadata and DB receipts, never copies of sample arrays.
+const UNDO_LIMIT=50;
+let undoHistory=[],undoRunning=false,undoPending=0,undoEpoch=0;
+function undoBlocked(){return undoRunning||undoPending>0||isRestoringLayout;}
+function updateUndoButton(){
+    const b=document.getElementById('undo-action-btn');
+    if(b){b.disabled=undoBlocked()||!undoHistory.length;b.title=undoHistory.length?'Undo: '+undoHistory.at(-1).label+' (Ctrl+Z)':'Nothing to undo (Ctrl+Z)';}
+}
+function clearUndoHistory(){++undoEpoch;undoHistory=[];updateUndoButton();}
+function beginUndoWork(){++undoPending;updateUndoButton();return undoEpoch;}
+function endUndoWork(){undoPending=Math.max(0,undoPending-1);updateUndoButton();}
+function pushUndo(action,epoch=undoEpoch){
+    if(undoRunning||isRestoringLayout||epoch!==undoEpoch)return false;
+    undoHistory.push(action);if(undoHistory.length>UNDO_LIMIT)undoHistory.shift();updateUndoButton();return true;
+}
+function undoScale(scale){
+    return scale&&Number.isFinite(scale.min)&&Number.isFinite(scale.max)&&scale.min<scale.max?{min:scale.min,max:scale.max}:null;
+}
+function captureUndoCharts(){
+    return {items:charts.map(c=>({id:c.id,parameters:c.parameters.slice(),x:undoScale(c.plot?.scales?.x),y:undoScale(c.plot?.scales?.y),
+        manualYScale:c.manualYScale?{...c.manualYScale}:null,initialScale:c.initialScale?{...c.initialScale}:null,
+        referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
+        statsPosition:c.statsPosition?{...c.statsPosition}:null,statisticsEnabled:!!c.statisticsEnabled})),
+        selectedChart,selectedCharts:selectedCharts.slice()};
+}
+function rememberChartUndo(label,before=captureUndoCharts(),epoch=undoEpoch){return pushUndo({label,kind:'charts',before},epoch);}
+function rememberRangeUndo(label,previous,next){
+    if(!previous||!next||sameRange(previous,next))return false;
+    return pushUndo({label,kind:'range',range:{...previous}});
+}
+function currentUndoRange(){return undoScale(charts.find(c=>c.parameters?.length&&undoScale(c.plot?.scales?.x))?.plot?.scales?.x);}
+function cancelUndoChartTimers(c){
+    clearTimeout(c.updateTimeout);c.updateTimeout=null;clearTimeout(c.statsTimer);
+    c.statisticsVersion=(c.statisticsVersion||0)+1;c.dataRequestVersion=(c.dataRequestVersion||0)+1;c.isUpdating=false;
+}
+function removeUndoChart(c){
+    cancelUndoChartTimers(c);c.plot?.destroy();document.getElementById(c.id)?.remove();charts=charts.filter(item=>item!==c);
+}
+async function restoreUndoCharts(state){
+    const wanted=new Set(state.items.map(c=>c.id));
+    for(const c of [...charts])if(!wanted.has(c.id))removeUndoChart(c);
+    for(const item of state.items){
+        let c=charts.find(x=>x.id===item.id);
+        if(!c){createChart(item.id);c=charts.find(x=>x.id===item.id);}
+        cancelUndoChartTimers(c);
+        const changed=JSON.stringify(c.parameters)!==JSON.stringify(item.parameters);
+        c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
+        c.statsPosition=item.statsPosition;c.statisticsEnabled=item.statisticsEnabled;
+        c.manualYScale=item.manualYScale;c.initialScale=item.initialScale;
+        if(changed){
+            if(!item.parameters.length){await deleteParameter(c.id,'all',false);}
+            else {
+                c.parameters=item.parameters.slice();
+                for(const key of c.rawDataByParameter.keys())if(!c.parameters.includes(key))c.rawDataByParameter.delete(key);
+                await updateChartData(c.id,c.parameters,item.x?.min??-Infinity,item.x?.max??Infinity,true);
+            }
+        }else if(c.parameters.length&&item.x&&!rangeContains(c.dataRange,item.x)){
+            await updateChartData(c.id,c.parameters,item.x.min,item.x.max,true);
+        }
+        if(item.x)setChartXRange(c,item.x);
+        if(item.manualYScale)c.plot.setScale('y',item.manualYScale);
+        else if(isFixedScale&&item.y)c.plot.setScale('y',item.y);
+        else refreshReferenceAutoScale(c);
+        updateChartTitle(c);if(c.parameters.length)queueStatisticsRefresh(c);c.plot.redraw();
+    }
+    charts=state.items.map(item=>charts.find(c=>c.id===item.id));
+    selectedChart=wanted.has(state.selectedChart)?state.selectedChart:null;
+    selectedCharts=state.selectedCharts.filter(id=>wanted.has(id));
+    for(const c of charts){
+        const el=document.getElementById(c.id);
+        el?.classList.toggle('selected',selectedCharts.includes(c.id));
+        el?.classList.toggle('multi-selected',selectedCharts.length>1&&selectedCharts.includes(c.id));
+    }
+    updateGridLayout();updateButtonStates();
+}
+function rememberDatabaseUndo(label,result,before=null,epoch=undoEpoch){
+    return result?.undo_token?pushUndo({label,kind:'database',token:result.undo_token,before},epoch):false;
+}
+async function undoLastAction(){
+    if(undoBlocked()||!undoHistory.length)return;
+    const action=undoHistory.at(-1);undoRunning=true;updateUndoButton();let committed=false;
+    try{
+        for(const c of charts)cancelUndoChartTimers(c);
+        if(action.kind==='range')await synchronizeChartRange(action.range);
+        else if(action.kind==='charts')await restoreUndoCharts(action.before);
+        else if(action.kind==='database'){
+            const response=await fetch('/api/undo',{method:'POST',headers:{'Content-Type':'application/json','X-WaveLab-Undo':'1'},body:JSON.stringify({token:action.token})});
+            const result=await response.json();
+            if(!response.ok||!result.success)throw Error(result.error||'Database undo failed');
+            committed=true;
+            if(result.kind==='created_channel'){
+                invalidateChannelCache();
+                for(const c of charts){const index=c.parameters.indexOf(result.parameter);if(index>=0)await deleteParameter(c.id,index,false);}
+                if(action.before)await restoreUndoCharts(action.before);
+                if(filterInfoPanel)filterInfoPanel.hidden=true;
+                await loadParameters();
+            }else{
+                const popup=document.getElementById('time-segment-popup');
+                if(popup?.style.display==='flex')popup.querySelector('.close-btn')?.click();
+                await refreshTimeSegments();
+            }
+        }
+        undoHistory.pop();showNotification('Undo: '+action.label);
+    }catch(error){
+        if(committed)undoHistory.pop();
+        showNotification((committed?'Undo saved; refresh failed: ':'Undo failed: ')+error.message,'error');
+    }finally{undoRunning=false;updateUndoButton();}
+}
+function workspaceUndoKey(e){
+    if(!e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||e.key.toLowerCase()!=='z'||e.repeat)return;
+    if(isTextEditingTarget(e.target)||isTextEditingTarget(document.activeElement)||!document.querySelector('[data-tab="plot"].active')||configEditorVisible()||
+       document.querySelector('dialog[open]')||['comparison-popup','fft-popup','scatter-popup','bit-extractor-popup'].some(id=>document.getElementById(id)?.style.display==='flex'))return;
+    e.preventDefault();e.stopImmediatePropagation();void undoLastAction();
+}
+
 let draggedChartId = null;
 let selectedChart = null;
 let selectedCharts = [];  // 여러 차트 선택을 위한 배열
@@ -360,16 +476,17 @@ function openReferenceLineEditor(chart) {
     select.onchange=()=>refresh(Number(select.value));
     form.onsubmit=e=>{
         e.preventDefault();
-        if(!charts.includes(chart)||!form.reportValidity())return;
+        if(undoBlocked()||!charts.includes(chart)||!form.reportValidity())return;
         const numeric=Number(value.value);
         if(!value.value.trim()||!Number.isFinite(numeric))return;
         const line=normalizeReferenceLines([{name:name.value.trim(),value:numeric,type:type.value,color:color.value,showLabel:label.checked,labelAlign:align.value}])[0];
         const index=Number(select.value);
+        rememberChartUndo('Set reference line');
         if(index<0){chart.referenceLines.push(line);refresh(chart.referenceLines.length-1);}
         else {chart.referenceLines[index]=line;refresh(index);}
         refreshReferenceAutoScale(chart);
     };
-    del.onclick=()=>{const index=Number(select.value);if(index>=0&&charts.includes(chart)){chart.referenceLines.splice(index,1);refresh();refreshReferenceAutoScale(chart);}};
+    del.onclick=()=>{const index=Number(select.value);if(index>=0&&charts.includes(chart)&&!undoBlocked()){rememberChartUndo('Delete reference line');chart.referenceLines.splice(index,1);refresh();refreshReferenceAutoScale(chart);}};
     refresh(); if(!dialog.open)dialog.showModal();
     if(dialog.style.left){const r=dialog.getBoundingClientRect();dialog.style.left=Math.max(0,Math.min(innerWidth-r.width,r.left))+'px';dialog.style.top=Math.max(0,Math.min(innerHeight-r.height,r.top))+'px';}
 }
@@ -888,6 +1005,8 @@ document.getElementById('apply-unit-conversion')?.addEventListener('click', asyn
         return;
     }
 
+    if(undoBlocked())return;
+    const epoch=beginUndoWork();
     button.disabled = true;
     if (status) {
         status.textContent = '원본 샘플을 변환하고 있습니다…';
@@ -899,8 +1018,9 @@ document.getElementById('apply-unit-conversion')?.addEventListener('click', asyn
             name,
             quantity,
             source_unit: sourceUnit,
-            target_unit: targetUnit
+            target_unit: targetUnit, track_undo:true
         });
+        rememberDatabaseUndo('Unit conversion '+result.parameter,result,null,epoch);
         if (status) {
             status.textContent = `${result.parameter} 생성 완료 · ${Number(result.sample_count || 0).toLocaleString()} samples`;
         }
@@ -914,6 +1034,7 @@ document.getElementById('apply-unit-conversion')?.addEventListener('click', asyn
         showNotification('단위환산 실패: ' + error.message, 'error');
     } finally {
         button.disabled = false;
+        endUndoWork();
     }
 });
 
@@ -966,6 +1087,9 @@ uploadBtn.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if(undoBlocked()){showNotification('Finish the active operation first.','error');return;}
+    clearUndoHistory();
+    const epoch=beginUndoWork();
 
     const formData = new FormData();
     formData.append('file', file);
@@ -1047,7 +1171,7 @@ fileInput.addEventListener('change', async (e) => {
     } catch (error) {
         uploadStatus.textContent = `Error: ${error.message}`;
         uploadStatus.className = 'error';
-    }
+    }finally{endUndoWork();}
 });
 
 // Fixed-wing upload handling
@@ -1061,6 +1185,8 @@ uploadFixedWingBtn.addEventListener('click', () => {
     fixedWingInput.addEventListener('change', async (e) => {
         const file = e.target.files[0];
         if (!file) return;
+        if(undoBlocked()){showNotification('Finish the active operation first.','error');fixedWingInput.remove();return;}
+        clearUndoHistory();beginUndoWork();
 
         const formData = new FormData();
         formData.append('file', file);
@@ -1143,7 +1269,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
         } catch (error) {
             uploadStatus.textContent = `Error: ${error.message}`;
             uploadStatus.className = 'error';
-        }
+        }finally{endUndoWork();}
         
         // 임시 input 제거
         document.body.removeChild(fixedWingInput);
@@ -1394,6 +1520,7 @@ function updateGridLayout() {
     }
 }
 function resetPlotArea() {
+    clearUndoHistory();
     invalidateChannelCache();
     // Destroy existing charts and clear the array
     if (charts && charts.length > 0) {
@@ -1551,6 +1678,7 @@ window.addEventListener('DOMContentLoaded', () => {
                         // 폼 제출 시 팝업 닫기(실제 저장 로직은 추후 구현)
                         form.onsubmit = (ev) => {
                             ev.preventDefault();
+                            if(undoBlocked())return;
                             if (!form.reportValidity() || startInput.value === '' || endInput.value === '' ||
                                 !validTimeRange(startInput.value, endInput.value)) {
                                 alert('Enter a valid time range: start must be earlier than end.');
@@ -1559,6 +1687,7 @@ window.addEventListener('DOMContentLoaded', () => {
                             const scope=allChartsInput.checked?null:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id);
                             if(scope && !scope.length){alert('Select at least one populated chart, or enable All charts.');return;}
                             // 저장 API 호출
+                            const epoch=beginUndoWork();
                             fetch('/api/time_segment', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
@@ -1567,10 +1696,12 @@ window.addEventListener('DOMContentLoaded', () => {
                                     start: Number(startInput.value),
                                     end: Number(endInput.value),
                                     color: document.getElementById('segment-color').value,
-                                    chart_ids: scope
+                                    chart_ids: scope,
+                                    track_undo:true
                                 })
                             }).then(res => res.json()).then(data => {
                                 if (data.success) {
+                                    rememberDatabaseUndo('Add Time Log',data,null,epoch);
                                     // Saving a log must not override the user's global hide switch.
                                     refreshTimeSegments();
                                     popup.style.display = 'none';
@@ -1579,7 +1710,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                 }
                             }).catch(err => {
                                 alert('Time Log 저장 실패: ' + err);
-                            });
+                            }).finally(endUndoWork);
                         };
                     }
                     // Select time segment 클릭 시 목록 팝업
@@ -1621,16 +1752,13 @@ window.addEventListener('DOMContentLoaded', () => {
                             // 선택 버튼 핸들러
                             listDiv.querySelectorAll('.segment-select-btn').forEach(btn => {
                                 btn.onclick = () => {
+                                    if(undoBlocked())return;
                                     const start = Number(btn.dataset.start);
                                     const end = Number(btn.dataset.end);
-                                    // 모든 차트 X축 스케일 조정
-                                    charts.forEach(chart => {
-                                        if (chart.plot && chart.plot.setScale) {
-                                            chart.plot.setScale('x', { min: start, max: end });
-                                            chart.lastZoom = { min: start, max: end };
-                                            chart.lastScale = { min: start, max: end };
-                                        }
-                                    });
+                                    const next=validTimeRange(start,end);
+                                    if(!next)return;
+                                    rememberRangeUndo('Move to Log',currentUndoRange(),next);
+                                    synchronizeChartRange(next).catch(error=>showNotification(error.message,'error'));
                                     popup.style.display = 'none';
                                     form.style.display = '';
                                     // 팝업 타이틀 원복
@@ -1641,13 +1769,16 @@ window.addEventListener('DOMContentLoaded', () => {
                             // 삭제 버튼 핸들러
                             listDiv.querySelectorAll('.segment-delete-btn').forEach(btn => {
                                 btn.onclick = () => {
+                                    if(undoBlocked())return;
                                     const segmentId = Number(btn.dataset.id);
                                     const segmentName = btn.dataset.name;
                                     if (confirm(`"${segmentName}" Time Log를 삭제하시겠습니까?`)) {
-                                        fetch(`/api/time_segment/${segmentId}`, {
+                                        const epoch=beginUndoWork();
+                                        fetch(`/api/time_segment/${segmentId}?track_undo=1`, {
                                             method: 'DELETE'
                                         }).then(res => res.json()).then(data => {
                                             if (data.success) {
+                                                rememberDatabaseUndo('Delete Time Log',data,null,epoch);
                                                 refreshTimeSegments();
                                                 // 삭제된 세그먼트를 목록에서 제거
                                                 btn.closest('.segment-item').remove();
@@ -1663,7 +1794,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                             }
                                         }).catch(err => {
                                             alert('Time Log 삭제 실패: ' + err);
-                                        });
+                                        }).finally(endUndoWork);
                                     }
                                 };
                             });
@@ -1716,9 +1847,13 @@ window.addEventListener('DOMContentLoaded', () => {
     updateGlobalTimeInfo();
 });
 
+window.addEventListener('keydown',workspaceUndoKey,true);
+document.getElementById('undo-action-btn')?.addEventListener('click',()=>void undoLastAction());
+
 // Add Chart 버튼 클릭 시 최대 25개까지 추가
 addChartBtn.addEventListener('click', () => {
-    if (charts.length < MAX_CHARTS) {
+    if (!undoBlocked() && charts.length < MAX_CHARTS) {
+        rememberChartUndo('Add chart');
         createChart();
         updateGridLayout();
     }
@@ -1727,7 +1862,10 @@ addChartBtn.addEventListener('click', () => {
 // 차트 삭제 시 빈 타일 유지 (DOM에서만 제거, grid cell은 유지)
 window.addEventListener('keydown', (e) => {
     if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('ai-analysis-dialog')?.open||document.getElementById('ai-setup-dialog')?.open||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
+    if (undoBlocked()) return;
     if (e.key === 'Delete' && (selectedChart || selectedCharts.length > 0)) {
+        if(!charts.some(c=>c.id===selectedChart||selectedCharts.includes(c.id)))return;
+        rememberChartUndo('Delete chart(s)');
         // 여러 차트가 선택된 경우 모든 선택된 차트 삭제
         const chartsToDelete = selectedCharts.length > 0 ? selectedCharts : [selectedChart];
         
@@ -1739,6 +1877,7 @@ window.addEventListener('keydown', (e) => {
                     if (chartContainer) {
                         chartContainer.remove();
                     }
+                    cancelUndoChartTimers(charts[chartIdx]);
                     if (charts[chartIdx].plot && charts[chartIdx].plot.destroy) {
                         charts[chartIdx].plot.destroy();
                     }
@@ -1812,6 +1951,7 @@ window.addEventListener('keydown', (e) => {
                 newMin = Math.max(globalRange.min, newMax - currentRange);
             }
         }
+        rememberRangeUndo('Pan time range',{min:currentMin,max:currentMax},{min:newMin,max:newMax});
         synchronizeChartRange({ min: newMin, max: newMax }).catch(error => {
             console.error('Unable to synchronize chart ranges:', error);
         });
@@ -1829,8 +1969,8 @@ window.addEventListener('resize', () => {
 
 // Chart management
 let chartIdSequence=0;
-function createChart() {
-    const chartId = `chart-${Date.now()}-${++chartIdSequence}`;
+function createChart(restoredId=null) {
+    const chartId = restoredId || `chart-${Date.now()}-${++chartIdSequence}`;
     const chartContainer = document.createElement('div');
     chartContainer.className = 'chart-container';
     chartContainer.id = chartId;
@@ -2101,7 +2241,15 @@ function hideContextMenu() {
     }
 }
 
-async function deleteParameter(chartId, paramIndex) {
+async function deleteParameter(chartId,paramIndex,recordUndo=true){
+    const c=charts.find(item=>item.id===chartId);
+    if(!c||!c.parameters.length||(paramIndex!=='all'&&!c.parameters[paramIndex])||(recordUndo&&undoBlocked()))return;
+    if(!recordUndo)return deleteParameterImpl(chartId,paramIndex);
+    const before=captureUndoCharts(),epoch=beginUndoWork();
+    try{await deleteParameterImpl(chartId,paramIndex);rememberChartUndo('Remove chart parameter',before,epoch);}
+    finally{endUndoWork();}
+}
+async function deleteParameterImpl(chartId, paramIndex) {
     const chart = charts.find(c => c.id === chartId);
     if (!chart) return;
 
@@ -2553,6 +2701,8 @@ async function synchronizeChartRange(range) {
 }
 
 async function resetAllChartsToGlobalRange() {
+    if(undoBlocked())return;
+    const previous=currentUndoRange();
     const range = await getGlobalChartRange();
     if (!range) {
         showNotification('전체 시간 범위를 확인할 수 없습니다.', 'error');
@@ -2561,6 +2711,7 @@ async function resetAllChartsToGlobalRange() {
     charts.forEach(chart => {
         if (chart.parameters?.length) chart.initialScale = { ...range };
     });
+    rememberRangeUndo('Reset time range',previous,range);
     await synchronizeChartRange(range);
 }
 
@@ -2572,6 +2723,11 @@ function scheduleChartRangeReload(chartId, plot) {
         chart.isUpdating || !Number.isFinite(min) || !Number.isFinite(max) || min >= max) return;
 
     const requestedRange = { min, max };
+    const previous=chart.lastZoom || chart.viewRange;
+    if(undoRunning||isRestoringLayout)return;
+    if(undoPending){if(previous)setChartXRange(chart,previous);return;}
+    rememberRangeUndo('Zoom time range',previous,requestedRange);
+    chart.lastZoom={...requestedRange};
     // Keep all chart viewports paired immediately during a drag. Data fetches
     // remain debounced until the gesture settles.
     charts.filter(item => item.id !== chartId && item.parameters?.length && item.plot)
@@ -2672,7 +2828,15 @@ async function updateChartData(chartId, parameters, start, end, strict = false) 
     }
 }
 
-async function updateChart(chartId, parameter) {
+async function updateChart(chartId,parameter,recordUndo=true){
+    const c=charts.find(item=>item.id===chartId);
+    if(!c||(recordUndo&&undoBlocked()))return;
+    if(!recordUndo||c.parameters.includes(parameter)||c.parameters.length>=3)return updateChartImpl(chartId,parameter);
+    const before=captureUndoCharts(),epoch=beginUndoWork();
+    try{await updateChartImpl(chartId,parameter);if(c.parameters.includes(parameter))rememberChartUndo('Add chart parameter',before,epoch);}
+    finally{endUndoWork();}
+}
+async function updateChartImpl(chartId, parameter) {
     const chart = charts.find(c => c.id === chartId);
     if (!chart) return;
 
@@ -3524,10 +3688,11 @@ document.querySelectorAll('.dropdown-content a').forEach(link => {
 
 // Apply filter button click handler
 document.getElementById('apply-filter').addEventListener('click', async () => {
-    if (!selectedChart || !currentFilterType) return;
+    if (undoBlocked() || !selectedChart || !currentFilterType) return;
     
     const chart = charts.find(c => c.id === selectedChart);
     if (!chart || chart.parameters.length !== 1) return;
+    const before=captureUndoCharts(),epoch=beginUndoWork();
     
     try {
         // Get filter parameters
@@ -3578,17 +3743,18 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
         const result = await runBackgroundJob('filter', {
             parameter: chart.parameters[0],
             filter_type: currentFilterType,
-            params: params
+            params: params, track_undo:true
         });
         
         if (result) {
+            rememberDatabaseUndo('Filter '+result.parameter,result,before,epoch);
             // Update chart title with filter information
-            const chartContainer = document.getElementById(selectedChart);
+            const chartContainer = document.getElementById(chart.id);
             const titleElement = chartContainer.querySelector('.chart-title');
             titleElement.textContent = `${chart.parameters[0]}${filterTitle}`;
             
             // Update existing chart with filtered data
-            await updateChart(selectedChart, result.parameter);
+            await updateChart(chart.id, result.parameter,false);
             
             // Show filter info
             const filterInfo = result.filter_info;
@@ -3674,7 +3840,7 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
     } catch (error) {
         console.error('Error applying filter:', error);
         alert('Error applying filter: ' + error.message);
-    }
+    }finally{endUndoWork();}
 });
 
 // Min/Max analysis for the selected standard chart.
@@ -3829,6 +3995,8 @@ applyScaleBtn?.addEventListener('click', async () => {
         return;
     }
 
+    if(undoBlocked())return;
+    rememberChartUndo('Set chart scale');
     const requestedRange = { min: xMin, max: xMax };
     const requestedYRange = { min: yMin, max: yMax };
     selectedChartIds.forEach(chartId => {
@@ -3866,7 +4034,9 @@ applyScaleBtn?.addEventListener('click', async () => {
 });
 
 resetYScaleBtn?.addEventListener('click', () => {
+    if(undoBlocked())return;
     const selected = document.querySelectorAll('.chart-container.selected');
+    if(selected.length)rememberChartUndo('Reset Y scale');
     selected.forEach(container => {
         const chart = charts.find(item => item.id === container.id);
         if (chart) chart.manualYScale = null;
@@ -3961,22 +4131,25 @@ document.addEventListener('DOMContentLoaded', function() {
                 alert('계산식을 입력하세요.');
                 return;
             }
+            if(undoBlocked())return;
+            const epoch=beginUndoWork();
             try {
                 const data = await runBackgroundJob('derived', {
                     name: parameterName,
                     code: code,
                     infer_parameters: true,
-                    alignment: alignmentPolicy
+                    alignment: alignmentPolicy, track_undo:true
                 });
                 if (data) {
+                    rememberDatabaseUndo('New Derived '+data.parameter,data,null,epoch);
                     alert('파생 파라미터가 생성되었습니다.');
                     document.getElementById('derived-panel').classList.remove('visible');
                     document.getElementById('derived-panel').style.width = '600px'; // 패널 너비 복원
-                    if (typeof loadParameters === 'function') loadParameters();
+                    if (typeof loadParameters === 'function') await loadParameters();
                 }
             } catch (error) {
                 alert('생성 실패: ' + error.message);
-            }
+            }finally{endUndoWork();}
         });
     }
     
@@ -3999,9 +4172,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const restoreDbBtn = document.getElementById('restore-db-btn');
     if (restoreDbBtn) {
         restoreDbBtn.addEventListener('click', async function() {
+            if(undoBlocked())return;
             if (!confirm('백업에서 데이터베이스를 복원하시겠습니까? 현재 데이터베이스는 덮어쓰여집니다.')) {
                 return;
             }
+            clearUndoHistory();beginUndoWork();
             try {
                 const response = await fetch('/api/restore_database', {
                     method: 'POST',
@@ -4022,7 +4197,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             } catch (error) {
                 alert('DB 복원 중 오류: ' + error.message);
-            }
+            }finally{endUndoWork();}
         });
     }
     
@@ -4340,13 +4515,15 @@ function showBitExtractorPopup() {
             msb = 15 - msb;
         }
         
+        if(undoBlocked())return;
         // Generate 버튼을 Processing... 상태로 변경하고 점멸 애니메이션 적용
         const generateBtn = document.getElementById('generate-bit-extractor-btn');
         generateBtn.disabled = true;
         generateBtn.textContent = 'Processing...';
         generateBtn.classList.add('processing');
         
-        // 실제 구현 시 fetch로 backend 호출
+        // BIT Extractor can replace existing channels, so it is a history boundary.
+        clearUndoHistory();beginUndoWork();
         fetch('/api/bit_extractor', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -4389,7 +4566,7 @@ function showBitExtractorPopup() {
             generateBtn.disabled = false;
             generateBtn.textContent = 'Generate';
             generateBtn.classList.remove('processing');
-        });
+        }).finally(endUndoWork);
     };
     // Show popup
     popup.style.display = 'flex';
@@ -4422,7 +4599,8 @@ function handleDrop(e) {
     if (draggedChartId && draggedChartId !== this.id) {
         const fromIdx = charts.findIndex(c => c.id === draggedChartId);
         const toIdx = charts.findIndex(c => c.id === this.id);
-        if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
+        if (!undoBlocked() && fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
+            rememberChartUndo('Reorder charts');
             const [moved] = charts.splice(fromIdx, 1);
             charts.splice(toIdx, 0, moved);
             updateGridLayout();
@@ -4719,7 +4897,7 @@ async function restoreChartLayout(chartLayout) {
             // 파라미터 적용
             if (chartInfo.parameters && chartInfo.parameters.length > 0) {
                 for (const parameter of chartInfo.parameters) {
-                    await updateChart(chartId, parameter);
+                    await updateChart(chartId, parameter,false);
                 }
             }
 
@@ -5507,11 +5685,12 @@ async function importConfigFromCSV() {
 
 // Config 적용
 async function applyConfig() {
-    if(configBusy)return;
+    if(configBusy||undoBlocked())return;
     commitConfigCell();
     if(!configData.length){showNotification('No configuration data to apply.','error');return;}
     const generation=configGeneration;
     configBusy=true;
+    clearUndoHistory();beginUndoWork();
     updateSpreadsheetStatus('Applying configuration…');
     const popup=document.getElementById('config-editor-popup');
     const disabled=Array.from(popup.querySelectorAll('button,input,select,textarea')).filter(el=>!el.disabled);
@@ -5540,7 +5719,7 @@ async function applyConfig() {
         configDraftSignature=JSON.stringify(configData);
         configBusy=false;hideConfigEditor();
     }catch(error){if(generation===configGeneration){updateSpreadsheetStatus(error.message);showNotification(error.message,'error');}}
-    finally{configBusy=false;disabled.forEach(el=>el.disabled=false);}
+    finally{configBusy=false;disabled.forEach(el=>el.disabled=false);endUndoWork();}
 }
 
 // 토글 버튼 이벤트 리스너 설정

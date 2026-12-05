@@ -1231,6 +1231,7 @@
                 <div id="view-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">VIEW</span>
                     <button id="addChartBtn" class="btn btn-primary"><span class="shortcut-badge" style="display:none;">1</span>Add Chart</button>
+                    <button id="undo-action-btn" type="button" class="btn" disabled title="Nothing to undo (Ctrl+Z)">↶ Undo</button>
                 </div>
                 <div id="analysis-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">ANALYSIS</span>
@@ -1612,7 +1613,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261205-extended-analysis-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261205-undo-v1') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='2') }}"></script>
 
     <!-- Chart Popup Modal -->
