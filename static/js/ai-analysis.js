@@ -16,6 +16,7 @@
     async function api(path,body){
         await session();
         const options={cache:'no-store',headers:{'X-WaveLab-AI-Token':token}};
+        if(path==='analyze')body={...body,settings_revision:activeSettings?.revision};
         if(body!==undefined){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
         const response=await fetch('/api/ai/'+path,options),data=await response.json();
         if(!response.ok)throw Error(data.error||'AI request failed');
@@ -241,13 +242,13 @@
             const [timeResponse,segmentResponse]=await Promise.all([fetch('/api/global_time'),fetch('/api/time_segment')]);
             const [time,segments]=await Promise.all([timeResponse.json(),segmentResponse.json()]);
             if(!timeResponse.ok||!segmentResponse.ok||!Array.isArray(segments))throw Error('Unable to read dataset time range or segments.');
-            const full=validTimeRange(time.data_start,time.data_end);
+            const full=time.data_start==null||time.data_end==null?null:validTimeRange(time.data_start,time.data_end);
             if(!full)throw Error('Dataset has no valid full data time range.');
             const ordered=chronologicalSegments(segments,full);
-            if(ordered.length!==segments.length)status('Some invalid/out-of-range segments were excluded.');
             await refreshTimeSegments();checkRun(snapshot);
             run=newRun('analysis',settings,instructions,prompt);
             run.segments=ordered;run.full_range=full;
+            if(ordered.length!==segments.length)run.results.push({label:'Segment coverage note',text:(segments.length-ordered.length)+' invalid or out-of-range segment(s) excluded.'});
             for(let i=0;i<ordered.length;i++){
                 checkRun(snapshot);
                 const segment=ordered[i],label='Segment '+(i+1)+' / '+ordered.length+' — '+segment.name+' ('+segment.min+'–'+segment.max+' s)';
@@ -269,7 +270,7 @@
             if(run){run.status=stopping?'stopped':'incomplete';run.results.push({label:'Execution note',text:error.message});}
             status(error.message);
         }finally{
-            if(snapshot)try{await restore(snapshot);}catch(error){status($('ai-status').textContent+' '+error.message);}
+            if(snapshot)try{await restore(snapshot);}catch(error){if(run)run.results.push({label:'Chart restore note',text:error.message});status($('ai-status').textContent+' '+error.message);}
             activeSettings=null;setBusy(false);display();
         }
     };
@@ -281,12 +282,13 @@
         setBusy(true);stopping=false;let run=null;
         try{
             const settings=await authorized();if(!settings)return;
+            activeSettings=settings;
             run=newRun('followup',settings,instructions,prompt);run.dataset=prior.dataset;
             const context=await compact(prior.results,instructions,prompt);
             if(stopping)throw Error('Stopped by user.');
             const result=await api('analyze',{stage:'followup',instructions,prompt,context});
             append(run,'Follow-up response',result);run.status=stopping?'stopped':'completed';status('Follow-up complete.');
         }catch(error){if(run){run.status='incomplete';run.results.push({label:'Execution note',text:error.message});}status(error.message);}
-        finally{setBusy(false);display();}
+        finally{activeSettings=null;setBusy(false);display();}
     };
 })();
