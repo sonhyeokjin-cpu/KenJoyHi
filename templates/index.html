@@ -26,18 +26,43 @@
     <style>
         /* WaveLab startup sequence */
         .loading-container {
-            position: fixed; inset: 0; z-index: 9999;
-            background: #104a91; transition: opacity .4s ease;
+            position: fixed; inset: 0; z-index: 9999; overflow: hidden;
+            background: #104a91 url("{{ url_for('static', filename='images/startup-sky.webp') }}") center 76% / cover;
+            transition: opacity .32s ease;
+        }
+        /* Limit vertical cropping on ultrawide displays so the clouds stay visible. */
+        @media (min-aspect-ratio: 23/10) {
+            .loading-container { background-size: 100% 154%; }
         }
         .loading-container.fade-out { opacity: 0; pointer-events: none; }
-        .loading-container video, .loading-container img {
-            width: 100%; height: 100%; object-fit: cover;
+        .startup-logo {
+            position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
+            width: min(68vw, 52vh); height: auto;
+            filter: drop-shadow(0 2px 4px rgba(9,31,59,.25));
         }
-        @media (max-aspect-ratio: 4/5), (min-aspect-ratio: 2/1) {
-            .loading-container video, .loading-container img { object-fit: contain; }
+        .startup-flight {
+            position: absolute; left: 50%; top: 39%; width: min(86vw, 100vh);
+            transform: translate(27%, -3vh);
+            animation: startup-flight 3s linear;
+        }
+        @keyframes startup-flight {
+            from { transform: translate(9%, 0); }
+        }
+        .startup-flight::before {
+            content: ""; position: absolute; right: 100%; width: 62%; height: 1.5px;
+            margin-right: 10px; transform-origin: right; transform: rotate(-10deg);
+            background: linear-gradient(to right, transparent, rgba(238,249,255,.8));
+        }
+        .startup-flight::after {
+            content: ""; position: absolute; width: clamp(10px, 1.6vh, 20px); aspect-ratio: 1;
+            transform: translate(-50%, -50%) rotate(-10deg); background: #fff;
+            clip-path: polygon(100% 50%, 89% 44%, 60% 44%, 32% 6%, 24% 6%, 41% 44%,
+                14% 46%, 3% 32%, 0 32%, 4% 50%, 0 68%, 3% 68%, 14% 54%, 41% 56%,
+                24% 94%, 32% 94%, 60% 56%, 89% 56%);
         }
         @media (prefers-reduced-motion: reduce) {
             .loading-container { transition: none; }
+            .startup-flight { animation: none; }
         }
 
         /* Scale Dialog Styles - Modernized */
@@ -1023,9 +1048,12 @@
 <body>
     <!-- WaveLab startup sequence -->
     <div class="loading-container" role="status" aria-label="WaveLab 시작 중">
-        <video muted playsinline preload="none" aria-hidden="true"
-               src="{{ url_for('static', filename='images/wavelab-startup.mp4') }}"></video>
-        <img hidden alt="" src="{{ url_for('static', filename='images/wavelab-startup.jpg') }}">
+        <div class="startup-flight" aria-hidden="true"></div>
+        <picture>
+            <source media="(prefers-reduced-motion: reduce)"
+                    srcset="{{ url_for('static', filename='images/startup-logo.webp') }}">
+            <img class="startup-logo" alt="" src="{{ url_for('static', filename='images/startup-writing.webp') }}">
+        </picture>
     </div>
 
     <!-- 기존 앱 컨테이너 -->
@@ -1527,47 +1555,23 @@
             console.log('Font API not supported, using CSS fallback');
         }
 
-        // Let the handwriting finish while the workspace loads in parallel.
-        function playStartup(overlay) {
-            const video = overlay.querySelector('video');
-            const still = overlay.querySelector('img');
-            return new Promise(resolve => {
-                // A stalled decoder must never leave the workspace covered.
-                const timeout = setTimeout(showStill, 5000);
-                function finish() {
-                    clearTimeout(timeout);
-                    video.onended = null;
-                    video.onerror = null;
-                    resolve();
-                }
-                function showStill() {
-                    if (video.hidden) return;
-                    video.onerror = null;
-                    video.removeAttribute('src');
-                    video.load();
-                    video.hidden = true;
-                    still.hidden = false;
-                    clearTimeout(timeout);
-                    setTimeout(finish, 750);
-                }
-                if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                    showStill();
-                    return;
-                }
-                video.onended = finish;
-                video.onerror = showStill;
-                video.play().catch(showStill);
-            });
-        }
-
+        // Run the intro during initialization. A click can skip the animation.
         const startupOverlay = document.querySelector('.loading-container');
         const workspaceLoaded = new Promise(resolve => {
             window.addEventListener('load', resolve, { once: true });
         });
-        Promise.all([workspaceLoaded, playStartup(startupOverlay)]).then(() => {
+        const introFinished = new Promise(resolve => {
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const timer = setTimeout(resolve, reducedMotion ? 750 : 3000);
+            startupOverlay.addEventListener('click', () => {
+                clearTimeout(timer);
+                resolve();
+            }, { once: true });
+        });
+        Promise.all([workspaceLoaded, introFinished]).then(() => {
             document.querySelector('.app-container').classList.add('visible');
             startupOverlay.classList.add('fade-out');
-            setTimeout(() => startupOverlay.remove(), 420);
+            setTimeout(() => startupOverlay.remove(), 350);
         });
     </script>
     <script src="{{ url_for('static', filename='js/main.js', v='20261205-scroll-layout-v1') }}"></script>

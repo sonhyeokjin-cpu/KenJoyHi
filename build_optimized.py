@@ -64,8 +64,9 @@ REQUIRED_FILES = (
     "static/fonts/DancingScript-Medium.ttf",
     "static/fonts/DancingScript-SemiBold.ttf",
     "static/fonts/DancingScript-Bold.ttf",
-    "static/images/wavelab-startup.mp4",
-    "static/images/wavelab-startup.jpg",
+    "static/images/startup-sky.webp",
+    "static/images/startup-writing.webp",
+    "static/images/startup-logo.webp",
 )
 
 # NumPy는 PyInstaller 기본 hook으로 수집되지만, SciPy/h5py는 플랫폼별
