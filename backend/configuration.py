@@ -1,5 +1,6 @@
 """Configuration apply uses the same derived engine as New Derived."""
 import ast
+import math
 
 
 def prepare_recipe(row, known):
@@ -66,6 +67,15 @@ def apply_configuration(rows, alignment, get_parameters, load_config, save_confi
         if row.get('type', 'Raw') not in ('Raw', 'Derived'):
             raise ValueError('Invalid parameter type: ' + name)
         row['parameter_name'] = name
+        for field in ('lo', 'hi', 'line1', 'line2', 'line3', 'line4', 'line5', 'line6'):
+            value = row.get(field)
+            if value is not None and str(value).strip():
+                try:
+                    numeric = float(value)
+                except (ValueError, TypeError) as exc:
+                    raise ValueError(f'{name}: {field} must be numeric or blank.') from exc
+                if not math.isfinite(numeric):
+                    raise ValueError(f'{name}: {field} must be finite.')
         seen.add(name)
         normalized.append(row)
 
@@ -121,14 +131,17 @@ def apply_configuration(rows, alignment, get_parameters, load_config, save_confi
 
     # Preserve previous applied metadata on partial failure, except for channels
     # actually created in this request, so retry can recalculate those channels.
-    if failures:
-        if created:
-            by_name = {row['parameter_name']: row for row in normalized}
-            for name in created:
-                previous[name] = by_name[name]
-            save_config(list(previous.values()))
-    else:
-        save_config(normalized)
+    try:
+        if failures:
+            if created:
+                by_name = {row['parameter_name']: row for row in normalized}
+                for name in created:
+                    previous[name] = by_name[name]
+                save_config(list(previous.values()))
+        else:
+            save_config(normalized)
+    except Exception as exc:
+        failures['Configuration metadata'] = str(exc)
     return {
         'success': not failures,
         'created': created,
