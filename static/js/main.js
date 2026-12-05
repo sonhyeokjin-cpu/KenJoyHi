@@ -3931,38 +3931,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Save database button handler
     const saveDbBtn = document.getElementById('save-db-btn');
-    if (saveDbBtn) {
-        saveDbBtn.addEventListener('click', async function() {
-            const fileName = prompt('저장할 DB 파일명을 입력하세요 (예: mydata.db):');
-            if (!fileName) return;
-            if (!fileName.endsWith('.db')) {
-                alert('파일명은 .db 확장자로 끝나야 합니다.');
-                return;
-            }
-            try {
-                // 현재 차트 정보 수집
-                const chartsInfo = collectChartInfo();
-                console.log('Saving chart info:', chartsInfo);
-                
-                const response = await fetch('/api/save_database', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        file_name: fileName,
-                        charts_info: chartsInfo
-                    })
-                });
-                const data = await response.json();
-                if (response.ok) {
-                    alert(`DB가 성공적으로 저장되었습니다!\n경로: ${data.path}\n차트 정보: ${chartsInfo.length}개 차트`);
-                } else {
-                    alert('오류: ' + data.error);
-                }
-            } catch (error) {
-                alert('DB 저장 중 오류: ' + error.message);
-            }
-        });
-    }
+    if(saveDbBtn)saveDbBtn.addEventListener('click',saveDatabaseToFile);
 
     // Restore database button handler
     const restoreDbBtn = document.getElementById('restore-db-btn');
@@ -4557,6 +4526,54 @@ document.addEventListener('keydown', async (e) => {
 });
 
 // 차트 정보 수집 함수
+function databaseFileName(name) {
+    const base=String(name||'WaveLab').trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/,'')||'WaveLab';
+    return /\.db$/i.test(base)?base:base+'.db';
+}
+async function saveDatabaseToFile() {
+    const button=document.getElementById('save-db-btn');
+    const fileLabel=document.getElementById('current-file')?.textContent||'WaveLab';
+    const suggested=databaseFileName(fileLabel.replace(/^Current File(?: \(Fixed-wing\))?:\s*/i,'').replace(/\.(mat|matlab|csv)$/i,''));
+    let handle=null,writable=null;
+    try {
+        // Picker must run inside the initiating click (before any network await).
+        if(typeof window.showSaveFilePicker==='function'){
+            try{
+                handle=await window.showSaveFilePicker({suggestedName:suggested,types:[{description:'WaveLab database',accept:{'application/x-sqlite3':['.db']}}],excludeAcceptAllOption:true});
+            }catch(error){
+                if(error.name==='AbortError')return;
+                if(!['SecurityError','NotAllowedError','NotSupportedError'].includes(error.name))throw error;
+            }
+        }
+        let name=handle?databaseFileName(handle.name):suggested;
+        if(!handle){
+            const entered=prompt('Database filename (extension optional). Your browser controls the download folder.',suggested);
+            if(entered===null||!entered.trim())return;
+            name=databaseFileName(entered);
+        }
+        if(handle&&handle.name!==name&&!/\.db$/i.test(handle.name)){
+            alert('Please select a .db file name in the Save As dialog.');return;
+        }
+        button.disabled=true;
+        const response=await fetch('/api/export_database',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_name:name,charts_info:collectChartInfo()})});
+        if(!response.ok){const error=await response.json();throw Error(error.error||'Database export failed');}
+        if(handle){
+            writable=await handle.createWritable();
+            if(response.body)await response.body.pipeTo(writable);
+            else {await writable.write(await response.blob());await writable.close();}
+            writable=null;showNotification('Database saved: '+name);
+        }else{
+            const blob=await response.blob(),url=URL.createObjectURL(blob);
+            const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+            setTimeout(()=>URL.revokeObjectURL(url),30000);
+            showNotification('Database download started: '+name);
+        }
+    }catch(error){
+        if(writable)try{await writable.abort();}catch{}
+        showNotification('Database save failed: '+error.message,'error');
+    }finally{button.disabled=false;}
+}
+
 function collectChartInfo() {
     const chartsInfo = [];
     
