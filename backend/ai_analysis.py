@@ -43,7 +43,7 @@ Every object may also contain "observations": "concise factual observations from
 Zoom captures the displayed time plots. Statistics uses exact finite raw samples and a chart screenshot.
 FFT uses the existing mean-removed Hann-window WaveLab spectrum for the requested channel/time range.
 fmin/fmax are optional Hz bounds; omit both for automatic non-DC view. Use another FFT request with the
-same time range and different frequency bounds to inspect low/high bands. Do not confuse a removed
+same time range and different frequency bounds to inspect low/high bands. If a dominant near-DC peak compresses the rest of the spectrum, request a higher-frequency band with fmin above that peak and inspect low-frequency content separately; never claim that excluded frequencies are absent. Do not confuse a removed
 mean with a physical peak; low nonzero frequencies may be real. Observe Nyquist, frequency resolution,
 actual used sample range and truncation. Do not request FFT for irregularly sampled data or infer
 exact spectral peaks from pixels if numeric evidence is missing. Avoid duplicate requests.
