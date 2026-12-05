@@ -46,6 +46,7 @@ REQUIRED_FILES = (
     "static/js/code-plot-templates.json",
     "static/css/code-plotting.css",
     "backend/code_plotting.py",
+    "backend/configuration.py",
     "requirements.txt",
     "docs/code_plotting.md",
     "docs/offline_build.md",
