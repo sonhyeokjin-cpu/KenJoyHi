@@ -1084,6 +1084,7 @@
         #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ai-analysis.css', v='1') }}">
 </head>
 <body>
     <!-- WaveLab startup sequence -->
@@ -1138,6 +1139,7 @@
                         <div class="sidebar-section-label">WORKSPACE</div>
                         <button id="save-db-btn" class="btn"><span aria-hidden="true">↓</span><span>Save database</span></button>
                         <button id="config-btn" class="btn"><span aria-hidden="true">⚙</span><span>Configuration</span></button>
+                        <button id="ai-setup-btn" class="btn"><span aria-hidden="true">✦</span><span>AI agent setup</span></button>
                     </div>
                 </div>
                 
@@ -1230,6 +1232,7 @@
                 </div>
                 <div id="analysis-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">ANALYSIS</span>
+                    <button id="ai-analysis-btn" class="btn" title="Local AI segment analysis">✦ AI 분석</button>
                     <button id="minMaxBtn" class="btn btn-primary" aria-pressed="false"><span class="shortcut-badge" style="display:none;">3</span><span class="stats-switch" aria-hidden="true"></span>Min/Max</button>
                     <button id="fft-btn" class="btn" title="FFT Analysis (Alt+4)"><span class="shortcut-badge" style="display:none;">4</span>FFT</button>
                     <button id="scatter-btn" class="btn disabled" disabled title="Scatter Plot (Alt+5)"><span class="shortcut-badge" style="display:none;">5</span>Scatter</button>
@@ -1567,7 +1570,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261205-chart-config-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261205-ai-analysis-v1') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2433,5 +2436,47 @@
     </dialog>
     <script src="{{ url_for('static', filename='js/code-plot-tools.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/code-plotting.js', v='2') }}"></script>
+    <dialog id="ai-setup-dialog" class="wl-ai-dialog" aria-labelledby="ai-setup-title">
+        <form id="ai-setup-form">
+            <h2 id="ai-setup-title">AI agent setup</h2>
+            <p>OpenAI-compatible local / intranet vision model. No automatic connections.</p>
+            <label>Base URL<input id="ai-base_url" type="url" required placeholder="http://your-ai-server:8000/v1/" autocomplete="off" maxlength="2048"></label>
+            <label>API key<input id="ai-api_key" type="password" autocomplete="new-password" placeholder="EMPTY" maxlength="4096"></label>
+            <small>Blank keeps the stored key. Enter EMPTY to remove authentication. Settings are stored in the local user profile, not in the database. API keys are not encrypted at rest.</small>
+            <label>Model<input id="ai-model" type="text" value="gemma-3-27b-it" required maxlength="256"></label>
+            <div class="wl-ai-pair">
+                <label>Temperature<input id="ai-temperature" type="number" min="0" max="2" step=".01" value=".7" required></label>
+                <label>Max tokens<input id="ai-max_tokens" type="number" min="1" max="32768" step="1" value="10000" required></label>
+            </div>
+            <p class="wl-ai-warning">HTTP transmits data and credentials without encryption. Use only an approved endpoint/network. A successful vision test does not validate engineering accuracy.</p>
+            <div id="ai-setup-status" role="status" aria-live="polite"></div>
+            <div class="wl-ai-actions">
+                <button type="button" id="ai-setup-close">Close</button>
+                <button type="button" id="ai-settings-test">Save &amp; test vision</button>
+                <button type="submit" id="ai-settings-save" class="wl-ai-primary">Save settings</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="ai-analysis-dialog" class="wl-ai-dialog wl-ai-workspace" aria-labelledby="ai-analysis-title">
+        <header><div><h2 id="ai-analysis-title">AI 분석 · Segment Vision Analysis</h2><p>Displayed charts → chronological segments → full-range report</p></div><button id="ai-close" type="button">Close</button></header>
+        <div class="wl-ai-layout">
+            <section class="wl-ai-inputs">
+                <div class="wl-ai-section-title"><h3>분석지침</h3><div class="wl-ai-actions"><button id="ai-instructions-save">Save</button><button id="ai-instructions-load">Load</button></div></div>
+                <textarea id="ai-instructions" aria-label="분석지침" maxlength="12000" spellcheck="false" placeholder="분석 방법, 시험 조건, 판단 기준, 보고서 양식"></textarea>
+                <input id="ai-instructions-file" type="file" accept=".txt,.md,text/plain" hidden>
+                <h3>프롬프트</h3>
+                <textarea id="ai-prompt" aria-label="프롬프트" maxlength="8000" spellcheck="false" placeholder="예: 구간별 회전수와 진동의 변화 및 이상 징후를 분석하고 추가 검증 항목을 제시해줘."></textarea>
+                <div class="wl-ai-actions"><button id="ai-run" class="wl-ai-primary">분석 실행</button><button id="ai-followup">후속 질문</button><button id="ai-stop" disabled>Stop</button></div>
+                <small>분석 중에는 현재 차트의 X축이 순차 변경되고 종료 시 복원됩니다. 구간별 응답은 최대 1,500 tokens, 최종 응답은 설정값까지 사용합니다.</small>
+            </section>
+            <section class="wl-ai-output">
+                <div class="wl-ai-section-title"><h3>보고서 / 대화 기록</h3><div class="wl-ai-actions"><button id="ai-history-save">Save JSON</button><button id="ai-history-load">Load JSON</button><button id="ai-report-save">Export MD</button><button id="ai-history-clear">Clear</button></div></div>
+                <textarea id="ai-report" readonly aria-label="AI 분석 보고서" spellcheck="false" placeholder="구간별 분석 결과와 최종 보고서가 순차적으로 표시됩니다."></textarea>
+                <input id="ai-history-file" type="file" accept=".json,application/json" hidden>
+            </section>
+        </div>
+        <footer><div id="ai-status" role="status" aria-live="polite">Ready</div><small>AI 결과는 참고용입니다. 원시 데이터와 시험기준을 통해 별도 검증해야 합니다.</small></footer>
+    </dialog>
+    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='1') }}"></script>
 </body>
 </html>

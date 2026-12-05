@@ -1642,7 +1642,7 @@ addChartBtn.addEventListener('click', () => {
 
 // 차트 삭제 시 빈 타일 유지 (DOM에서만 제거, grid cell은 유지)
 window.addEventListener('keydown', (e) => {
-    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
+    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('ai-analysis-dialog')?.open||document.getElementById('ai-setup-dialog')?.open||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
     if (e.key === 'Delete' && (selectedChart || selectedCharts.length > 0)) {
         // 여러 차트가 선택된 경우 모든 선택된 차트 삭제
         const chartsToDelete = selectedCharts.length > 0 ? selectedCharts : [selectedChart];
@@ -2503,7 +2503,7 @@ function scheduleChartRangeReload(chartId, plot) {
 }
 
 // 차트 데이터 업데이트 함수 수정
-async function updateChartData(chartId, parameters, start, end) {
+async function updateChartData(chartId, parameters, start, end, strict = false) {
     const chart = charts.find(c => c.id === chartId);
     if (!chart || !parameters || parameters.length === 0) return;
 
@@ -2569,10 +2569,14 @@ async function updateChartData(chartId, parameters, start, end) {
             });
             return fetched;
         }));
-        if (requestVersion !== chart.dataRequestVersion) return;
+        if (requestVersion !== chart.dataRequestVersion) {
+            if(strict)throw Error('Chart request superseded');
+            return;
+        }
 
         renderChartData(chart, parameterList, datasets, requestedRange);
     } catch (error) {
+        if(strict)throw error;
         if (requestVersion !== chart.dataRequestVersion) return;
         console.error('Error updating chart data:', error);
         if (titleElement) titleElement.textContent = 'Error: ' + error.message;
@@ -4070,7 +4074,7 @@ const scatterBadge = scatterBtn.querySelector('.shortcut-badge');
 
 let altKeyDown = false;
 window.addEventListener('keydown', (e) => {
-    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
+    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('ai-analysis-dialog')?.open||document.getElementById('ai-setup-dialog')?.open||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
     if (e.altKey && !altKeyDown) {
         altKeyDown = true;
         addChartBadge.style.display = 'inline-block';
@@ -4516,7 +4520,7 @@ async function capturePlotAreaAndCopyToClipboard() {
 
 // Keyboard shortcut for capturing plot area
 document.addEventListener('keydown', async (e) => {
-    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
+    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('ai-analysis-dialog')?.open||document.getElementById('ai-setup-dialog')?.open||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
     if (e.altKey && e.key.toLowerCase() === 'c') {
         const activeElement = document.activeElement;
         const isTyping = ['INPUT', 'TEXTAREA'].includes(activeElement.tagName) || activeElement.isContentEditable;

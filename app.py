@@ -143,6 +143,8 @@ app = Flask(__name__,
 CORS(app)
 from backend.code_plotting import register_plotting
 register_plotting(app)
+from backend.ai_analysis import register_ai_analysis
+register_ai_analysis(app)
 
 # Serialize replacement/export/configuration requests within this local server.
 from threading import Lock

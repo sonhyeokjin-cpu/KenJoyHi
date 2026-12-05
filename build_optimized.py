@@ -47,6 +47,10 @@ REQUIRED_FILES = (
     "static/css/code-plotting.css",
     "backend/code_plotting.py",
     "backend/configuration.py",
+    "backend/ai_analysis.py",
+    "static/js/ai-analysis.js",
+    "static/css/ai-analysis.css",
+    "docs/ai_analysis.md",
     "requirements.txt",
     "docs/code_plotting.md",
     "docs/offline_build.md",
@@ -62,7 +66,7 @@ REQUIRED_FILES = (
 
 # NumPy는 PyInstaller 기본 hook으로 수집되지만, SciPy/h5py는 플랫폼별
 # 바이너리와 데이터 파일 누락 가능성이 있어 collect-all을 사용합니다.
-COLLECT_ALL_PACKAGES = ("numpy", "scipy", "h5py", "pandas", "matplotlib", "plotly", "openpyxl")
+COLLECT_ALL_PACKAGES = ("numpy", "scipy", "h5py", "pandas", "matplotlib", "plotly", "openpyxl", "openai", "pydantic", "pydantic_core", "jiter", "httpx", "httpcore", "anyio", "certifi")
 HIDDEN_IMPORTS = (
     "backend.code_plotting",
     "backend.plot_data",
@@ -152,7 +156,8 @@ def check_requirements(require_monaco=False) -> bool:
     # Audit application's authored HTML/CSS/JS (not bundled third-party code).
     import re
     for name in ("templates/index.html", "static/css/styles.css", "static/css/code-plotting.css",
-                 "static/js/main.js", "static/js/code-plotting.js", "static/js/code-plot-tools.js"):
+                 "static/js/main.js", "static/js/code-plotting.js", "static/js/code-plot-tools.js",
+                 "static/js/ai-analysis.js", "static/css/ai-analysis.css"):
         source = (PROJECT_ROOT / name).read_text(encoding="utf-8")
         pattern = r"""(?:\b(?:src|href)\s*=\s*['"](?:https?:)?//|url\(\s*['"]?(?:https?:)?//|fetch\(\s*['"]https?://|@import\s*['"]https?://)"""
         if re.search(pattern, source, re.I):
@@ -176,6 +181,7 @@ def check_python_dependencies() -> bool:
         ("matplotlib", "matplotlib"),
         ("plotly", "plotly"),
         ("openpyxl", "openpyxl"),
+        ("openai", "openai"),
         ("defusedxml", "defusedxml"),
         ("PIL", "Pillow"),
         ("werkzeug", "werkzeug"),
