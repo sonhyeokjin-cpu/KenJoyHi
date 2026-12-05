@@ -145,6 +145,8 @@ from backend.code_plotting import register_plotting
 register_plotting(app)
 from backend.ai_analysis import register_ai_analysis
 register_ai_analysis(app)
+from backend.extended_analysis import register_extended_analysis
+register_extended_analysis(app)
 
 # Serialize replacement/export/configuration requests within this local server.
 from threading import Lock
@@ -232,7 +234,7 @@ def not_found_error(error):
 def before_request():
     logger.info(f"Request: {request.method} {request.path}")
     # Avoid recording plotting tokens, user scripts or pasted sensitive data.
-    if not request.path.startswith(('/api/code-plotting', '/api/ai')):
+    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/extended-analysis')):
         logger.info(f"Request Headers: {dict(request.headers)}")
         if request.is_json:
             logger.info(f"Request JSON: {request.get_json()}")
