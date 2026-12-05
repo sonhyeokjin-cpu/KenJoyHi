@@ -49,6 +49,7 @@ REQUIRED_FILES = (
     "backend/configuration.py",
     "backend/ai_analysis.py",
     "static/js/ai-analysis.js",
+    "static/js/ai-agent-tools.js",
     "static/css/ai-analysis.css",
     "docs/ai_analysis.md",
     "requirements.txt",
@@ -157,7 +158,7 @@ def check_requirements(require_monaco=False) -> bool:
     import re
     for name in ("templates/index.html", "static/css/styles.css", "static/css/code-plotting.css",
                  "static/js/main.js", "static/js/code-plotting.js", "static/js/code-plot-tools.js",
-                 "static/js/ai-analysis.js", "static/css/ai-analysis.css"):
+                 "static/js/ai-analysis.js", "static/js/ai-agent-tools.js", "static/css/ai-analysis.css"):
         source = (PROJECT_ROOT / name).read_text(encoding="utf-8")
         pattern = r"""(?:\b(?:src|href)\s*=\s*['"](?:https?:)?//|url\(\s*['"]?(?:https?:)?//|fetch\(\s*['"]https?://|@import\s*['"]https?://)"""
         if re.search(pattern, source, re.I):

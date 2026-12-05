@@ -18,3 +18,18 @@
 #ai-instructions{flex:1;min-height:110px}#ai-prompt{min-height:95px;height:120px}#ai-report{flex:1;min-height:160px;resize:none;background:#f8fafc;color:#172235}
 .wl-ai-workspace footer{border-top:1px solid #53647a;padding-top:3px}
 @media(max-width:760px){.wl-ai-workspace{height:auto;max-height:94vh}.wl-ai-layout{grid-template-columns:1fr}#ai-instructions{height:150px}#ai-report{height:300px;flex:auto}}
+
+.wl-ai-dialog .wl-ai-agent-toggle{display:flex;align-items:center;gap:8px;font-size:12px;margin:2px 0}
+.wl-ai-agent-toggle input{width:auto;flex:none;accent-color:#38bdf8}
+#ai-report[hidden]{display:none!important}
+.wl-ai-report-view{flex:1;min-height:160px;overflow:auto;background:#f8fafc;color:#172638;border-radius:6px;padding:14px 16px;line-height:1.7;font-size:13px;box-sizing:border-box}
+.wl-ai-report-view p{margin:7px 0;color:#24364b;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.wl-ai-report-view h2{font-size:18px;color:#123e62;margin:8px 0}.wl-ai-report-view h3{font-size:15px;color:#164e77;border-bottom:1px solid #b9cad8;padding:8px 0 5px;margin:15px 0 8px;overflow-wrap:anywhere}
+.wl-ai-report-view h4{font-size:13px;color:#17496b;margin:11px 0 4px}.wl-ai-report-view .wl-ai-report-meta{font-size:11px;color:#64748b}
+.wl-ai-report-run{border-bottom:2px solid #d1dce7;padding-bottom:16px;margin-bottom:16px}.wl-ai-table-wrap{overflow:auto;margin:10px 0}
+.wl-ai-report-view table{width:100%;border-collapse:collapse;font-size:12px}.wl-ai-report-view th,.wl-ai-report-view td{border:1px solid #cbd5e1;padding:7px;text-align:left;vertical-align:top;overflow-wrap:anywhere;min-width:60px}
+.wl-ai-report-view th{background:#e2edf6;color:#164e77;font-weight:600}.wl-ai-report-view tr:nth-child(even) td{background:#f0f5fa}
+.wl-ai-report-view figure{margin:12px 0;padding:8px;border:1px solid #cbd5e1;border-radius:5px;background:white}
+.wl-ai-report-view img{max-width:100%;height:auto;display:block}.wl-ai-report-view figcaption{font-weight:600;font-size:12px;color:#164e77;margin-bottom:6px;overflow-wrap:anywhere}
+.wl-ai-report-view .wl-ai-report-warning{color:#9a3412}
+@media(max-width:760px){.wl-ai-report-view{height:350px;flex:auto}}

@@ -232,7 +232,7 @@ def not_found_error(error):
 def before_request():
     logger.info(f"Request: {request.method} {request.path}")
     # Avoid recording plotting tokens, user scripts or pasted sensitive data.
-    if not request.path.startswith('/api/code-plotting'):
+    if not request.path.startswith(('/api/code-plotting', '/api/ai')):
         logger.info(f"Request Headers: {dict(request.headers)}")
         if request.is_json:
             logger.info(f"Request JSON: {request.get_json()}")

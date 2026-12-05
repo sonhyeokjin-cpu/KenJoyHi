@@ -60,10 +60,21 @@ class AIAnalysisTests(unittest.TestCase):
             client, args = self.calls[-1]
             self.assertEqual(client['base_url'], self.settings['base_url'])
             self.assertEqual(client['max_retries'], 0)
-            self.assertEqual(args['max_tokens'], 1500 if stage=='segment' else 10000)
+            self.assertEqual(args['max_tokens'], 4096 if stage=='segment' else 10000)
             self.assertEqual(len(args['messages']), 1)
             self.assertEqual([p['type'] for p in args['messages'][0]['content']], ['text','image_url'])
             self.assertEqual(args['messages'][0]['content'][1]['image_url']['url'], self.image)
+
+    def test_agent_vision_protocol_and_report_format(self):
+        analyze_payload(self.settings, dict(stage='agent', instructions='I', prompt='P', context='evidence', image=self.image), self.client)
+        args = self.calls[-1][1]
+        self.assertEqual(args['max_tokens'], 10000)
+        self.assertEqual(len(args['messages'][0]['content']), 2)
+        self.assertIn('"action":"fft"', args['messages'][0]['content'][0]['text'])
+        with self.assertRaises(ValueError):
+            analyze_payload(self.settings, dict(stage='agent', context='no image'), self.client)
+        analyze_payload(self.settings, dict(stage='final', instructions='Old instructions', image=self.image), self.client)
+        self.assertIn('LaTeX', self.calls[-1][1]['messages'][0]['content'][0]['text'])
 
     def test_text_only_stages(self):
         for stage in ('summary', 'followup'):

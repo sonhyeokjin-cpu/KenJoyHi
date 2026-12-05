@@ -191,9 +191,16 @@ def fft_channel(payload):
         raise ValueError('FFT 분석 오류: 샘플링 간격 오차가 1%를 초과했습니다. 등간격 샘플링 구간을 선택하거나 구간을 좁혀 다시 시도하세요.')
     count = min(values.size, 262_144)
     size = 1 << int(np.floor(np.log2(count)))
-    values = values[:size] - np.mean(values[:size])
+    dc_mean = float(np.mean(values[:size]))
+    used_start, used_end = float(time[0]), float(time[size - 1])
+    available_count = int(values.size)
+    values = values[:size] - dc_mean
     spectrum = np.fft.rfft(values * np.hanning(size))
     frequency = np.fft.rfftfreq(size, median_dt)
     magnitude = 2.0 * np.abs(spectrum) / size
     return {'parameter': parameter, 'sample_count': size,
-            'frequencies': frequency.tolist(), 'magnitudes': magnitude.tolist()}
+            'frequencies': frequency.tolist(), 'magnitudes': magnitude.tolist(),
+            'available_sample_count': available_count, 'used_start': used_start, 'used_end': used_end,
+            'sampling_frequency': 1.0 / median_dt, 'frequency_resolution': float(frequency[1]),
+            'dc_mean': dc_mean, 'window': 'Hann', 'mean_removed': True,
+            'normalization': '2*abs(rfft)/N (existing WaveLab magnitude; no coherent-gain correction)'}
