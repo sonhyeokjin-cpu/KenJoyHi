@@ -1084,7 +1084,7 @@
         #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='2') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/ai-analysis.css', v='1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ai-analysis.css', v='2') }}">
 </head>
 <body>
     <!-- WaveLab startup sequence -->
@@ -2443,7 +2443,7 @@
             <label>Base URL<input id="ai-base_url" type="url" required placeholder="http://your-ai-server:8000/v1/" autocomplete="off" maxlength="2048"></label>
             <label>API key<input id="ai-api_key" type="password" autocomplete="new-password" placeholder="EMPTY" maxlength="4096"></label>
             <small>Blank keeps the stored key. Enter EMPTY to remove authentication. Settings are stored in the local user profile, not in the database. API keys are not encrypted at rest.</small>
-            <label>Model<input id="ai-model" type="text" value="gemma-3-27b-it" required maxlength="256"></label>
+            <label>Model<input id="ai-model" type="text" value="nvidia/nemotron-3.5-super-vl-120b-a12b" required maxlength="256"></label>
             <div class="wl-ai-pair">
                 <label>Temperature<input id="ai-temperature" type="number" min="0" max="2" step=".01" value=".7" required></label>
                 <label>Max tokens<input id="ai-max_tokens" type="number" min="1" max="32768" step="1" value="10000" required></label>
@@ -2458,7 +2458,7 @@
         </form>
     </dialog>
     <dialog id="ai-analysis-dialog" class="wl-ai-dialog wl-ai-workspace" aria-labelledby="ai-analysis-title">
-        <header><div><h2 id="ai-analysis-title">AI 분석 · Segment Vision Analysis</h2><p>Displayed charts → chronological segments → full-range report</p></div><button id="ai-close" type="button">Close</button></header>
+        <header><div><h2 id="ai-analysis-title">AI 분석 · Segment Vision Analysis</h2><p>Nemotron-compatible agent · Segment → Zoom / Min-Max / FFT → report</p></div><button id="ai-close" type="button">Close</button></header>
         <div class="wl-ai-layout">
             <section class="wl-ai-inputs">
                 <div class="wl-ai-section-title"><h3>분석지침</h3><div class="wl-ai-actions"><button id="ai-instructions-save">Save</button><button id="ai-instructions-load">Load</button></div></div>
@@ -2466,17 +2466,18 @@
                 <input id="ai-instructions-file" type="file" accept=".txt,.md,text/plain" hidden>
                 <h3>프롬프트</h3>
                 <textarea id="ai-prompt" aria-label="프롬프트" maxlength="8000" spellcheck="false" placeholder="예: 구간별 회전수와 진동의 변화 및 이상 징후를 분석하고 추가 검증 항목을 제시해줘."></textarea>
-                <div class="wl-ai-actions"><button id="ai-run" class="wl-ai-primary">분석 실행</button><button id="ai-followup">후속 질문</button><button id="ai-stop" disabled>Stop</button></div>
-                <small>분석 중에는 현재 차트의 X축이 순차 변경되고 종료 시 복원됩니다. 구간별 응답은 최대 1,500 tokens, 최종 응답은 설정값까지 사용합니다.</small>
+                <label class="wl-ai-agent-toggle"><input id="ai-agent-enabled" type="checkbox" checked> AI 자율 추가 분석 (Zoom / Min-Max / FFT)</label><div class="wl-ai-actions"><button id="ai-run" class="wl-ai-primary">분석 실행</button><button id="ai-followup">후속 질문</button><button id="ai-stop" disabled>Stop</button></div>
+                <small>구간별 최대 3회, 전체 실행 최대 24회의 추가 분석 도구를 사용합니다. 분석 구간과 현재 표시된 파라미터만 사용하며 종료 시 X/Y축을 복원합니다.</small>
             </section>
             <section class="wl-ai-output">
-                <div class="wl-ai-section-title"><h3>보고서 / 대화 기록</h3><div class="wl-ai-actions"><button id="ai-history-save">Save JSON</button><button id="ai-history-load">Load JSON</button><button id="ai-report-save">Export MD</button><button id="ai-history-clear">Clear</button></div></div>
-                <textarea id="ai-report" readonly aria-label="AI 분석 보고서" spellcheck="false" placeholder="구간별 분석 결과와 최종 보고서가 순차적으로 표시됩니다."></textarea>
+                <div class="wl-ai-section-title"><h3>보고서 / 대화 기록</h3><div class="wl-ai-actions"><button id="ai-history-save">Save JSON</button><button id="ai-history-load">Load JSON</button><button id="ai-report-save">Export MD</button><button id="ai-report-html">Export HTML</button><button id="ai-history-clear">Clear</button></div></div>
+                <textarea id="ai-report" readonly hidden aria-hidden="true"></textarea><div id="ai-report-view" class="wl-ai-report-view" role="region" aria-label="AI 분석 보고서" tabindex="0"><p>구간별 분석 결과, 표, 근거 이미지와 최종 보고서가 순차적으로 표시됩니다.</p></div>
                 <input id="ai-history-file" type="file" accept=".json,application/json" hidden>
             </section>
         </div>
         <footer><div id="ai-status" role="status" aria-live="polite">Ready</div><small>AI 결과는 참고용입니다. 원시 데이터와 시험기준을 통해 별도 검증해야 합니다.</small></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='2') }}"></script>
 </body>
 </html>
