@@ -1158,7 +1158,7 @@ async function loadParameters() {
                     selectUnitConversionParameter(item.dataset.parameter);
                 } else if (document.getElementById('derived-panel') && document.getElementById('derived-panel').classList.contains('visible')) {
                     if (window.monacoEditor) {
-                        const text = item.dataset.parameter;
+                        const text = 'ch(' + JSON.stringify(item.dataset.parameter) + ')';
                         const editor = window.monacoEditor;
                         if (typeof editor.executeEdits === 'function' && typeof monaco !== 'undefined') {
                             const position = editor.getPosition();
@@ -3900,19 +3900,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 alert('계산식을 입력하세요.');
                 return;
             }
-            // Get available parameters from the list
-            const paramItems = document.querySelectorAll('.parameter-item');
-            const availableParams = Array.from(paramItems).map(x => x.textContent.trim());
-            const usedParams = extractParameterNamesFromCode(code, availableParams);
-            if (usedParams.length === 0) {
-                alert('코드에서 사용할 파라미터를 입력하세요. (파라미터명을 클릭하면 자동 입력됩니다)');
-                return;
-            }
             try {
                 const data = await runBackgroundJob('derived', {
                     name: parameterName,
                     code: code,
-                    parameters: usedParams,
+                    infer_parameters: true,
                     alignment: alignmentPolicy
                 });
                 if (data) {

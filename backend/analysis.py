@@ -1,7 +1,7 @@
 """Pure analysis jobs used by both HTTP and background-worker routes."""
 import numpy as np
 
-from .db import DB_PATH, get_timeseries_data, save_timeseries_data
+from .db import DB_PATH, get_timeseries_data, save_timeseries_data, get_parameters
 from .derived import execute_derived_parameter
 from .storage import channel_writer, iter_chunks
 from .filters import (apply_bandpass_filter, apply_lowpass_filter,
@@ -93,8 +93,13 @@ def derived_channel(payload):
     parameters = payload.get('parameters') or []
     policy = payload.get('alignment', 'linear')
     max_gap = payload.get('max_gap')
+    if payload.get('infer_parameters') is True:
+        from .configuration import referenced_channels
+        parameters = referenced_channels(code or '', get_parameters())
+        if name in parameters:
+            raise ValueError('A derived parameter cannot reference itself.')
     if not name or not code or not parameters:
-        raise ValueError('name, code, and parameters are required')
+        raise ValueError('name, code, and at least one input channel are required')
     reference_time = None
     values_by_name = {}
     for parameter in parameters:

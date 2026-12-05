@@ -1,0 +1,7 @@
+# Exact channel names and derived formulas
+
+New MAT/CSV imports preserve the source channel name, including ASCII hyphen. SQLite names are strings. New Derived inserts ch("name") when a channel is clicked. Configuration Formula and Custom Python use the same AST-based reference discovery. The first actual reference in source order remains the alignment reference. Subtraction A-B is always subtraction, never a channel reference; use ch("A-B") for that channel.
+
+Existing databases are not renamed: a historical underscore cannot be reversed reliably. Reimport from the original CSV/MAT to recover original names. Old formulas using valid Python identifier names still work on old databases. After reimport, a bare identifier matching a possible old dash-to-underscore name is rejected with an explicit migration error (even if an actual underscore channel also exists). Use ch("exact-name") or ch("exact_name") to disambiguate. No automatic guessing or metadata/configuration migration is performed; review old chart layouts, configuration and formulas after reimport. Channel references must be literal strings. Existing numerical processing and alignment rules are unchanged.
+
+Manual checks: CSV/MAT import with both A-B and A_B, chart/filter/FFT/DB save/restore, New Derived using both names, Configuration dependency order, old underscore-only DB, and ambiguous legacy formula error.

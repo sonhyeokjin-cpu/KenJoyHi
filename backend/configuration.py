@@ -3,6 +3,51 @@ import ast
 import math
 
 
+def referenced_channels(code, known):
+    """Discover explicit ch('name') and legacy identifier references in source order.
+
+    Never guess whether a minus operator is part of a channel name.
+    """
+    known = set(known)
+    tree = ast.parse(code, mode='exec')
+    nodes = sorted((n for n in ast.walk(tree) if isinstance(n, (ast.Name, ast.Call))),
+                   key=lambda n: (n.lineno, n.col_offset))
+    first_store = {}
+    for node in nodes:
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            first_store.setdefault(node.id, node.lineno)
+    # Old sanitized identifiers can collide with real underscore channels.
+    # Require explicit selection rather than silently using the wrong data.
+    dashed_aliases = {}
+    for name in known:
+        if '-' in name:
+            dashed_aliases.setdefault(name.replace('-', '_'), []).append(name)
+    inputs = []
+    for node in nodes:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'ch':
+            if (len(node.args) != 1 or node.keywords or
+                    not isinstance(node.args[0], ast.Constant) or not isinstance(node.args[0].value, str)):
+                raise ValueError('Use ch("exact channel name") with a literal string.')
+            name = node.args[0].value
+            if name not in known:
+                raise ValueError(f'Unknown channel: {name!r}')
+        elif (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+              and node.id not in ('result', 'ch')
+              and first_store.get(node.id, float('inf')) >= node.lineno):
+            name = node.id
+            if name in dashed_aliases:
+                # No automatic aliasing: the old normalization lost identity.
+                choices = sorted(set(dashed_aliases[name]) | ({name} if name in known else set()))
+                raise ValueError(f'Legacy/ambiguous channel {name!r}; use explicit ch("name"): {", ".join(choices)}')
+            if name not in known:
+                continue
+        else:
+            continue
+        if name not in inputs:
+            inputs.append(name)
+    return inputs
+
+
 def prepare_recipe(row, known):
     formula = str(row.get('formula') or '').strip()
     custom = str(row.get('custom_py_content') or '').strip()
@@ -20,29 +65,7 @@ def prepare_recipe(row, known):
             pass
         else:
             code = 'result = (' + formula + ')'
-    tree = ast.parse(code, mode='exec')
-    # Visit name occurrences in source order, not set/hash order. Attribute
-    # names (e.g. np.sqrt) are not channel references. The first actual
-    # input is the reference time axis, as in New Derived.
-    nodes = sorted((n for n in ast.walk(tree) if isinstance(n, ast.Name)),
-                   key=lambda n: (n.lineno, n.col_offset))
-    inputs = []
-    assigned = {'result'}
-    for node in nodes:
-        if isinstance(node.ctx, ast.Load) and node.id in known and node.id not in assigned and node.id not in inputs:
-            inputs.append(node.id)
-        # An assignment target is syntactically before the RHS; defer its
-        # binding to the next statement below via explicit input detection.
-    # Locals that are assigned before any read are not channel inputs unless
-    # read on their assignment line (e.g. A = A * 2).
-    first_store = {}
-    first_load = {}
-    for node in nodes:
-        if isinstance(node.ctx, ast.Store):
-            first_store.setdefault(node.id, node.lineno)
-        elif isinstance(node.ctx, ast.Load):
-            first_load.setdefault(node.id, node.lineno)
-    inputs = [name for name in inputs if first_store.get(name, float('inf')) >= first_load[name]]
+    inputs = referenced_channels(code, known)
     if not inputs:
         raise ValueError('No database input parameter found in the formula or script.')
     if row['parameter_name'] in inputs:
