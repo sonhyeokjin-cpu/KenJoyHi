@@ -369,11 +369,17 @@ def ensure_time_segments_table():
         ''')
         if 'color' not in {row[1] for row in c.execute('PRAGMA table_info(time_segments)')}:
             c.execute("ALTER TABLE time_segments ADD COLUMN color TEXT NOT NULL DEFAULT '#808080'")
+        if 'chart_ids' not in {row[1] for row in c.execute('PRAGMA table_info(time_segments)')}:
+            c.execute('ALTER TABLE time_segments ADD COLUMN chart_ids TEXT')
         conn.commit()
     finally:
         conn.close()
 
-def save_time_segment(name, start, end, color='#808080'):
+def save_time_segment(name, start, end, color='#808080', chart_ids=None):
+    import json
+    if chart_ids is not None and (not isinstance(chart_ids, list) or not 1 <= len(chart_ids) <= 25 or any(not isinstance(x, str) or not x or len(x)>128 for x in chart_ids)):
+        raise ValueError('Select valid chart IDs or All charts')
+    scope = json.dumps(list(dict.fromkeys(chart_ids))) if chart_ids is not None else None
     if not isinstance(color, str) or len(color) != 7 or color[0] != '#' or any(ch not in '0123456789abcdefABCDEF' for ch in color[1:]):
         raise ValueError('Invalid segment color')
     if not np.isfinite(start) or not np.isfinite(end) or start >= end:
@@ -384,9 +390,9 @@ def save_time_segment(name, start, end, color='#808080'):
     try:
         c = conn.cursor()
         c.execute('''
-            INSERT INTO time_segments (name, start, end, color)
-            VALUES (?, ?, ?, ?)
-        ''', (name, start, end, color))
+            INSERT INTO time_segments (name, start, end, color, chart_ids)
+            VALUES (?, ?, ?, ?, ?)
+        ''', (name, start, end, color, scope))
         conn.commit()
     finally:
         conn.close()
@@ -397,9 +403,10 @@ def get_time_segments():
     conn = sqlite3.connect(DB_PATH)
     try:
         c = conn.cursor()
-        c.execute('SELECT id, name, start, end, color FROM time_segments ORDER BY id DESC')
+        import json
+        c.execute('SELECT id, name, start, end, color, chart_ids FROM time_segments ORDER BY id DESC')
         segments = c.fetchall()
-        return [{'id': row[0], 'name': row[1], 'start': row[2], 'end': row[3], 'color': row[4]} for row in segments]
+        return [{'id': row[0], 'name': row[1], 'start': row[2], 'end': row[3], 'color': row[4], 'chart_ids': json.loads(row[5]) if row[5] is not None else None} for row in segments]
     finally:
         conn.close()
 
@@ -513,7 +520,7 @@ def reset_database():
             logger.error(traceback.format_exc())
             raise
 
-def save_chart_layout(charts_info):
+def save_chart_layout(charts_info, db_path=None):
     """
     Save chart layout information to database
     charts_info: list of dictionaries containing chart information
@@ -529,9 +536,10 @@ def save_chart_layout(charts_info):
         }
     ]
     """
+    conn = None
     try:
         import json
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(db_path or DB_PATH)
         c = conn.cursor()
         
         # Ensure chart_layout table exists
