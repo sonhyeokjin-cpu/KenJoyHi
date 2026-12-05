@@ -4916,7 +4916,7 @@ function showConfigTable() {
         for (let i = 1; i <= 6; i++) {
             const colorField = `line${i}_color`;
             for (const row of configData) {
-                if (row[`line${i}`] && row[`line${i}`] !== '' && row[colorField]) {
+                if (row[`line${i}`] != null && row[`line${i}`] !== '' && row[colorField]) {
                     window.lineColors[i-1] = row[colorField];
                     break;
                 }
@@ -4977,7 +4977,7 @@ function updateLineColorBars() {
             // 먼저 configData에서 색상 정보를 찾음
             let color = null;
             for (const row of configData) {
-                if (row[lineField] && row[lineField] !== '' && row[colorField]) {
+                if (row[lineField] != null && row[lineField] !== '' && row[colorField]) {
                     color = row[colorField];
                     break;
                 }
@@ -5815,7 +5815,8 @@ function setupSpreadsheetEventListeners() {
         if(configBusy||isTextEditingTarget(e.target))return;
         const cell=e.target.closest('.editable-cell');if(cell){selectCell(cell);startCellEditing(cell);}
     });
-    document.addEventListener('click',e=>{
+    // Commit before an outside button's click handler, not after it opens a new editor.
+    document.addEventListener('pointerdown',e=>{
         if(configEditorVisible()&&!e.target.closest('#config-table')&&!e.target.closest('#line-color-palette'))commitConfigCell();
     });
 }
