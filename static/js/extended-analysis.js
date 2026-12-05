@@ -33,6 +33,7 @@ function independentPlot(el,data,height,clock){
       ctx.stroke();});ctx.restore();
   }]}}
  const plot=new uPlot(opts,[[0,max],[lo,hi]],el);
+ plot.setScale('y',{min:lo,max:hi});
  plot.setScale('x',{min:0,max});
  el.ondblclick=()=>plot.setScale('x',{min:0,max});
  return {plot,el,height};
@@ -58,6 +59,11 @@ function clearPlots(){
  for(const p of gridPlots)p.plot.destroy();gridPlots=[];
  if(overlayPlot){overlayPlot.plot.destroy();overlayPlot=null;}
  $('comparison-grid').replaceChildren();$('comparison-overplot').replaceChildren();
+}
+function updateComparisonSelection(selection,id,data,checked){
+ if(checked){if(selection.has(id)||selection.size>=3)return false;selection.set(id,data);}
+ else selection.delete(id);
+ return true;
 }
 function syncSelection(replot=true){
  $('comparison-selected').textContent=chosen.size+' / 3 selected';
@@ -118,7 +124,7 @@ async function loadPage(v){
    const d=chosen.get(info.id)||await api('channel',{id:scan.id,index:info.id});if(v!==cmpVersion)return;
    pageData.set(info.id,d);meta.textContent='IRIG: '+d.irig_start+' → '+d.irig_end+'\nSamples: '+d.count.toLocaleString()+' · displayed: '+d.displayed.toLocaleString();
    gridPlots.push(independentPlot(target,[d],200,sourceClock(d)));select.disabled=false;
-   select.onchange=()=>{if(select.checked&&chosen.size<3)chosen.set(info.id,d);else chosen.delete(info.id);syncSelection();};
+   select.onchange=()=>{updateComparisonSelection(chosen,info.id,d,select.checked);syncSelection();};
    syncSelection(false);
   }catch(e){if(v!==cmpVersion)return;meta.textContent='Unable to plot: '+e.message;select.remove();}
  }
@@ -139,6 +145,7 @@ function freqControls(){
 }
 function openFrequency(source){
  if(freqBusy)return;
+ if(!Number.isFinite(source.start)||!Number.isFinite(source.end)||source.start>=source.end){alert('Select a valid chart time range.');return;}
  closeFrequency();freqSource=source;$('fft-popup').style.display='flex';$('freq-mode').value='fft';$('freq-window').value='hann';$('freq-dc').checked=true;$('freq-log').checked=false;$('freq-rpm').value='';$('freq-min').value='0';$('freq-max').value='';runFrequency();
 }
 async function runFrequency(){
