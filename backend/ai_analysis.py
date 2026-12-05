@@ -1,6 +1,8 @@
 """Local OpenAI-compatible vision analysis. No automatic outbound requests."""
 import base64
 import io
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -42,7 +44,7 @@ def validate_settings(payload, previous=None):
     # Accessing port validates malformed ports.
     _ = parsed.port
     result['base_url'] = url.rstrip('/') + '/'
-    result['api_key'] = str(result['api_key'] or previous['api_key']).strip()
+    result['api_key'] = str(result['api_key'] or previous['api_key']).strip() or 'EMPTY'
     result['model'] = str(result['model']).strip()
     if not result['model'] or len(result['model']) > 256 or len(result['api_key']) > 4096 or len(url) > 2048:
         raise ValueError('Invalid model, URL or API key length.')
@@ -181,6 +183,12 @@ def register_ai_analysis(app):
     settings_lock = threading.RLock()
     request_lock = threading.Lock()
 
+    def fingerprint(settings):
+        return hmac.new(token.encode(), json.dumps(settings, sort_keys=True).encode(), hashlib.sha256).hexdigest()
+
+    def settings_response(settings):
+        return {**public_settings(settings), 'revision': fingerprint(settings)}
+
     @bp.before_request
     def local_only():
         try:
@@ -210,7 +218,7 @@ def register_ai_analysis(app):
     def get_settings():
         try:
             with settings_lock:
-                return jsonify(public_settings(read_settings()))
+                return jsonify(settings_response(read_settings()))
         except Exception:
             return jsonify(error='Unable to read saved AI settings.'), 500
 
@@ -220,7 +228,7 @@ def register_ai_analysis(app):
             return jsonify(error='Wait for the active AI request to finish.'), 409
         try:
             with settings_lock:
-                return jsonify(public_settings(write_settings(request.get_json(silent=True))))
+                return jsonify(settings_response(write_settings(request.get_json(silent=True))))
         except (ValueError, TypeError) as exc:
             return jsonify(error=str(exc)), 400
         except Exception:
@@ -264,6 +272,10 @@ def register_ai_analysis(app):
     @bp.post('/analyze')
     def analyze():
         payload = request.get_json(silent=True)
-        return execute(lambda settings: analyze_payload(settings, payload))
+        def run(settings):
+            if not isinstance(payload, dict) or not secrets.compare_digest(str(payload.get('settings_revision', '')), fingerprint(settings)):
+                raise ValueError('AI settings changed. Start a new analysis and confirm the destination again.')
+            return analyze_payload(settings, payload)
+        return execute(run)
 
     app.register_blueprint(bp)
