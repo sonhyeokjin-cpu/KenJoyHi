@@ -1637,7 +1637,7 @@ addChartBtn.addEventListener('click', () => {
 
 // 차트 삭제 시 빈 타일 유지 (DOM에서만 제거, grid cell은 유지)
 window.addEventListener('keydown', (e) => {
-    if(document.querySelector('[data-tab="code"].active'))return;
+    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
     if (e.key === 'Delete' && (selectedChart || selectedCharts.length > 0)) {
         // 여러 차트가 선택된 경우 모든 선택된 차트 삭제
         const chartsToDelete = selectedCharts.length > 0 ? selectedCharts : [selectedChart];
@@ -3948,6 +3948,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const data = await response.json();
                 if (response.ok) {
                     alert('데이터베이스가 성공적으로 복원되었습니다!');
+                    resetPlotArea();resetConfigurationForDataset();clearTimeSegmentCache();
                     // 파라미터 목록 갱신
                     if (typeof loadParameters === 'function') loadParameters();
                     // 글로벌 타임 갱신
@@ -4064,7 +4065,7 @@ const scatterBadge = scatterBtn.querySelector('.shortcut-badge');
 
 let altKeyDown = false;
 window.addEventListener('keydown', (e) => {
-    if(document.querySelector('[data-tab="code"].active'))return;
+    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
     if (e.altKey && !altKeyDown) {
         altKeyDown = true;
         addChartBadge.style.display = 'inline-block';
@@ -4510,7 +4511,7 @@ async function capturePlotAreaAndCopyToClipboard() {
 
 // Keyboard shortcut for capturing plot area
 document.addEventListener('keydown', async (e) => {
-    if(document.querySelector('[data-tab="code"].active'))return;
+    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
     if (e.altKey && e.key.toLowerCase() === 'c') {
         const activeElement = document.activeElement;
         const isTyping = ['INPUT', 'TEXTAREA'].includes(activeElement.tagName) || activeElement.isContentEditable;
@@ -4696,7 +4697,16 @@ async function restoreChartLayout(chartLayout) {
 }
 
 // Configuration Editor 관련 코드
-let configData = []; // 현재 편집 중인 config 데이터
+let configData = []; // editor draft, independent from applied window.configData
+let configGeneration=0, configEditorRequest=0, configBusy=false, spreadsheetReady=false;
+function configEditorVisible(){return document.getElementById('config-editor-popup')?.style.display==='block';}
+function isTextEditingTarget(target){return Boolean(target?.closest?.('input, textarea, select, [contenteditable], .monaco-editor'));}
+function resetConfigurationForDataset(){
+    ++configGeneration; ++configEditorRequest;
+    window.configData=[];window.copiedRowData=null;window.clipboardData=null;
+    hideConfigEditor();resetConfigEditor();
+}
+function commitConfigCell(){if(isEditing)finishCellEditing();}
 
 // Configuration 버튼 이벤트 핸들러
 document.addEventListener('DOMContentLoaded', function() {
@@ -4715,16 +4725,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // Configuration Editor 모달 표시
 function showConfigEditor() {
-    const popup = document.getElementById('config-editor-popup');
-    if (popup) {
-        popup.style.display = 'block';
-        // 스프레드시트 기능 초기화
-        setTimeout(() => {
-            initializeSpreadsheet();
-            // Line 색상 헤더 이벤트 설정
-            setupLineColorHeaderEvents();
-        }, 100);
-    }
+    if(configBusy)return;
+    resetConfigEditor();
+    const popup=document.getElementById('config-editor-popup');
+    popup.style.display='block';
+    initializeSpreadsheet();
 }
 
 // Configuration Editor 이벤트 설정
@@ -4786,87 +4791,54 @@ function setupConfigEditorEvents() {
 
 // Configuration Editor 초기화
 function resetConfigEditor() {
-    // 모든 섹션 숨기기
-    document.getElementById('config-table-section').style.display = 'none';
-    document.getElementById('config-actions').style.display = 'none';
-    
-    // 로드 옵션 섹션만 표시
-    document.getElementById('config-load-options').style.display = 'block';
-    
-    // 파일 입력 초기화
-    const fileInput = document.getElementById('config-file-input');
-    if (fileInput) {
-        fileInput.value = '';
-    }
-    
-    // 테이블 초기화
-    configData = [];
-    window.missingParameters = [];
-    updateConfigTable();
+    ++configEditorRequest;
+    cancelCellEditing();clearSelection();
+    document.getElementById('config-table-section').style.display='none';
+    document.getElementById('config-actions').style.display='none';
+    document.getElementById('config-load-options').style.display='block';
+    document.getElementById('config-file-input').value='';
+    document.getElementById('save-config-modal').style.display='none';
+    configData=[];window.missingParameters=[];window.notInDbParameters=[];
+    window.lineColors=Array(6).fill('#ddd');
+    document.getElementById('config-table-body').replaceChildren();
+    hideLineColorPalette();updateLineColorBars();
 }
 
 // Configuration Editor 숨기기
 function hideConfigEditor() {
-    const configEditorPopup = document.getElementById('config-editor-popup');
-    if (configEditorPopup) {
-        configEditorPopup.style.display = 'none';
-    }
+    if(configBusy)return;
+    ++configEditorRequest;
+    commitConfigCell();clearSelection();
+    document.getElementById('config-editor-popup').style.display='none';
+    document.getElementById('save-config-modal').style.display='none';
+    hideLineColorPalette();
 }
 
 
 
 // 데이터베이스에서 기존 config 로드 또는 새로 생성
 async function createNewConfigFromDatabase() {
-    try {
-        // 먼저 기존 설정이 있는지 확인
-        const loadResponse = await fetch('/api/config/load');
-        const loadResult = await loadResponse.json();
-        
-        if (loadResponse.ok && loadResult.config_data && loadResult.config_data.length > 0) {
-            // 기존 설정이 있으면 로드
-            configData = loadResult.config_data;
-            window.configData = configData;
-            showConfigTable();
-            showNotification('Loaded existing configuration.');
-        } else {
-            // 기존 설정이 없으면 파라미터 목록으로 새로 생성
-            const response = await fetch('/api/parameters');
-            const parameters = await response.json();
-            
-            if (response.ok && parameters.length > 0) {
-                // 기본 config 데이터 생성
-                configData = parameters.map(param => ({
-                    parameter_name: param,
-                    description: '',
-                    type: 'Raw',
-                    formula: '',
-                    custom_py: '',
-                    lo: '',
-                    hi: '',
-                    line1: '',
-                    line2: '',
-                    line3: '',
-                    line4: '',
-                    line5: '',
-                    line6: ''
-                }));
-                window.configData = configData;
-                showConfigTable();
-                showNotification('Created new configuration from parameters.');
-            } else {
-                showNotification('No parameters found in database.', 'error');
-            }
-        }
-    } catch (error) {
-        console.error('Error loading/creating config:', error);
-        showNotification('Error loading/creating config.', 'error');
-    }
+    const version=++configEditorRequest;
+    try{
+        const [a,b]=await Promise.all([fetch('/api/config/load'),fetch('/api/parameters')]);
+        const [saved,names]=await Promise.all([a.json(),b.json()]);
+        if(!a.ok||!b.ok||!Array.isArray(names))throw Error(saved.error||'Unable to load current database');
+        if(version!==configEditorRequest||!configEditorVisible())return;
+        const existing=Array.isArray(saved.config_data)?saved.config_data:[];
+        const nameSet=new Set(existing.map(row=>row.parameter_name));
+        const added=names.filter(name=>!nameSet.has(name));
+        configData=[...existing.map(row=>({...row})),...added.map(parameter_name=>({parameter_name,type:'Raw',description:'',formula:'',custom_py:'',lo:'',hi:''}))];
+        window.missingParameters=added;window.notInDbParameters=existing.filter(row=>row.type==='Raw'&&!names.includes(row.parameter_name)).map(row=>row.parameter_name);
+        showConfigTable();showNotification('Current database configuration loaded.');
+    }catch(error){if(version===configEditorRequest)showNotification(error.message,'error');}
 }
 
 // Config 파일 업로드 처리
 async function handleConfigFileUpload(event) {
     const file = event.target.files[0];
+    event.target.value='';
     if (!file) return;
+    const version=++configEditorRequest;
 
     try {
         const formData = new FormData();
@@ -4879,9 +4851,9 @@ async function handleConfigFileUpload(event) {
 
         const result = await response.json();
 
+        if(version!==configEditorRequest||!configEditorVisible())return;
         if (response.ok) {
             configData = result.config_data;
-            window.configData = configData;
             window.missingParameters = result.missing_parameters || [];
             // Config에만 있고 DB에는 없는 Raw 파라미터 목록
             window.notInDbParameters = [];
@@ -4920,6 +4892,7 @@ async function handleConfigFileUpload(event) {
 // Config 테이블 표시
 function showConfigTable() {
     document.getElementById('config-load-options').style.display = 'none';
+    clearSelection();
     document.getElementById('config-table-section').style.display = 'block';
     document.getElementById('config-actions').style.display = 'block';
     
@@ -4956,95 +4929,24 @@ function updateConfigTable() {
         return;
     }
     
-    tbody.innerHTML = '';
-    
-    // 안전한 currentSelection 계산
-    let currentSelection = null;
-    if (selectedCell && selectedCell.parentElement && selectedCell.parentElement.parentElement) {
-        currentSelection = {
-            rowIndex: Array.from(selectedCell.parentElement.parentElement.children).indexOf(selectedCell.parentElement),
-            colIndex: Array.from(selectedCell.parentElement.children).indexOf(selectedCell)
-        };
-    }
-    
-    configData.forEach((row, index) => {
-        const tr = document.createElement('tr');
-        tr.setAttribute('data-index', index);
-
-        // New 표기
-        const isMissingParameter = window.missingParameters && window.missingParameters.includes(row.parameter_name);
-        if (isMissingParameter) {
-            tr.classList.add('config-table-row', 'missing-parameter');
-        } else {
-            tr.classList.add('config-table-row');
+    commitConfigCell();
+    const old=selectedCell&&tbody.contains(selectedCell)?{row:Number(selectedCell.dataset.index),field:selectedCell.dataset.field}:null;
+    clearSelection();tbody.replaceChildren();
+    const fields=[['parameter_name','text'],['description','text'],['type','select'],['formula','textarea'],['custom_py','file'],['lo','number'],['hi','number'],...Array.from({length:6},(_,i)=>['line'+(i+1),'line'])];
+    const fragment=document.createDocumentFragment();
+    configData.forEach((row,index)=>{
+        const tr=document.createElement('tr');tr.dataset.index=index;tr.className='config-table-row';
+        if(window.missingParameters?.includes(row.parameter_name))tr.classList.add('missing-parameter');
+        for(const [field,type] of fields){
+            const cell=document.createElement('td');cell.className='editable-cell';cell.dataset.index=index;cell.dataset.field=field;cell.dataset.type=type;cell.tabIndex=-1;
+            if(type==='select')cell.dataset.options='Raw,Derived';
+            updateCellDisplay(cell,row[field]??(field==='type'?'Raw':''),type);
+            tr.appendChild(cell);
         }
-
-        // Not in DB 표기
-        const isNotInDb = window.notInDbParameters && window.notInDbParameters.includes(row.parameter_name);
-
-        tr.innerHTML = `
-            <td class="editable-cell" data-field="parameter_name" data-index="${index}" data-type="text">
-                ${row.parameter_name || ''}
-                ${isNotInDb ? '<span class="not-in-db-label">Not in DB</span>' : ''}
-                ${isMissingParameter ? '<span class="new-label">New</span>' : ''}
-            </td>
-            <td class="editable-cell" data-field="description" data-index="${index}" data-type="text">${row.description || ''}</td>
-            <td class="editable-cell" data-field="type" data-index="${index}" data-type="select" data-options="Raw,Derived">${row.type || 'Raw'}</td>
-            <td class="editable-cell" data-field="formula" data-index="${index}" data-type="textarea">${row.formula || ''}</td>
-            <td class="editable-cell" data-field="custom_py" data-index="${index}" data-type="file">${row.custom_py || '첨부(.py)'}</td>
-            <td class="editable-cell" data-field="lo" data-index="${index}" data-type="number">${row.lo || ''}</td>
-            <td class="editable-cell" data-field="hi" data-index="${index}" data-type="number">${row.hi || ''}</td>
-            <td class="editable-cell" data-field="line1" data-index="${index}" data-type="line">
-                ${row.line1 ? `<span class='color-indicator' style='background-color: ${row.line1}'></span>${row.line1}` : ''}
-            </td>
-            <td class="editable-cell" data-field="line2" data-index="${index}" data-type="line">
-                ${row.line2 ? `<span class='color-indicator' style='background-color: ${row.line2}'></span>${row.line2}` : ''}
-            </td>
-            <td class="editable-cell" data-field="line3" data-index="${index}" data-type="line">
-                ${row.line3 ? `<span class='color-indicator' style='background-color: ${row.line3}'></span>${row.line3}` : ''}
-            </td>
-            <td class="editable-cell" data-field="line4" data-index="${index}" data-type="line">
-                ${row.line4 ? `<span class='color-indicator' style='background-color: ${row.line4}'></span>${row.line4}` : ''}
-            </td>
-            <td class="editable-cell" data-field="line5" data-index="${index}" data-type="line">
-                ${row.line5 ? `<span class='color-indicator' style='background-color: ${row.line5}'></span>${row.line5}` : ''}
-            </td>
-            <td class="editable-cell" data-field="line6" data-index="${index}" data-type="line">
-                ${row.line6 ? `<span class='color-indicator' style='background-color: ${row.line6}'></span>${row.line6}` : ''}
-            </td>
-        `;
-        tbody.appendChild(tr);
+        fragment.appendChild(tr);
     });
-
-    // 행 클릭 시 선택 (탭처럼)
-    Array.from(tbody.children).forEach(tr => {
-        tr.addEventListener('click', function(e) {
-            // 이미 선택된 행이면 해제
-            if (tr.classList.contains('row-selected')) {
-                tr.classList.remove('row-selected');
-                selectedCell = null;
-                updateSpreadsheetStatus('Ready');
-                return;
-            }
-            // 모든 행 선택 해제
-            Array.from(tbody.children).forEach(r => r.classList.remove('row-selected'));
-            tr.classList.add('row-selected');
-            // 첫 번째 셀을 선택 셀로 지정
-            const firstCell = tr.querySelector('.editable-cell');
-            if (firstCell) {
-                selectCell(firstCell);
-            }
-        });
-    });
-
-    // 안전한 셀 선택 복원
-    if (currentSelection && currentSelection.rowIndex < tbody.children.length) {
-        const newRow = tbody.children[currentSelection.rowIndex];
-        if (newRow && newRow.children[currentSelection.colIndex]) {
-            selectCell(newRow.children[currentSelection.colIndex]);
-        }
-    }
-    
+    tbody.appendChild(fragment);
+    if(old){const cell=Array.from(tbody.children[old.row]?.children||[]).find(c=>c.dataset.field===old.field);if(cell)selectCell(cell,false);}
     setupConfigTableEventListeners();
     initializeSpreadsheet();
     
@@ -5089,51 +4991,9 @@ function updateLineColorBars() {
 
 // Config 테이블 이벤트 리스너 설정
 function setupConfigTableEventListeners() {
-    // 입력 필드 변경 이벤트
-    document.querySelectorAll('.config-input').forEach(input => {
-        input.addEventListener('input', function() {
-            const index = parseInt(this.getAttribute('data-index'));
-            const field = this.getAttribute('data-field');
-            const value = this.value.trim();
-            
-            if (configData[index]) {
-                // Line 필드의 경우 0 값을 빈 문자열로 처리
-                if (field.startsWith('line') && (value === '0' || value === '')) {
-                    configData[index][field] = '';
-                } else {
-                    configData[index][field] = value;
-                }
-            }
-        });
-    });
-
-    // 행 선택 체크박스 이벤트
-    document.querySelectorAll('.config-checkbox').forEach(checkbox => {
-        checkbox.addEventListener('change', function() {
-            const index = parseInt(this.getAttribute('data-index'));
-            const row = this.closest('tr');
-            
-            if (this.checked) {
-                row.classList.add('selected');
-            } else {
-                row.classList.remove('selected');
-            }
-        });
-    });
-    
-    // CSV 내보내기 버튼 이벤트
-    const exportCsvBtn = document.getElementById('export-config-csv');
-    if (exportCsvBtn) {
-        exportCsvBtn.addEventListener('click', exportConfigToCSV);
-    }
-    
-    // CSV 가져오기 버튼 이벤트
-    const importCsvBtn = document.getElementById('import-config-csv');
-    if (importCsvBtn) {
-        importCsvBtn.addEventListener('click', importConfigFromCSV);
-    }
-    
-    // Line 헤더 클릭 이벤트 설정
+    const exportBtn=document.getElementById('export-config-csv'),importBtn=document.getElementById('import-config-csv');
+    if(exportBtn)exportBtn.onclick=()=>{commitConfigCell();exportConfigToCSV();};
+    if(importBtn)importBtn.onclick=()=>{commitConfigCell();importConfigFromCSV();};
     setupLineColorHeaderEvents();
 }
 
@@ -5313,6 +5173,7 @@ function updateLineColorBar(lineNumber, color) {
 
 // Config 행 추가
 function addConfigRow() {
+    commitConfigCell();
     const newRow = {
         parameter_name: '',
         description: '',
@@ -5331,6 +5192,8 @@ function addConfigRow() {
     
     configData.push(newRow);
     updateConfigTable();
+    const cell=document.getElementById('config-table-body').lastElementChild?.querySelector('.editable-cell');
+    if(cell){selectCell(cell);cell.scrollIntoView({block:'nearest'});startCellEditing(cell);}
 }
 
 // 선택된 Config 행 삭제
@@ -5373,6 +5236,7 @@ function toggleSelectAllConfigRows() {
 
 // Config 파일 저장
 async function saveConfigFile() {
+    commitConfigCell();
     if (configData.length === 0) {
         showNotification('No configuration data to save.', 'error');
         return;
@@ -5402,20 +5266,17 @@ async function saveConfigFile() {
     const handleClose = () => closeModal();
     const handleCancel = () => closeModal();
     
-    closeBtn.addEventListener('click', handleClose);
-    cancelBtn.addEventListener('click', handleCancel);
+    closeBtn.onclick=handleClose;
+    cancelBtn.onclick=handleCancel;
 
     // 모달 외부 클릭 시 닫기
-    modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-            closeModal();
-        }
-    });
+    modal.onclick=e=>{if(e.target===modal)closeModal();};
 
     // 폼 제출 처리
-    form.addEventListener('submit', async (e) => {
+    const version=configEditorRequest;
+    form.onsubmit=async(e)=>{
         e.preventDefault();
-        
+        if(version!==configEditorRequest)return;
         const filename = filenameInput.value.trim();
         
         if (filename === '') {
@@ -5447,12 +5308,11 @@ async function saveConfigFile() {
             console.error('Error saving config:', error);
             showNotification(`Error saving config: ${error.message}`, 'error');
         }
-    });
+    };
 
     // 이벤트 리스너 정리 함수
     const cleanup = () => {
-        closeBtn.removeEventListener('click', handleClose);
-        cancelBtn.removeEventListener('click', handleCancel);
+        closeBtn.onclick=null;cancelBtn.onclick=null;modal.onclick=null;form.onsubmit=null;
     };
 
     // 모달이 닫힐 때 정리
@@ -5510,6 +5370,7 @@ async function exportConfigToCSV() {
 
 // CSV 가져오기 함수
 async function importConfigFromCSV() {
+    const version=++configEditorRequest;
     try {
         // 파일 입력 요소 생성
         const fileInput = document.createElement('input');
@@ -5540,12 +5401,12 @@ async function importConfigFromCSV() {
             
             const result = await response.json();
             
+            if(version!==configEditorRequest||!configEditorVisible())return;
             if (response.ok) {
                 console.log('CSV import successful:', result);
                 
                 // Config 데이터 업데이트
                 configData = result.config_data;
-                window.configData = configData;
                 
                 // 누락된 파라미터와 Not in DB 파라미터 정보 저장
                 window.missingParameters = result.missing_parameters || [];
@@ -5593,96 +5454,37 @@ async function importConfigFromCSV() {
 
 // Config 적용
 async function applyConfig() {
-    if (configData.length === 0) {
-        showNotification('No configuration data to apply.', 'error');
-        return;
-    }
-
-    try {
-        // Custom(.py) 파일이 있는지 확인하고 NewDerived 기능으로 처리
-        const customPyConfigs = configData.filter(config => 
-            config.custom_py_content && config.type === 'Derived'
-        );
-        
-        if (customPyConfigs.length > 0) {
-            console.log(`Found ${customPyConfigs.length} custom .py files to process`);
-            
-            // 각 Custom(.py) 파일을 NewDerived 기능으로 처리
-            for (const config of customPyConfigs) {
-                try {
-                    console.log(`Processing custom .py file for parameter: ${config.parameter_name}`);
-                    
-                    // 사용 가능한 파라미터 목록 가져오기
-                    const paramItems = document.querySelectorAll('.parameter-item');
-                    const availableParams = Array.from(paramItems).map(x => x.textContent.trim());
-                    
-                    // Custom(.py) 파일에서 사용된 파라미터 추출
-                    const usedParams = extractParameterNamesFromCode(config.custom_py_content, availableParams);
-                    
-                    if (usedParams.length === 0) {
-                        console.warn(`No valid parameters found in custom .py file for: ${config.parameter_name}`);
-                        continue;
-                    }
-                    
-                    console.log(`Extracted parameters from custom .py: ${usedParams}`);
-                    
-                    const data = await runBackgroundJob('derived', {
-                        name: config.parameter_name,
-                        code: config.custom_py_content,
-                        parameters: usedParams,
-                        alignment: alignmentPolicy
-                    });
-                    if (data) {
-                        console.log(`Successfully created derived parameter from custom .py: ${config.parameter_name}`);
-                    }
-                    
-                } catch (error) {
-                    console.error(`Error processing custom .py file for ${config.parameter_name}:`, error);
-                }
-            }
+    if(configBusy)return;
+    commitConfigCell();
+    if(!configData.length){showNotification('No configuration data to apply.','error');return;}
+    const generation=configGeneration;
+    configBusy=true;
+    const popup=document.getElementById('config-editor-popup');
+    const disabled=Array.from(popup.querySelectorAll('button,input,select,textarea')).filter(el=>!el.disabled);
+    disabled.forEach(el=>el.disabled=true);
+    try{
+        const response=await fetch('/api/config/apply',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({config_data:configData,alignment:alignmentPolicy})});
+        const result=await response.json();
+        if(generation!==configGeneration)return;
+        if(result.refresh_parameters){
+            invalidateChannelCache();await loadParameters();
+            // Re-read visible charts in case a derived channel was recalculated.
+            await Promise.all(charts.filter(c=>c.parameters.length&&c.plot).map(c=>updateChartData(c.id,c.parameters,c.plot.scales.x.min,c.plot.scales.x.max)));
         }
-        
-        // 기존 Config 적용
-        const response = await fetch('/api/config/apply', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                config_data: configData
-            })
-        });
-
-        const result = await response.json();
-        
-        console.log('Configuration apply response:', result);
-
-        if (response.ok) {
-            showNotification('Configuration applied successfully!');
-            window.configData = configData;
-            
-            console.log('Checking refresh_parameters flag:', result.refresh_parameters);
-            
-            // refresh_parameters 플래그가 있으면 파라미터 목록 새로고침
-            if (result.refresh_parameters) {
-                console.log('Refreshing parameters list...');
-                await loadParameters();
-                console.log('Parameters list refreshed');
-            } else {
-                console.log('No refresh_parameters flag, skipping parameter list refresh');
-            }
-            
-            // 모든 차트 타이틀 업데이트 (Config 적용 후)
-            updateAllChartTitles();
-            
-            hideConfigEditor();
-        } else {
-            throw new Error(result.error);
+        if(!response.ok||!result.success){
+            const errors=(result.failures||[]).map(f=>f.parameter+': '+f.error).join('\n');
+            const created=(result.created||[]).join(', ');
+            const message=(result.error||'Configuration not applied')+(created?'\nCreated: '+created:'')+(errors?'\n'+errors:'');
+            updateSpreadsheetStatus(message);alert(message);return;
         }
-    } catch (error) {
-        console.error('Error applying config:', error);
-        showNotification(`Error applying config: ${error.message}`, 'error');
-    }
+        window.configData=configData.map(row=>({...row}));
+        updateAllChartTitles();
+        applyFixedScaleToAllCharts();
+        showNotification('Configuration applied; '+(result.created||[]).length+' derived parameter(s) created.');
+        configBusy=false;hideConfigEditor();
+    }catch(error){if(generation===configGeneration){updateSpreadsheetStatus(error.message);showNotification(error.message,'error');}}
+    finally{configBusy=false;disabled.forEach(el=>el.disabled=false);}
 }
 
 // 토글 버튼 이벤트 리스너 설정
@@ -5989,17 +5791,12 @@ window.addEventListener('load', function() {
 
 // Plot 탭에서 configData가 없으면 자동으로 불러오기
 async function ensureConfigDataLoaded() {
-    if (!window.configData || !Array.isArray(window.configData) || window.configData.length === 0) {
-        try {
-            const response = await fetch('/api/config/load');
-            const result = await response.json();
-            if (response.ok && result.config_data) {
-                window.configData = result.config_data;
-            }
-        } catch (e) {
-            window.configData = [];
-        }
-    }
+    if(window.configData?.length)return;
+    const generation=configGeneration;
+    try{
+        const response=await fetch('/api/config/load'),result=await response.json();
+        if(generation===configGeneration&&response.ok&&Array.isArray(result.config_data))window.configData=result.config_data;
+    }catch(error){if(generation===configGeneration)window.configData=[];}
 }
 
 // Spreadsheet functionality
@@ -6009,269 +5806,75 @@ let isEditing = false;
 
 // Spreadsheet initialization
 function initializeSpreadsheet() {
-    const table = document.getElementById('config-table');
-    if (!table) return;
-    
-    // Add event listeners for spreadsheet functionality
-    setupSpreadsheetEventListeners();
-    setupSpreadsheetKeyboardNavigation();
-    setupSpreadsheetToolbar();
+    if(spreadsheetReady||!document.getElementById('config-table'))return;
+    spreadsheetReady=true;
+    setupSpreadsheetEventListeners();setupSpreadsheetKeyboardNavigation();setupSpreadsheetToolbar();
 }
 
 // Setup spreadsheet event listeners
 function setupSpreadsheetEventListeners() {
-    const table = document.getElementById('config-table');
-    if (!table) {
-        console.log('Config table not found, skipping event listener setup');
-        return;
-    }
-    
-    const tbody = table.querySelector('tbody');
-    if (!tbody) {
-        console.log('Config table tbody not found, skipping event listener setup');
-        return;
-    }
-    
-    // Cell click for selection
-    tbody.addEventListener('click', function(e) {
-        const cell = e.target.closest('td');
-        if (cell && cell.classList.contains('editable-cell')) {
-            selectCell(cell);
-        }
+    const tbody=document.getElementById('config-table-body');
+    tbody.addEventListener('click',e=>{
+        if(configBusy||isTextEditingTarget(e.target)||e.target.closest('button,label'))return;
+        const cell=e.target.closest('.editable-cell');if(cell)selectCell(cell);
     });
-    
-    // Double click for editing
-    tbody.addEventListener('dblclick', function(e) {
-        const cell = e.target.closest('td');
-        if (cell && cell.classList.contains('editable-cell')) {
-            startCellEditing(cell);
-        }
+    tbody.addEventListener('dblclick',e=>{
+        if(configBusy||isTextEditingTarget(e.target))return;
+        const cell=e.target.closest('.editable-cell');if(cell){selectCell(cell);startCellEditing(cell);}
     });
-    
-    // Click outside to deselect
-    document.addEventListener('click', function(e) {
-        if (!e.target.closest('#config-table')) {
-            clearSelection();
-        }
+    document.addEventListener('click',e=>{
+        if(configEditorVisible()&&!e.target.closest('#config-table')&&!e.target.closest('#line-color-palette'))commitConfigCell();
     });
 }
 
 // Setup keyboard navigation
 function setupSpreadsheetKeyboardNavigation() {
-    document.addEventListener('keydown', function(e) {
-    if(document.querySelector('[data-tab="code"].active'))return;
-        if (!selectedCell) return;
-        
-        const currentRow = selectedCell.parentElement;
-        if (!currentRow) return;
-        
-        const currentIndex = Array.from(currentRow.children).indexOf(selectedCell);
-        const tbody = document.getElementById('config-table-body');
-        if (!tbody) return;
-        
-        const rows = Array.from(tbody.children);
-        const currentRowIndex = rows.indexOf(currentRow);
-        
-        switch (e.key) {
-            case 'ArrowUp':
-                e.preventDefault();
-                if (currentRowIndex > 0) {
-                    const newRow = rows[currentRowIndex - 1];
-                    const newCell = newRow.children[currentIndex];
-                    if (newCell && newCell.classList.contains('editable-cell')) {
-                        selectCell(newCell);
-                    }
-                }
-                break;
-            case 'ArrowDown':
-                e.preventDefault();
-                if (currentRowIndex < rows.length - 1) {
-                    const newRow = rows[currentRowIndex + 1];
-                    const newCell = newRow.children[currentIndex];
-                    if (newCell && newCell.classList.contains('editable-cell')) {
-                        selectCell(newCell);
-                    }
-                }
-                break;
-            case 'ArrowLeft':
-                e.preventDefault();
-                if (currentIndex > 1) { // Skip checkbox column
-                    const newCell = currentRow.children[currentIndex - 1];
-                    if (newCell && newCell.classList.contains('editable-cell')) {
-                        selectCell(newCell);
-                    }
-                }
-                break;
-            case 'ArrowRight':
-                e.preventDefault();
-                if (currentIndex < currentRow.children.length - 1) {
-                    const newCell = currentRow.children[currentIndex + 1];
-                    if (newCell && newCell.classList.contains('editable-cell')) {
-                        selectCell(newCell);
-                    }
-                }
-                break;
-            case 'Enter':
-                e.preventDefault();
-                if (!isEditing) {
-                    startCellEditing(selectedCell);
-                } else {
-                    finishCellEditing();
-                }
-                break;
-            case 'Tab':
-                e.preventDefault();
-                if (e.shiftKey) {
-                    // Move left
-                    if (currentIndex > 1) {
-                        const newCell = currentRow.children[currentIndex - 1];
-                        if (newCell && newCell.classList.contains('editable-cell')) {
-                            selectCell(newCell);
-                        }
-                    }
-                } else {
-                    // Move right
-                    if (currentIndex < currentRow.children.length - 1) {
-                        const newCell = currentRow.children[currentIndex + 1];
-                        if (newCell && newCell.classList.contains('editable-cell')) {
-                            selectCell(newCell);
-                        }
-                    }
-                }
-                break;
-            case 'Escape':
-                e.preventDefault();
-                if (isEditing) {
-                    cancelCellEditing();
-                } else {
-                    clearSelection();
-                }
-                break;
-        }
+    document.addEventListener('keydown',e=>{
+        if(!configEditorVisible()||configBusy||!selectedCell?.isConnected||isTextEditingTarget(e.target)||isEditing||e.isComposing)return;
+        if(!e.target.closest?.('#config-table'))return;
+        const row=selectedCell.parentElement,rows=Array.from(row.parentElement.children),cols=Array.from(row.children);
+        let r=rows.indexOf(row),c=cols.indexOf(selectedCell);
+        if(e.key==='Enter'||e.key==='F2'){e.preventDefault();startCellEditing(selectedCell);return;}
+        if(e.key==='Escape'){clearSelection();return;}
+        if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();const cell=selectedCell,field=cell.dataset.field,index=Number(cell.dataset.index);configData[index][field]='';if(field==='custom_py')configData[index].custom_py_content='';updateCellDisplay(cell,'',cell.dataset.type);return;}
+        if(e.key==='ArrowUp')r--;else if(e.key==='ArrowDown')r++;else if(e.key==='ArrowLeft')c--;else if(e.key==='ArrowRight')c++;
+        else if(e.key==='Tab'){c+=e.shiftKey?-1:1;if(c>=cols.length){c=0;r++;}else if(c<0){c=cols.length-1;r--;}}
+        else if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.length===1){e.preventDefault();startCellEditing(selectedCell,e.key);return;}else return;
+        const next=rows[r]?.children[c];if(next?.classList.contains('editable-cell')){e.preventDefault();selectCell(next);next.scrollIntoView({block:'nearest',inline:'nearest'});}
     });
 }
 
 // Setup spreadsheet toolbar
 function setupSpreadsheetToolbar() {
-    const deleteRowBtn = document.getElementById('delete-row-btn');
-    const copyBtn = document.getElementById('copy-btn');
-    const pasteBtn = document.getElementById('paste-btn');
-    
-    if (deleteRowBtn) {
-        deleteRowBtn.addEventListener('click', function() {
-            if (selectedCell) {
-                const row = selectedCell.parentElement;
-                if (!row) return;
-                
-                const tbody = row.parentElement;
-                if (!tbody) return;
-                
-                const rowIndex = Array.from(tbody.children).indexOf(row);
-                if (rowIndex >= 0) {
-                    configData.splice(rowIndex, 1);
-                    updateConfigTable();
-                    updateSpreadsheetStatus('Row deleted');
-                }
-            }
-        });
-    }
-    
-    if (copyBtn) {
-        copyBtn.addEventListener('click', function() {
-            copySelectedRow();
-        });
-    }
-    
-    if (pasteBtn) {
-        pasteBtn.addEventListener('click', function() {
-            pasteToSelectedRow();
-        });
-    }
-    
-    // Keyboard shortcuts
-    document.addEventListener('keydown', function(e) {
-    if(document.querySelector('[data-tab="code"].active'))return;
-        if (e.ctrlKey || e.metaKey) {
-            switch (e.key) {
-                case 'c':
-                    e.preventDefault();
-                    if (isEditing) {
-                        // 편집 중일 때는 입력 필드의 텍스트를 복사
-                        const input = selectedCell.querySelector('input, select, textarea');
-                        if (input) {
-                            input.select();
-                            document.execCommand('copy');
-                            updateSpreadsheetStatus('Copied from input field');
-                        }
-                    } else if (selectedCell) {
-                        copySelectedCell();
-                    } else {
-                        copySelectedRow();
-                    }
-                    break;
-                case 'v':
-                    e.preventDefault();
-                    if (isEditing) {
-                        // 편집 중일 때는 입력 필드에 붙여넣기
-                        const input = selectedCell.querySelector('input, select, textarea');
-                        if (input) {
-                            navigator.clipboard.readText().then(text => {
-                                input.value = text;
-                                updateSpreadsheetStatus('Pasted to input field');
-                            }).catch(() => {
-                                // 폴백
-                                input.focus();
-                                document.execCommand('paste');
-                                updateSpreadsheetStatus('Pasted to input field');
-                            });
-                        }
-                    } else if (selectedCell) {
-                        pasteToSelectedCell();
-                    } else {
-                        pasteToSelectedRow();
-                    }
-                    break;
-                case 'n':
-                    e.preventDefault();
-                    addConfigRow();
-                    updateSpreadsheetStatus('Row added');
-                    break;
-            }
-        }
-        
-        if (e.key === 'Delete' && selectedCell) {
-            e.preventDefault();
-            const row = selectedCell.parentElement;
-            if (!row) return;
-            
-            const tbody = row.parentElement;
-            if (!tbody) return;
-            
-            const rowIndex = Array.from(tbody.children).indexOf(row);
-            if (rowIndex >= 0) {
-                configData.splice(rowIndex, 1);
-                updateConfigTable();
-                updateSpreadsheetStatus('Row deleted');
-            }
+    const del=document.getElementById('delete-row-btn'),copy=document.getElementById('copy-btn'),paste=document.getElementById('paste-btn');
+    if(del)del.onclick=()=>{if(!selectedCell||configBusy)return;commitConfigCell();const i=Number(selectedCell.dataset.index);configData.splice(i,1);clearSelection();updateConfigTable();};
+    if(copy)copy.onclick=()=>{commitConfigCell();copySelectedRow();};
+    if(paste)paste.onclick=()=>{commitConfigCell();pasteToSelectedRow();};
+    document.addEventListener('keydown',e=>{
+        if(!configEditorVisible()||configBusy||isTextEditingTarget(e.target)||isEditing||e.isComposing||!selectedCell?.isConnected||!e.target.closest?.('#config-table'))return;
+        if(e.ctrlKey||e.metaKey){
+            const key=e.key.toLowerCase();
+            if(key==='c'){e.preventDefault();copySelectedCell();}
+            if(key==='v'){e.preventDefault();pasteToSelectedCell();}
+            if(key==='n'){e.preventDefault();addConfigRow();}
         }
     });
 }
 
 // Cell selection
-function selectCell(cell) {
-    clearSelection();
-    selectedCell = cell;
-    cell.classList.add('selected');
-    updateSpreadsheetStatus(`Selected: ${getCellAddress(cell)}`);
+function selectCell(cell,focus=true) {
+    if(!cell?.isConnected||configBusy)return;
+    if(isEditing&&selectedCell===cell)return;
+    commitConfigCell();clearSelection();
+    selectedCell=cell;cell.classList.add('selected');cell.parentElement.classList.add('row-selected');
+    if(focus)cell.focus({preventScroll:true});
+    updateSpreadsheetStatus('Selected: '+getCellAddress(cell));
 }
 
 // Clear selection
 function clearSelection() {
-    if (selectedCell) {
-        selectedCell.classList.remove('selected');
-        selectedCell = null;
-    }
-    updateSpreadsheetStatus('Ready');
+    if(selectedCell){selectedCell.classList.remove('selected');selectedCell.parentElement?.classList.remove('row-selected');}
+    selectedCell=null;updateSpreadsheetStatus('Ready');
 }
 
 // Get cell address (e.g., "A1", "B2")
@@ -6295,272 +5898,82 @@ function getCellAddress(cell) {
 }
 
 // Start cell editing
-function startCellEditing(cell) {
-    if (isEditing) return;
-    
-    isEditing = true;
-    cell.classList.add('editing');
-    
-    const cellType = cell.getAttribute('data-type');
-    const currentValue = cell.textContent.trim();
-    const field = cell.getAttribute('data-field');
-    const index = parseInt(cell.getAttribute('data-index'));
-    
-    // Clear cell content
-    cell.innerHTML = '';
-    
-    let inputElement;
-    
-    switch (cellType) {
-        case 'select':
-            const options = cell.getAttribute('data-options').split(',');
-            inputElement = document.createElement('select');
-            inputElement.className = 'cell-edit-input';
-            options.forEach(option => {
-                const optionElement = document.createElement('option');
-                optionElement.value = option;
-                optionElement.textContent = option;
-                if (option === currentValue) {
-                    optionElement.selected = true;
-                }
-                inputElement.appendChild(optionElement);
-            });
-            break;
-            
-        case 'textarea':
-            inputElement = document.createElement('textarea');
-            inputElement.className = 'cell-edit-input';
-            inputElement.value = currentValue;
-            inputElement.rows = 3;
-            break;
-            
-        case 'number':
-            inputElement = document.createElement('input');
-            inputElement.type = 'number';
-            inputElement.className = 'cell-edit-input';
-            inputElement.value = currentValue;
-            inputElement.step = 'any';
-            break;
-            
-        case 'line':
-            // Create input for line value only
-            inputElement = document.createElement('input');
-            inputElement.type = 'number';
-            inputElement.className = 'cell-edit-input';
-            inputElement.value = currentValue;
-            inputElement.step = 'any';
-            inputElement.placeholder = 'Value';
-            break;
-            
-        case 'color':
-            // Create color select dropdown with only color (no text)
-            inputElement = document.createElement('select');
-            inputElement.className = 'cell-edit-input color-select';
-            const colors = [
-                { value: '#FF0000', name: 'Red' },
-                { value: '#00FF00', name: 'Green' },
-                { value: '#0000FF', name: 'Blue' },
-                { value: '#FF6600', name: 'Orange' },
-                { value: '#9900FF', name: 'Purple' },
-                { value: '#00CC00', name: 'Lime' },
-                { value: '#FF00FF', name: 'Magenta' },
-                { value: '#00FFFF', name: 'Cyan' },
-                { value: '#FFD700', name: 'Gold' },
-                { value: '#FF4500', name: 'RedOrange' },
-                { value: '#8A2BE2', name: 'BlueViolet' },
-                { value: '#32CD32', name: 'LimeGreen' },
-                { value: '#FF1493', name: 'DeepPink' },
-                { value: '#00CED1', name: 'DarkTurquoise' },
-                { value: '#FF8C00', name: 'DarkOrange' },
-                { value: '#9932CC', name: 'DarkOrchid' }
-            ];
-            const currentColor = cell.getAttribute('data-color') || '#FF0000';
-            
-            colors.forEach(color => {
-                const option = document.createElement('option');
-                option.value = color.value;
-                option.textContent = '';
-                option.style.backgroundColor = color.value;
-                option.style.color = color.value;
-                if (color.value === currentColor) {
-                    option.selected = true;
-                }
-                inputElement.appendChild(option);
-            });
-            break;
-            
-        case 'file':
-            // Create file input
-            const fileInput = document.createElement('input');
-            fileInput.type = 'file';
-            fileInput.accept = '.py';
-            fileInput.className = 'cell-edit-input';
-            
-            const fileLabel = document.createElement('label');
-            fileLabel.textContent = currentValue === '첨부(.py)' ? 'Select .py file' : currentValue;
-            fileLabel.className = 'file-input-label';
-            
-            cell.appendChild(fileLabel);
-            cell.appendChild(fileInput);
-            
-            fileInput.style.display = 'none';
-            fileLabel.addEventListener('click', () => fileInput.click());
-            
-            fileInput.addEventListener('change', function(e) {
-                const file = e.target.files[0];
-                if (file) {
-                    const reader = new FileReader();
-                    reader.onload = function(e) {
-                        const fileContent = e.target.result;
-                        fileLabel.textContent = file.name;
-                        
-                        // 파일 내용을 configData에 저장
-                        const index = parseInt(cell.getAttribute('data-index'));
-                        const field = cell.getAttribute('data-field');
-                        if (index >= 0 && index < configData.length) {
-                            configData[index][field] = file.name;
-                            configData[index]['custom_py_content'] = fileContent;
-                        }
-                        
-                        finishCellEditing();
-                    };
-                    reader.readAsText(file);
-                }
-            });
-            
-            fileInput.addEventListener('keydown', function(e) {
-                if (e.key === 'Escape') {
-                    cancelCellEditing();
-                }
-            });
-            
-            return;
-            
-        default: // text
-            inputElement = document.createElement('input');
-            inputElement.type = 'text';
-            inputElement.className = 'cell-edit-input';
-            inputElement.value = currentValue;
-            break;
+function startCellEditing(cell,initial) {
+    if(isEditing||configBusy||!cell?.isConnected)return;
+    const index=Number(cell.dataset.index),field=cell.dataset.field,type=cell.dataset.type,row=configData[index];
+    if(!row)return;
+    selectedCell=cell;isEditing=true;cell.classList.add('editing');cell.replaceChildren();
+    const original=String(row[field]??'');
+    cell.dataset.originalValue=original;
+    if(type==='file'){
+        const input=document.createElement('input');input.type='file';input.accept='.py';input.hidden=true;
+        const choose=document.createElement('button');choose.type='button';choose.textContent=original||'Select .py';
+        const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.disabled=!original;
+        const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';
+        cell.append(choose,remove,cancel,input);
+        choose.onclick=()=>input.click();
+        remove.onclick=()=>{row[field]='';row.custom_py_content='';finishCellEditing();};
+        cancel.onclick=()=>cancelCellEditing();
+        const generation=configGeneration,version=configEditorRequest;
+        input.onchange=async()=>{
+            const file=input.files[0];if(!file)return;
+            try{const code=await file.text();
+                if(generation!==configGeneration||version!==configEditorRequest||!isEditing||selectedCell!==cell||configData[index]!==row)return;
+                row[field]=file.name;row.custom_py_content=code;finishCellEditing();
+            }catch(error){showNotification(error.message,'error');}
+        };choose.focus();return;
     }
-    
-    cell.appendChild(inputElement);
-    inputElement.focus();
-    if (cellType !== 'select' && cellType !== 'color') {
-        inputElement.select();
-    }
-    
-    // Handle input events
-    inputElement.addEventListener('blur', finishCellEditing);
-    inputElement.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter') {
-            finishCellEditing();
-        } else if (e.key === 'Escape') {
-            cancelCellEditing();
-        } else if (e.ctrlKey || e.metaKey) {
-            // Ctrl+C, Ctrl+V 등은 상위 이벤트 핸들러에서 처리
-            e.stopPropagation();
+    const input=document.createElement(type==='select'?'select':type==='textarea'?'textarea':'input');
+    input.className='cell-edit-input';
+    if(type==='select'){for(const option of cell.dataset.options.split(','))input.add(new Option(option,option));input.value=original||'Raw';}
+    else{if(type==='textarea')input.rows=3;else input.type='text';if(type==='number'||type==='line')input.inputMode='decimal';input.value=initial??original;}
+    cell.appendChild(input);input.focus();
+    if(type!=='select'){if(initial===undefined)input.select();else input.setSelectionRange(input.value.length,input.value.length);}
+    input.addEventListener('blur',()=>{if(isEditing&&selectedCell===cell)finishCellEditing();});
+    input.addEventListener('keydown',e=>{
+        // Let the browser own text selection, IME, arrows, Ctrl+C/V and undo.
+        e.stopPropagation();if(e.isComposing||e.keyCode===229)return;
+        if(e.key==='Escape'){e.preventDefault();cancelCellEditing();cell.focus();}
+        if(e.key==='Enter'&&(type!=='textarea'||e.ctrlKey||e.metaKey)){e.preventDefault();finishCellEditing();cell.focus();}
+        if(e.key==='Tab'){
+            const rows=Array.from(cell.parentElement.parentElement.children),cols=Array.from(cell.parentElement.children);
+            let r=rows.indexOf(cell.parentElement),c=cols.indexOf(cell)+(e.shiftKey?-1:1);
+            if(c<0){r--;c=cols.length-1;}else if(c>=cols.length){r++;c=0;}
+            const next=rows[r]?.children[c];if(next){e.preventDefault();finishCellEditing();selectCell(next);startCellEditing(next);}
         }
     });
-    
-    // 편집 중일 때도 복사/붙여넣기 지원
-    inputElement.addEventListener('copy', function(e) {
-        e.stopPropagation();
-        // 기본 복사 동작 허용
-    });
-    
-    inputElement.addEventListener('paste', function(e) {
-        e.stopPropagation();
-        // 기본 붙여넣기 동작 허용
-    });
-    
-    updateSpreadsheetStatus('Editing');
+    updateSpreadsheetStatus('Editing: '+getCellAddress(cell));
 }
 
 // Finish cell editing
 function finishCellEditing() {
-    if (!isEditing || !selectedCell) return;
-    
-    const cellType = selectedCell.getAttribute('data-type');
-    const field = selectedCell.getAttribute('data-field');
-    const index = parseInt(selectedCell.getAttribute('data-index'));
-    
-    let value = '';
-    
-    if (cellType === 'file') {
-        const fileInput = selectedCell.querySelector('input[type="file"]');
-        const fileLabel = selectedCell.querySelector('.file-input-label');
-        value = fileLabel ? fileLabel.textContent : '';
-        
-        // 파일 내용도 함께 저장
-        if (fileInput && fileInput.files[0]) {
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                const fileContent = e.target.result;
-                if (index >= 0 && index < configData.length) {
-                    configData[index]['custom_py_content'] = fileContent;
-                }
-            };
-            reader.readAsText(fileInput.files[0]);
-        }
-    } else {
-        const input = selectedCell.querySelector('input, select, textarea');
-        value = input ? input.value : '';
-    }
-    
-    // Update configData
-    if (index >= 0 && index < configData.length) {
-        configData[index][field] = value;
-        
-        // Update color field for color type
-        if (cellType === 'color') {
-            selectedCell.setAttribute('data-color', value);
-        }
-    }
-    
-    // Update cell display
-    updateCellDisplay(selectedCell, value, cellType);
-    
-    // Remove editing class
-    selectedCell.classList.remove('editing');
-    isEditing = false;
-    updateSpreadsheetStatus(`Updated: ${getCellAddress(selectedCell)}`);
+    if(!isEditing||!selectedCell)return;
+    const cell=selectedCell,row=configData[Number(cell.dataset.index)],field=cell.dataset.field,type=cell.dataset.type;
+    const input=cell.querySelector('.cell-edit-input');
+    const value=type==='file'?(row?.[field]??''):(input?.value??row?.[field]??'');
+    // Clear editing state BEFORE removing the input (blur may fire).
+    isEditing=false;cell.classList.remove('editing');
+    if(row)row[field]=value;
+    updateCellDisplay(cell,value,type);
+    updateSpreadsheetStatus('Updated: '+getCellAddress(cell));
 }
 
 // Update cell display
-function updateCellDisplay(cell, value, cellType) {
-    switch (cellType) {
-        case 'line':
-            cell.innerHTML = value || '';
-            break;
-        case 'color':
-            cell.innerHTML = `
-                <span class="color-indicator" style="background-color: ${value || '#FF0000'}"></span>
-                ${getColorName(value) || 'Red'}
-            `;
-            cell.setAttribute('data-color', value || '#FF0000');
-            break;
-        case 'file':
-            cell.innerHTML = value || '첨부(.py)';
-            break;
-        default:
-            cell.innerHTML = value || '';
-            break;
+function updateCellDisplay(cell,value,type) {
+    cell.textContent=String(value??'')||(type==='file'?'첨부(.py)':'');
+    if(cell.dataset.field==='parameter_name'){
+        const name=String(value??'');
+        for(const [visible,cls,label] of [[window.notInDbParameters?.includes(name),'not-in-db-label','Not in DB'],[window.missingParameters?.includes(name),'new-label','New']]){
+            if(visible){const badge=document.createElement('span');badge.className=cls;badge.textContent=label;cell.appendChild(badge);}
+        }
     }
 }
 
 // Cancel cell editing
 function cancelCellEditing() {
-    if (!isEditing || !selectedCell) return;
-    
-    const cellType = selectedCell.getAttribute('data-type');
-    const originalValue = selectedCell.getAttribute('data-original-value') || '';
-    
-    // Restore original content
-    updateCellDisplay(selectedCell, originalValue, cellType);
-    
-    selectedCell.classList.remove('editing');
-    isEditing = false;
+    if(!isEditing||!selectedCell)return;
+    const cell=selectedCell;isEditing=false;cell.classList.remove('editing');
+    updateCellDisplay(cell,configData[Number(cell.dataset.index)]?.[cell.dataset.field]??'',cell.dataset.type);
     updateSpreadsheetStatus('Edit cancelled');
 }
 
@@ -6605,7 +6018,7 @@ function copySelectedCell() {
         value = selectedCell.getAttribute('data-color') || '';
     } else {
         // 일반 셀의 경우 텍스트 내용 복사
-        value = selectedCell.textContent.trim();
+        value = String(configData[Number(selectedCell.dataset.index)]?.[selectedCell.dataset.field]??'');
     }
     
     // 클립보드에 복사
@@ -6647,7 +6060,9 @@ function pasteToSelectedCell() {
         }
     };
     
+    const cell=selectedCell,generation=configGeneration,version=configEditorRequest;
     getClipboardData().then(value => {
+        if(generation!==configGeneration||version!==configEditorRequest||!cell.isConnected||selectedCell!==cell||isEditing)return;
         if (!value) {
             updateSpreadsheetStatus('No data to paste');
             return;
@@ -6659,7 +6074,7 @@ function pasteToSelectedCell() {
         }
         
         // Update cell display
-        updateCellDisplay(selectedCell, value, cellType);
+        updateCellDisplay(cell, value, cellType);
         
         updateSpreadsheetStatus('Pasted from clipboard');
     });
