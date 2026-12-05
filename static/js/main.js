@@ -10,6 +10,8 @@ let fftChart = null;  // FFT 차트 인스턴스
 let fftResizeHandler = null;
 let suppressChartRangeReload = false;
 let scatterChart = null;  // Scatter 차트 인스턴스
+let scatterResizeHandler = null;
+let scatterRequestVersion = 0;
 let isRestoringLayout = false; // 차트 레이아웃 복원 중인지 여부 플래그
 let isFixedScale = false; // Fixed Scale 토글 상태
 let isRelativeX = localStorage.getItem('wavelab-relative-x') === 'true';
@@ -17,6 +19,7 @@ let isIrigTime = localStorage.getItem('wavelab-irig-time') === 'true';
 // Display-only switch: always OFF at startup; old positive-visibility preferences are ignored.
 let hideAllLogs = false;
 let sourceClockStart = null;
+let logIrigTime = false; // Independent popup display preference (session only).
 let timeSegments = [];
 let segmentRequestVersion = 0;
 const segmentColors = ['#808080','#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#14b8a6','#06b6d4','#0ea5e9','#2563eb','#6366f1','#8b5cf6','#d946ef','#ec4899'];
@@ -35,6 +38,39 @@ function formatIrigTime(value) {
     const ticks = ((Math.round((sourceClockStart + value) * 10) % 864000) + 864000) % 864000;
     const pad = n => String(n).padStart(2, '0');
     return pad(Math.floor(ticks / 36000)) + ':' + pad(Math.floor(ticks / 600) % 60) + ':' + pad(Math.floor(ticks / 10) % 60) + '.' + ticks % 10;
+}
+function formatLogTime(value, irig, clockStart) {
+    if (value === '' || value == null || !Number.isFinite(Number(value))) return '—';
+    const seconds = Number(value);
+    if (!irig) return String(seconds) + ' s';
+    if (!Number.isFinite(clockStart)) return 'IRIG unavailable';
+    const totalTicks = Math.round((clockStart + seconds) * 10);
+    const dayOffset = Math.floor(totalTicks / 864000) - Math.floor(clockStart / 86400);
+    const ticks = ((totalTicks % 864000) + 864000) % 864000;
+    const pad = n => String(n).padStart(2, '0');
+    const time = pad(Math.floor(ticks / 36000)) + ':' + pad(Math.floor(ticks / 600) % 60) + ':' + pad(Math.floor(ticks / 10) % 60) + '.' + ticks % 10;
+    return (dayOffset ? 'D' + (dayOffset > 0 ? '+' : '') + dayOffset + ' ' : '') + time;
+}
+function updateTimeLogPopupTime() {
+    const popup = document.getElementById('time-segment-popup');
+    if (!popup) return;
+    const toggle = document.getElementById('log-irig-time-toggle');
+    toggle.checked = logIrigTime;
+    document.getElementById('log-time-format-status').textContent = !logIrigTime
+        ? 'Dataset-relative seconds'
+        : Number.isFinite(sourceClockStart) ? 'HH:MM:SS.s · source clock (UTC for epoch data)' : 'Source clock unavailable — use seconds';
+    for (const bound of ['start', 'end']) {
+        const output = document.getElementById('log-irig-' + bound);
+        output.hidden = !logIrigTime;
+        output.textContent = logIrigTime ? formatLogTime(document.getElementById('segment-' + bound).value, true, sourceClockStart) : '';
+    }
+    popup.querySelectorAll('.segment-select-btn').forEach(button => {
+        const range = button.querySelector('.segment-log-range');
+        if (!range) return;
+        range.textContent = formatLogTime(button.dataset.start, logIrigTime, sourceClockStart) + '  –  ' + formatLogTime(button.dataset.end, logIrigTime, sourceClockStart);
+        range.title = formatLogTime(button.dataset.start, false, sourceClockStart) + ' – ' + formatLogTime(button.dataset.end, false, sourceClockStart);
+        if (logIrigTime && !Number.isFinite(sourceClockStart)) range.textContent = range.title + ' · IRIG unavailable';
+    });
 }
 async function refreshTimeSegments() {
     const version = ++segmentRequestVersion;
@@ -1469,6 +1505,7 @@ window.addEventListener('DOMContentLoaded', () => {
                         setSegmentColor('#808080');
                         startInput.value = min;
                         endInput.value = max;
+                        updateTimeLogPopupTime();
                         popup.style.display = 'flex';
                         // 닫기 버튼 핸들러
                         popup.querySelector('.close-btn').onclick = () => { popup.style.display = 'none'; };
@@ -1521,14 +1558,14 @@ window.addEventListener('DOMContentLoaded', () => {
                             if (listDiv) listDiv.remove();
                             listDiv = document.createElement('div');
                             listDiv.className = 'segment-list';
-                            listDiv.style.marginTop = '10px';
                             listDiv.innerHTML = segments.map(seg =>
-                                `<div class="segment-item" style="display: flex; align-items: center; margin-bottom: 8px; gap: 8px;">
-                                    <button class="btn segment-select-btn" data-start="${seg.start}" data-end="${seg.end}" style="flex: 1;">${escapeHtml(seg.name)} (${Math.round(seg.start)} ~ ${Math.round(seg.end)}s)</button>
-                                    <button class="btn segment-delete-btn" data-id="${seg.id}" data-name="${escapeHtml(seg.name)}" style="background-color: #dc3545; color: white; padding: 4px 8px; font-size: 0.8em;">삭제</button>
+                                `<div class="segment-item">
+                                    <button type="button" class="btn segment-select-btn" data-start="${Number(seg.start)}" data-end="${Number(seg.end)}"><span class="segment-log-name">${escapeHtml(seg.name)}</span><span class="segment-log-range"></span></button>
+                                    <button type="button" class="btn segment-delete-btn" data-id="${Number(seg.id)}" data-name="${escapeHtml(seg.name)}" aria-label="Delete log">Delete</button>
                                 </div>`
                             ).join('');
-                            popup.querySelector('.popup-content').appendChild(listDiv);
+                            popup.querySelector('.time-log-body').appendChild(listDiv);
+                            updateTimeLogPopupTime();
                             // 닫기 버튼
                             popup.querySelector('.close-btn').onclick = () => {
                                 popup.style.display = 'none';
@@ -3170,7 +3207,7 @@ function tooltipPlugin() {
 }
 
 // Scatter 차트 생성 함수 수정
-async function createScatterChart(chartId1, chartId2) {
+async function createScatterChart(chartId1, chartId2, requestVersion = scatterRequestVersion) {
     try {
         const chart1 = charts.find(c => c.id === chartId1);
         const chart2 = charts.find(c => c.id === chartId2);
@@ -3197,6 +3234,7 @@ async function createScatterChart(chartId1, chartId2) {
             fetchChartData(param2, start, end, 2000)
         ]);
 
+        if (requestVersion !== scatterRequestVersion || scatterPopup.style.display !== 'flex') return;
         if (!data1.time || !data1.value || !data2.time || !data2.value) {
             throw new Error('Invalid data received from server');
         }
@@ -3272,13 +3310,16 @@ async function createScatterChart(chartId1, chartId2) {
         ];
 
         // 차트 컨테이너 크기 확인
-        const containerWidth = scatterChartElement.offsetWidth || 800;
-        const containerHeight = 400;
+        const getPlotSize = () => {
+            const style = getComputedStyle(scatterChartElement);
+            const horizontalPadding = parseFloat(style.paddingLeft || 0) + parseFloat(style.paddingRight || 0);
+            const verticalPadding = parseFloat(style.paddingTop || 0) + parseFloat(style.paddingBottom || 0);
+            return {width: Math.max(320, scatterChartElement.clientWidth - horizontalPadding), height: Math.max(180, scatterChartElement.clientHeight - verticalPadding - 76)};
+        };
 
         // uPlot 옵션 설정
         const opts = {
-            width: containerWidth,
-            height: containerHeight,
+            ...getPlotSize(),
             title: `Scatter Plot: ${param1} vs ${param2}`,
             cursor: {
                 show: true,
@@ -3352,23 +3393,13 @@ async function createScatterChart(chartId1, chartId2) {
             scatterChart.destroy();
         }
 
-        // stats div가 없으면 생성
-        let statsDiv = document.getElementById('scatterStats');
-        if (!statsDiv) {
-            statsDiv = document.createElement('div');
-            statsDiv.id = 'scatterStats';
-            statsDiv.style.padding = '10px';
-            statsDiv.style.backgroundColor = '#f5f5f5';
-            statsDiv.style.borderRadius = '4px';
-            statsDiv.style.marginTop = '10px';
-            scatterChartElement.parentNode.insertBefore(statsDiv, scatterChartElement.nextSibling);
-        }
+        const statsDiv = document.getElementById('scatterStats');
 
         // 통계 정보 표시 (수식 포함)
         const equation = `y = ${slope.toFixed(6)}x + ${intercept.toFixed(6)}`;
         statsDiv.innerHTML = `
             <h4>Statistics</h4>
-            <p>Number of points: ${data1.value.length}</p>
+            <p>Number of points: ${paired.length}</p>
             <p>Regression equation: ${equation}</p>
             <p>R²: ${r2.toFixed(6)}</p>
         `;
@@ -3379,19 +3410,15 @@ async function createScatterChart(chartId1, chartId2) {
         }
 
         // 새 차트 생성
+        Object.assign(opts, getPlotSize());
         scatterChart = new uPlot(opts, scatterData, scatterChartElement);
 
         // 창 크기 변경 시 차트 크기 조정
-        const resizeHandler = () => {
-            if (scatterChart) {
-                scatterChart.setSize({
-                    width: scatterChartElement.offsetWidth,
-                    height: containerHeight
-                });
-            }
+        if (scatterResizeHandler) window.removeEventListener('resize', scatterResizeHandler);
+        scatterResizeHandler = () => {
+            if (scatterChart && scatterPopup.style.display === 'flex') scatterChart.setSize(getPlotSize());
         };
-        
-        window.addEventListener('resize', resizeHandler);
+        window.addEventListener('resize', scatterResizeHandler);
 
     } catch (error) {
         console.error('Error creating scatter chart:', error);
@@ -3416,35 +3443,34 @@ scatterBtn.addEventListener('click', async () => {
         return;
     }
 
+    closeScatterPopup();
+    const requestVersion = ++scatterRequestVersion;
+    scatterPopup.style.display = 'flex';
+    document.getElementById('scatterStats').textContent = 'Loading…';
     try {
-        // 기존 scatter 차트가 있다면 제거
-        if (scatterChart) {
-            scatterChart.destroy();
-            scatterChart = null;
-        }
-        
-        // scatter 팝업이 닫혀있다면 열기
-        if (scatterPopup.style.display !== 'flex') {
-            scatterPopup.style.display = 'flex';
-        }
-        
-        await createScatterChart(selectedCharts[0], selectedCharts[1]);
+        await createScatterChart(selectedCharts[0], selectedCharts[1], requestVersion);
     } catch (error) {
+        if (requestVersion !== scatterRequestVersion) return;
         console.error('Error in scatter button click:', error);
         alert('Error creating scatter chart: ' + error.message);
-        // 에러 발생 시 팝업 닫기
-        scatterPopup.style.display = 'none';
+        closeScatterPopup();
     }
 });
 
-// Scatter 팝업 닫기 버튼 이벤트
-scatterPopup.querySelector('.close-btn').addEventListener('click', () => {
+function closeScatterPopup() {
+    ++scatterRequestVersion;
     scatterPopup.style.display = 'none';
     if (scatterChart) {
         scatterChart.destroy();
         scatterChart = null;
     }
-});
+    if (scatterResizeHandler) {
+        window.removeEventListener('resize', scatterResizeHandler);
+        scatterResizeHandler = null;
+    }
+    document.getElementById('scatterStats').textContent = '';
+}
+scatterPopup.querySelector('.close-btn').addEventListener('click', closeScatterPopup);
 
 // Show filter form based on selected filter type
 document.querySelectorAll('.dropdown-content a').forEach(link => {
@@ -3847,6 +3873,7 @@ async function updateGlobalTimeInfo() {
         globalChartRange = validTimeRange(data.data_start, data.data_end)
             || validTimeRange(data.start, data.end);
         sourceClockStart = Number.isFinite(data.start) && data.data_time_basis === 'relative_seconds' ? data.start : null;
+        updateTimeLogPopupTime();
         redrawRelativeXAxis();
         refreshTimeSegments();
         console.log('Fetched global time:', data); // 진단용 로그
@@ -4152,6 +4179,7 @@ function clearTimeSegmentCache() {
             listDiv.remove();
         }
     }
+    updateTimeLogPopupTime();
     console.log('Time Log cache cleared');
 }
 
@@ -5523,6 +5551,16 @@ function setupToggleEventListeners() {
     }
 
     initSegmentPalette();
+    const logIrigToggle = document.getElementById('log-irig-time-toggle');
+    if (logIrigToggle) {
+        logIrigToggle.checked = logIrigTime;
+        logIrigToggle.addEventListener('change', () => {
+            logIrigTime = logIrigToggle.checked;
+            updateTimeLogPopupTime();
+        });
+        for (const bound of ['start','end']) document.getElementById('segment-' + bound).addEventListener('input', updateTimeLogPopupTime);
+        updateTimeLogPopupTime();
+    }
     const irigToggle = document.getElementById('irig-time-toggle');
     if (irigToggle) {
         irigToggle.checked = isIrigTime;
