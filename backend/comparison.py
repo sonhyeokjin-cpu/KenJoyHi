@@ -2,6 +2,10 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+import os
+import json
+import tempfile
+import logging
 import numpy as np
 from datetime import datetime, timezone
 from .storage import iter_connection_chunks
@@ -12,16 +16,68 @@ MAX_MAT_POINTS = 4_000_000
 PLOT_POINTS = 8000
 BLOCK = 100_000
 
-def choose_folder():
+def comparison_preferences_path():
+    """Same local user-settings convention as the AI Agent, not the active DB."""
+    root = os.environ.get('WAVELAB_DATA_DIR')
+    if root:
+        return Path(root) / 'data' / 'comparison_preferences.json'
+    root = os.environ.get('LOCALAPPDATA')
+    return (Path(root) if root else Path.home() / '.config') / 'WaveLab' / 'comparison_preferences.json'
+
+def valid_initial_folder(folder):
+    if not isinstance(folder, (str, os.PathLike)) or not str(folder):
+        return None
+    try:
+        path = Path(folder)
+        if not path.is_absolute():
+            return None
+        path = path.resolve(strict=True)
+        return path if path.is_dir() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+def read_last_comparison_folder(path=None):
+    try:
+        data = json.loads(Path(path or comparison_preferences_path()).read_text(encoding='utf-8'))
+        return valid_initial_folder(data.get('last_folder')) if isinstance(data, dict) else None
+    except (OSError, ValueError, UnicodeError, RecursionError):
+        return None
+
+def remember_comparison_folder(folder, path=None):
+    folder = valid_initial_folder(folder)
+    if folder is None:
+        return False
+    path = Path(path or comparison_preferences_path())
+    temp = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                         prefix='.comparison-', delete=False) as f:
+            temp = Path(f.name)
+            json.dump({'last_folder': str(folder)}, f, ensure_ascii=False)
+        os.replace(temp, path)
+        return True
+    except OSError:
+        logging.getLogger(__name__).warning('Could not persist last comparison folder.')
+        return False
+    finally:
+        if temp is not None:
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+def choose_folder(initial_folder=None):
     """Windows native Shell folder picker; no arbitrary client-supplied paths."""
     import sys
     if sys.platform != 'win32':
         raise ValueError('Native folder selection is supported on Windows only.')
     import ctypes as c
     from ctypes import wintypes as w
+    BrowseCallback = c.WINFUNCTYPE(c.c_int, w.HWND, w.UINT, w.LPARAM, w.LPARAM)
     class BrowseInfo(c.Structure):
         _fields_ = [('owner', w.HWND), ('root', c.c_void_p), ('display', w.LPWSTR),
-                    ('title', w.LPCWSTR), ('flags', w.UINT), ('callback', c.c_void_p),
+                    ('title', w.LPCWSTR), ('flags', w.UINT), ('callback', BrowseCallback),
                     ('param', w.LPARAM), ('image', c.c_int)]
     shell, ole = c.windll.shell32, c.windll.ole32
     ole.CoInitializeEx.argtypes = [c.c_void_p, w.DWORD]
@@ -36,11 +92,23 @@ def choose_folder():
         raise OSError('Unable to initialize Windows folder dialog.')
     user = c.windll.user32
     user.GetForegroundWindow.restype = w.HWND
+    user.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+    user.SendMessageW.restype = w.LPARAM
     pidl = None
     try:
+        initial = valid_initial_folder(initial_folder)
+        # Keep both the Unicode buffer and callback alive for the modal lifetime.
+        initial_buffer = c.create_unicode_buffer(str(initial)) if initial is not None else None
+        @BrowseCallback
+        def on_browse(hwnd, message, lparam, data):
+            # BFFM_INITIALIZED = 1; BFFM_SETSELECTIONW = WM_USER + 103.
+            # This sets the initial selection without restricting navigation.
+            if message == 1 and initial_buffer is not None:
+                user.SendMessageW(hwnd, 0x0400 + 103, 1, c.addressof(initial_buffer))
+            return 0
         buf = c.create_unicode_buffer(260)
         info = BrowseInfo(user.GetForegroundWindow(), None, c.cast(buf, w.LPWSTR),
-                          'Select the folder containing WaveLab DB / CSV / MATLAB files', 0x0041, None, 0, 0)
+                          'Select the folder containing WaveLab DB / CSV / MATLAB files', 0x0041, on_browse, 0, 0)
         pidl = shell.SHBrowseForFolderW(c.byref(info))
         if not pidl:
             return None

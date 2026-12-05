@@ -18,13 +18,34 @@ function finiteRange(data){
 }
 // Independent native time arrays: use a uPlot axis/zoom canvas and draw each
 // series against its own X coordinates. No interpolation or union-grid allocation.
+function comparisonWidth(el){
+ return Math.max(1,Math.floor(el.clientWidth||0));
+}
+function comparisonTickLabels(ticks,clock){
+ if(!clock)return ticks.map(v=>Number(v.toPrecision(6)).toString());
+ const seen=new Set();
+ return ticks.map(v=>{const label=clock(v);if(seen.has(label))return '';seen.add(label);return label;});
+}
+function resizeComparisonPlot(entry){
+ const width=comparisonWidth(entry.el);
+ if(width<=1||width===entry.width)return false;
+ entry.width=width;
+ entry.plot.setSize({width,height:entry.height});
+ return true;
+}
+function disposeComparisonPlot(entry){
+ entry.observer?.disconnect();
+ entry.el.ondblclick=null;
+ entry.plot.destroy();
+}
 function independentPlot(el,data,height,clock){
  const {lo,hi,max}=finiteRange(data);
- const opts={width:Math.max(300,el.clientWidth),height,
+ const opts={width:comparisonWidth(el),height,
   scales:{x:{time:false},y:{auto:false,range:()=>[lo,hi]}},
   series:[{}, {paths:()=>null,points:{show:false}}],
   legend:{show:false},cursor:{points:{show:false},drag:{x:true,y:false}},
-  axes:[{label:clock?'Source time (IRIG)':'Elapsed time (s)',size:42,values:(u,ticks)=>ticks.map(v=>clock?clock(v):Number(v.toPrecision(6)).toString())},{size:64}],
+  padding:[8,clock?48:32,0,4],
+  axes:[{size:28,space:clock?100:70,font:'11px Consolas, monospace',gap:5,values:(u,ticks)=>comparisonTickLabels(ticks,clock)},{size:64}],
   hooks:{draw:[u=>{
     const ctx=u.ctx,b=u.bbox;ctx.save();ctx.beginPath();ctx.rect(b.left,b.top,b.width,b.height);ctx.clip();
     data.forEach((d,i)=>{ctx.strokeStyle=colors[i%colors.length];ctx.lineWidth=Math.max(1,window.devicePixelRatio||1);ctx.beginPath();let open=false;
@@ -36,7 +57,13 @@ function independentPlot(el,data,height,clock){
  plot.setScale('y',{min:lo,max:hi});
  plot.setScale('x',{min:0,max});
  el.ondblclick=()=>plot.setScale('x',{min:0,max});
- return {plot,el,height};
+ const entry={plot,el,height,width:opts.width,observer:null};
+ // Grid columns can shrink as new cards arrive, even with no window resize.
+ if(typeof ResizeObserver==='function'){
+  entry.observer=new ResizeObserver(()=>resizeComparisonPlot(entry));
+  entry.observer.observe(el);
+ }
+ return entry;
 }
 function sourceClock(d){
  if(!Number.isFinite(d.clock_start)||!['epoch_microseconds','epoch','day_of_year_seconds'].includes(d.time_basis))return null;
@@ -44,20 +71,20 @@ function sourceClock(d){
  return x=>{
   const seconds=start+x;
   if(d.time_basis==='day_of_year_seconds'){
-   const ticks=Math.round(seconds*10),day=Math.floor(ticks/864000),v=((ticks%864000)+864000)%864000,p=n=>String(n).padStart(2,'0');
-   return String(day+1).padStart(3,'0')+' '+p(Math.floor(v/36000))+':'+p(Math.floor(v/600)%60)+':'+p(Math.floor(v/10)%60)+'.'+v%10;
+   const minutes=Math.floor(seconds/60),day=Math.floor(minutes/1440),v=((minutes%1440)+1440)%1440,p=n=>String(n).padStart(2,'0');
+   return String(day+1).padStart(3,'0')+' '+p(Math.floor(v/60))+':'+p(v%60);
   }
-  const date=new Date(Math.round(seconds*10)*100);if(!Number.isFinite(date.valueOf()))return '--';
+  const date=new Date(Math.floor(seconds/60)*60000);if(!Number.isFinite(date.valueOf()))return '--';
   const day=Math.floor((Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())-Date.UTC(date.getUTCFullYear(),0,1))/86400000)+1;
-  return String(day).padStart(3,'0')+' '+date.toISOString().slice(11,21);
+  return String(day).padStart(3,'0')+' '+date.toISOString().slice(11,16);
  };
 }
 let cmpVersion=0,cmpBusy=false,scan=null,page=0,pageData=new Map(),chosen=new Map(),gridPlots=[],overlayPlot=null,channelNames=[];
 const pageSize=9;
 function cmpStatus(s){$('comparison-status').textContent=s;}
 function clearPlots(){
- for(const p of gridPlots)p.plot.destroy();gridPlots=[];
- if(overlayPlot){overlayPlot.plot.destroy();overlayPlot=null;}
+ for(const p of gridPlots)disposeComparisonPlot(p);gridPlots=[];
+ if(overlayPlot){disposeComparisonPlot(overlayPlot);overlayPlot=null;}
  $('comparison-grid').replaceChildren();$('comparison-overplot').replaceChildren();
 }
 function updateComparisonSelection(selection,id,data,checked){
@@ -70,7 +97,7 @@ function syncSelection(replot=true){
  $('comparison-clear').disabled=!chosen.size;
  $('comparison-grid').querySelectorAll('input[type=checkbox]').forEach(c=>{const id=Number(c.dataset.index);c.checked=chosen.has(id);c.disabled=!c.checked&&chosen.size>=3;c.closest('.comparison-card').classList.toggle('selected',c.checked);});
  if(!replot)return;
- if(overlayPlot){overlayPlot.plot.destroy();overlayPlot=null;}
+ if(overlayPlot){disposeComparisonPlot(overlayPlot);overlayPlot=null;}
  $('comparison-overplot').replaceChildren();$('comparison-legend').replaceChildren();
  $('comparison-overlay').hidden=!chosen.size;
  if(chosen.size){const data=[...chosen.values()];data.forEach((d,i)=>{const label=node('span','',d.name);label.style.color=colors[i];$('comparison-legend').append(label);});overlayPlot=independentPlot($('comparison-overplot'),data,280,null);}
@@ -115,15 +142,23 @@ async function loadPage(v){
  const first=page*pageSize,rows=scan.matches.slice(first,first+pageSize);
  $('comparison-page').textContent=scan.matches.length?(first+1)+'–'+(first+rows.length)+' / '+scan.matches.length:'0 matches';
  cmpStatus(scan.folder+' · '+scan.parameter+' · '+scan.matches.length+' matching / '+scan.total+' scanned · '+scan.errors.length+' unreadable');
- for(const info of rows){
-  if(v!==cmpVersion)return;
+ // Create all card shells before measuring any plot width.
+ const cards=rows.map(info=>{
   const card=node('article','comparison-card'),header=node('header'),title=node('h4','',info.name+' · '+info.format),select=node('input');
   select.type='checkbox';select.dataset.index=info.id;select.setAttribute('aria-label','Select '+info.name);select.disabled=true;header.append(title,select);
-  const meta=node('div','cmp-meta','Loading matching channel…'),target=node('div');card.append(header,meta,target);$('comparison-grid').append(card);
+  const meta=node('div','cmp-meta','Loading matching channel…'),target=node('div','cmp-plot-host'),axisTitle=node('div','cmp-axis-title');
+  card.append(header,meta,target,axisTitle);$('comparison-grid').append(card);
+  return {info,select,meta,target,axisTitle};
+ });
+ for(const {info,select,meta,target,axisTitle} of cards){
+  if(v!==cmpVersion)return;
   try{
    const d=chosen.get(info.id)||await api('channel',{id:scan.id,index:info.id});if(v!==cmpVersion)return;
    pageData.set(info.id,d);meta.textContent='IRIG: '+d.irig_start+' → '+d.irig_end+'\nSamples: '+d.count.toLocaleString()+' · displayed: '+d.displayed.toLocaleString();
-   gridPlots.push(independentPlot(target,[d],200,sourceClock(d)));select.disabled=false;
+   const clock=sourceClock(d);
+   gridPlots.push(independentPlot(target,[d],200,clock));
+   axisTitle.textContent=clock?'Source time (IRIG)':'Elapsed time (s)';
+   select.disabled=false;
    select.onchange=()=>{updateComparisonSelection(chosen,info.id,d,select.checked);syncSelection();};
    syncSelection(false);
   }catch(e){if(v!==cmpVersion)return;meta.textContent='Unable to plot: '+e.message;select.remove();}
@@ -210,7 +245,7 @@ $('freq-range').onclick=()=>{if(!freqResult)return;const a=Number($('freq-min').
 $('freq-reset').onclick=()=>{if(freqResult){freqBounds=[0,freqResult.frequencies.at(-1)];$('freq-min').value='0';$('freq-max').value=String(freqBounds[1]);renderFrequency();}};
 $('freq-log').onchange=()=>renderFrequency();$('freq-rpm').onchange=$('freq-orders').onchange=()=>freqPlot?.redraw();
 let resizeFrame=0;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{
- if($('comparison-popup').style.display==='flex'){for(const p of [...gridPlots,...(overlayPlot?[overlayPlot]:[])])p.plot.setSize({width:Math.max(300,p.el.clientWidth),height:p.height});}
+ if($('comparison-popup').style.display==='flex'){for(const p of [...gridPlots,...(overlayPlot?[overlayPlot]:[])])resizeComparisonPlot(p);}
  if($('fft-popup').style.display==='flex'&&freqResult){if(freqResult.mode==='spectrogram')renderFrequency();else if(freqPlot){const el=$('fft-chart');freqPlot.setSize({width:Math.max(320,el.clientWidth-32),height:Math.max(180,el.clientHeight-85)});}}
  });});
 window.WaveLabExtendedAnalysis={openFrequency,closeFrequency};

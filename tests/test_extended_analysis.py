@@ -6,7 +6,9 @@ import sqlite3
 import numpy as np
 import scipy.io
 import h5py
-from backend.comparison import scan_folder, load_channel, reduce_points, summarize, clock_label
+from backend.comparison import (scan_folder, load_channel, reduce_points, summarize, clock_label,
+                                valid_initial_folder, read_last_comparison_folder, remember_comparison_folder,
+                                comparison_preferences_path)
 from backend.spectral import analyze, read_samples
 from backend.storage import channel_writer
 
@@ -15,6 +17,28 @@ class ComparisonTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)
+
+    def test_last_folder_persistence(self):
+        from unittest.mock import patch
+        pref = self.root / 'preferences' / 'comparison.json'
+        first = self.root / '시험 데이터'
+        second = self.root / 'another'
+        first.mkdir()
+        second.mkdir()
+        self.assertIsNone(read_last_comparison_folder(pref))
+        self.assertTrue(remember_comparison_folder(first, pref))
+        self.assertEqual(read_last_comparison_folder(pref), first.resolve())
+        self.assertFalse(remember_comparison_folder(None, pref))
+        self.assertEqual(read_last_comparison_folder(pref), first.resolve())
+        self.assertTrue(remember_comparison_folder(second, pref))
+        self.assertEqual(read_last_comparison_folder(pref), second.resolve())
+        second.rmdir()
+        self.assertIsNone(read_last_comparison_folder(pref))
+        pref.write_text('invalid JSON', encoding='utf-8')
+        self.assertIsNone(read_last_comparison_folder(pref))
+        self.assertIsNone(valid_initial_folder('relative/path'))
+        with patch.dict('os.environ', {'WAVELAB_DATA_DIR': str(self.root)}):
+            self.assertEqual(comparison_preferences_path(), self.root / 'data' / 'comparison_preferences.json')
 
     def test_exact_label_and_read_only(self):
         p=self.root/'sample.csv'
