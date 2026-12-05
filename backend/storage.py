@@ -4,7 +4,7 @@ All new arrays are little-endian float64. Missing values keep their timestamps.
 Legacy level-0 blobs are read as float64 only; original integer blobs must be
 re-imported because the old format did not record a dtype.
 """
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import sqlite3
 import numpy as np
 
@@ -188,7 +188,7 @@ def channel_writers(path, names):
 
 
 def metadata(path, name):
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         ensure_schema(conn)
         row = conn.execute('''SELECT m.count,m.start,m.end,m.sampling_rate,
             m.missing_count,m.duplicate_count FROM channel_meta m
@@ -209,7 +209,7 @@ def metadata(path, name):
 
 def all_metadata(path):
     """Return quality metadata for every channel without loading sample blobs."""
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         ensure_schema(conn)
         rows = conn.execute('''SELECT p.name,m.count,m.start,m.end,m.sampling_rate,
             m.missing_count,m.duplicate_count FROM parameters p
@@ -228,7 +228,7 @@ def all_metadata(path):
                         missing_count=missing, duplicate_count=duplicate)
         result.append({'parameter': name, **item})
     if updates:
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.executemany('''UPDATE channel_meta SET sampling_rate=?,missing_count=?
                 WHERE parameter_id=(SELECT id FROM parameters WHERE name=?)''', updates)
     return result

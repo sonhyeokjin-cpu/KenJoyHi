@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ class SegmentAndStatisticsTests(unittest.TestCase):
     def test_legacy_segment_color_migration_and_persistence(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / 'test.db')
-            with sqlite3.connect(path) as conn:
+            with closing(sqlite3.connect(path)) as conn, conn:
                 conn.execute('CREATE TABLE time_segments (id INTEGER PRIMARY KEY, name TEXT, start REAL, end REAL)')
                 conn.execute('INSERT INTO time_segments VALUES (1, ?, ?, ?)', ('legacy', 0, 1))
             with patch.object(db, 'DB_PATH', path):
