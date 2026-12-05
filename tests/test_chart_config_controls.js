@@ -6,7 +6,7 @@ function runControlTests(source, uplotSource) {
         return source.slice(i,e+2);
     };
     const uPlot=new Function(uplotSource+'\nreturn uPlot;')();
-    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','logClockBaseTicks','formatLogTime','parseLogIrigTime','syncTimeLogBound','currentTimeLogRange','updateTimeLogPopupTime','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
+    const helpers=['chartGridSpec','safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','logClockBaseTicks','formatLogTime','parseLogIrigTime','syncTimeLogBound','currentTimeLogRange','updateTimeLogPopupTime','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
     const env=new Function('uPlot','document','window','innerWidth','innerHeight',
         'const referenceLinePatterns={solid:[],dashed:[8,4],dotted:[2,4],dashdot:[],dashdotdot:[]}; let sourceClockStart=36000,charts=[],isFixedScale=false,selectedCell=null,isEditing=false,configBusy=false,configData=[]; const configEditorVisible=()=>true; const startCellEditing=()=>{started++;};const clearSelection=()=>{};const selectCell=()=>{};const updateCellDisplay=()=>{};let started=0;\n'+
         helpers.map(extract).join('\n')+
@@ -16,6 +16,13 @@ function runControlTests(source, uplotSource) {
     const document={listeners:{},addEventListener(n,cb){this.listeners[n]=cb;}};
     const window={devicePixelRatio:1,configData:[],addEventListener(){}};
     const f=env(uPlot,document,window,1200,800);
+    for(let n=1;n<=25;n++){
+        const s=f.chartGridSpec(n,'scroll'),a=f.chartGridSpec(n,'auto');
+        check(s.cols===(n<=4?2:3)&&s.visibleRows===(n<=4?2:3)&&s.rows===(n<=4?2:Math.max(3,Math.ceil(n/3)))&&s.scroll===(n>9),'scroll grid '+n);
+        check(a.cols===(n<=4?2:n<=9?3:n<=20?4:5)&&a.rows===(n<=4?2:n<=9?3:n<=16?4:5)&&a.visibleRows===a.rows&&!a.scroll,'auto grid '+n);
+    }
+    check(source.includes('gap * (visibleRows - 1)) / visibleRows'),'row height based on visible rows');
+    check(source.includes("plotArea.classList.toggle('chart-layout-scroll',scroll)"),'only scroll mode enables scroll class');
     const lines=[{name:'Upper',value:150,showLabel:true},{name:'Lower',value:-10,showLabel:true}];
     const range=f.referenceAutoRange(10,20,lines,300,1);
     check(range[0]<-10&&range[1]>150,'include data and both reference lines');

@@ -1,4 +1,4 @@
-/* Local AI workflow: one screenshot per request; no automatic external transmission. */
+/* Local AI workflow: one screenshot per request, all populated charts covered; no automatic external transmission. */
 (() => {
     'use strict';
     const $=id=>document.getElementById(id);
@@ -157,6 +157,54 @@
         if(configGeneration!==snapshot.datasetGeneration||channelCacheGeneration!==snapshot.cacheGeneration||
             charts.length!==snapshot.all.length||snapshot.all.some((c,i)=>charts[i]!==c||c.parameters.join('\0')!==snapshot.names[i]))throw Error('Dataset or chart layout changed; analysis stopped.');
     }
+    // Scroll-mode screenshots are paginated independently of the user's scroll position.
+    // Only the cloned DOM is rearranged; no live chart is hidden, resized or scrolled.
+    function capturePages(targets,paged){
+        if(!paged)return [targets];
+        const pages=[];
+        for(let i=0;i<targets.length;i+=9)pages.push(targets.slice(i,i+9));
+        return pages;
+    }
+    function pageCaptureOptions(area,targets){
+        const first=$(targets[0].id);
+        const rect=first?.getBoundingClientRect();
+        if(!rect||rect.width<=0||rect.height<=0)throw Error('Chart layout is not ready for capture.');
+        const style=getComputedStyle(area);
+        const gap=parseFloat(style.gap)||5;
+        const paddingTop=parseFloat(style.paddingTop)||0,paddingBottom=parseFloat(style.paddingBottom)||0;
+        const rows=Math.ceil(targets.length/3);
+        const width=area.clientWidth,height=Math.ceil(rows*rect.height+(rows-1)*gap+paddingTop+paddingBottom);
+        const ids=targets.map(c=>c.id);
+        return {width,height,scale:Math.min(2,3200/width,2400/height),backgroundColor:'#fff',logging:false,useCORS:false,
+            onclone(clonedDocument){
+                const cloned=clonedDocument.getElementById('plot-area');
+                if(!cloned)throw Error('Chart capture clone unavailable.');
+                // Explicit tracks avoid the live scroll viewport clipping off-screen cards.
+                Object.assign(cloned.style,{display:'grid',width:width+'px',height:height+'px',minHeight:height+'px',
+                    maxHeight:'none',maxWidth:'none',flex:'none',overflow:'visible',boxSizing:'border-box',
+                    gridTemplateColumns:'repeat(3, '+rect.width+'px)',gridTemplateRows:'repeat('+rows+', '+rect.height+'px)',
+                    gridAutoFlow:'row',gap:gap+'px',alignContent:'start',justifyContent:'start'});
+                const included=new Set(ids);
+                for(const child of Array.from(cloned.children)){
+                    if(!included.has(child.id)){child.style.display='none';continue;}
+                    Object.assign(child.style,{display:'grid',order:String(ids.indexOf(child.id)),gridArea:'auto'});
+                }
+                if(ids.some(id=>!clonedDocument.getElementById(id)||!cloned.contains(clonedDocument.getElementById(id))))throw Error('A chart is missing from the capture clone.');
+                // Ancestor overflow in the application shell must not clip the clone.
+                for(let parent=cloned.parentElement;parent;parent=parent.parentElement){parent.style.overflow='visible';}
+                cloned.scrollTop=0;cloned.scrollLeft=0;
+            }};
+    }
+    function pageLabel(label,index,total){return total>1?label+' · Chart page '+(index+1)+' / '+total:label;}
+    function pageSnapshot(snapshot,targets,index,total){
+        const page={...snapshot,targets,pageIndex:index,pageCount:total};
+        // Every page shares the run-level tool budget and latest FFT cache.
+        Object.defineProperties(page,{
+            toolCount:{get:()=>snapshot.toolCount,set:value=>{snapshot.toolCount=value;}},
+            fftCache:{get:()=>snapshot.fftCache,set:value=>{snapshot.fftCache=value;}}
+        });
+        return page;
+    }
     async function captureRange(range,snapshot){
         checkRun(snapshot);
         const targets=snapshot.targets;
@@ -178,7 +226,8 @@
         if(!area.clientWidth||!area.clientHeight)throw Error('Open the Parameters tab with visible charts.');
         // Keep text legible while bounding image size; PNG first, JPEG fallback.
         const scale=Math.min(2,3200/area.clientWidth,2400/area.clientHeight);
-        const canvas=await html2canvas(area,{scale,backgroundColor:'#fff',logging:false,useCORS:false});
+        const options=snapshot.pagedCapture?pageCaptureOptions(area,targets):{scale,backgroundColor:'#fff',logging:false,useCORS:false};
+        const canvas=await html2canvas(area,options);
         try{
             checkRun(snapshot);
             let image=canvas.toDataURL('image/png');
@@ -189,7 +238,8 @@
                 data_range:c.dataRange,reference_lines:(c.referenceLines||[]).map(l=>({name:l.name,value:l.value})),
                 statistics:c.statisticsEnabled&&c.statistics?.start===range.min&&c.statistics?.end===range.max?c.statistics.results:null
             }));
-            return {image,context:JSON.stringify({range_seconds:range,axis_display:isRelativeX?'relative to current view':isIrigTime?'IRIG display':'dataset seconds',charts:metadata})};
+            return {image,context:JSON.stringify({range_seconds:range,axis_display:isRelativeX?'relative to current view':isIrigTime?'IRIG display':'dataset seconds',
+                ...(snapshot.pagedCapture?{chart_page:(snapshot.pageIndex||0)+1,chart_pages:snapshot.pageCount||1,scope:'Only charts on this image; other pages are analyzed separately.'}:{}),charts:metadata})};
         }finally{canvas.width=canvas.height=0;canvas.remove();}
     }
     async function executeTool(action,snapshot){
@@ -341,7 +391,10 @@
             const settings=await authorized();if(!settings)return;
             activeSettings=settings;
             snapshot={targets,all:charts.slice(),names:charts.map(c=>c.parameters.join('\0')),datasetGeneration:configGeneration,
-                cacheGeneration:channelCacheGeneration,toolCount:0,fftCache:null,ranges:new Map(targets.map(c=>[c,{x:plotRange(c,'x'),y:plotRange(c,'y')}]))};
+                cacheGeneration:channelCacheGeneration,toolCount:0,fftCache:null,
+                pagedCapture:$('plot-area').dataset?.chartLayout==='scroll'&&charts.length>9,
+                ranges:new Map(targets.map(c=>[c,{x:plotRange(c,'x'),y:plotRange(c,'y')}]))};
+            const pages=capturePages(targets,snapshot.pagedCapture);
             const [timeResponse,segmentResponse]=await Promise.all([fetch('/api/global_time'),fetch('/api/time_segment')]);
             const [time,segments]=await Promise.all([timeResponse.json(),segmentResponse.json()]);
             if(!timeResponse.ok||!segmentResponse.ok||!Array.isArray(segments))throw Error('Unable to read dataset time range or Time Logs.');
@@ -354,22 +407,39 @@
             if(ordered.length!==segments.length)run.results.push({label:'Time Log coverage note',text:(segments.length-ordered.length)+' invalid or out-of-range Time Log(s) excluded.'});
             for(let i=0;i<ordered.length;i++){
                 checkRun(snapshot);
-                const segment=ordered[i],label='Time Log '+(i+1)+' / '+ordered.length+' — '+segment.name+' ('+segment.min+'–'+segment.max+' s)';
+                const segment=ordered[i],range={min:segment.min,max:segment.max};
+                const baseLabel='Time Log '+(i+1)+' / '+ordered.length+' — '+segment.name+' ('+segment.min+'–'+segment.max+' s)';
+                for(let p=0;p<pages.length;p++){
+                    const page=pageSnapshot(snapshot,pages[p],p,pages.length),label=pageLabel(baseLabel,p,pages.length);
+                    status('Capturing '+label+'…');
+                    const evidence=await captureRange(range,page);
+                    status('Analyzing '+label+'…');
+                    const extra=await investigate(evidence,range,run,page,instructions,prompt,label);
+                    checkRun(snapshot);
+                    const result=await api('analyze',{stage:'segment',instructions,prompt,context:label+'\n'+evidence.context+'\nAgent evidence:\n'+extra,image:evidence.image});
+                    append(run,label,result);checkRun(snapshot);
+                }
+            }
+            // Analyze all earlier full-range pages independently; the last page is
+            // analyzed in the final synthesis together with every prior page's findings.
+            for(let p=0;p<pages.length-1;p++){
+                const page=pageSnapshot(snapshot,pages[p],p,pages.length),label=pageLabel('Full range',p,pages.length);
                 status('Capturing '+label+'…');
-                const evidence=await captureRange({min:segment.min,max:segment.max},snapshot);
-                status('Analyzing '+label+'…');
-                const extra=await investigate(evidence,{min:segment.min,max:segment.max},run,snapshot,instructions,prompt,label);
+                const evidence=await captureRange(full,page);
+                const extra=await investigate(evidence,full,run,page,instructions,prompt,label);
                 checkRun(snapshot);
                 const result=await api('analyze',{stage:'segment',instructions,prompt,context:label+'\n'+evidence.context+'\nAgent evidence:\n'+extra,image:evidence.image});
                 append(run,label,result);checkRun(snapshot);
             }
             const evidenceText=await compact(run.results,instructions,prompt);
-            checkRun(snapshot);status('Capturing full dataset range…');
-            const fullEvidence=await captureRange(full,snapshot);
-            status('Generating final integrated report…');
-            const extra=await investigate(fullEvidence,full,run,snapshot,instructions,prompt,'Full range');
             checkRun(snapshot);
-            const result=await api('analyze',{stage:'final',instructions,prompt,context:'Full range: '+JSON.stringify(full)+'\n'+fullEvidence.context+'\nPrior Time Log findings:\n'+(evidenceText||'No saved Time Logs; full-range analysis only.')+'\nFull range agent evidence:\n'+extra.slice(0,18000),image:fullEvidence.image});
+            const p=pages.length-1,page=pageSnapshot(snapshot,pages[p],p,pages.length),label=pageLabel('Full range',p,pages.length);
+            status('Capturing '+label+'…');
+            const fullEvidence=await captureRange(full,page);
+            const extra=await investigate(fullEvidence,full,run,page,instructions,prompt,label);
+            checkRun(snapshot);status('Generating final integrated report…');
+            const coverage=pages.length>1?'\nChart coverage: '+targets.length+' populated charts across '+pages.length+' pages. The current image is the last full-range page; incorporate the preceding full-range chart-page findings as well as all Time Log page findings. Distinguish direct visual evidence from prior textual evidence.':'';
+            const result=await api('analyze',{stage:'final',instructions,prompt,context:'Full range: '+JSON.stringify(full)+'\n'+fullEvidence.context+coverage+'\nPrior Time Log findings:\n'+(evidenceText||'No saved Time Logs; full-range analysis only.')+'\nFull range agent evidence:\n'+extra.slice(0,18000),image:fullEvidence.image});
             append(run,'Final integrated report',result);
             run.status=stopping?'stopped after final response':'completed';
             status(stopping?'Stopped after final response.':'Analysis completed.');
