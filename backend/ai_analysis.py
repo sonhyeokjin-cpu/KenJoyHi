@@ -203,7 +203,9 @@ def analyze_payload(settings, payload, client_factory=None):
     # Enforce report formatting even when a saved legacy instruction is loaded.
     if stage != 'agent':
         suffix += '\n\n' + REPORT_FORMAT
-    limit = min(settings['max_tokens'], 1500) if stage in ('segment', 'summary') else settings['max_tokens']
+    # Allow room for reasoning and a structured segment report on Nemotron.
+    caps = {'segment': 4096, 'summary': 1500}
+    limit = min(settings['max_tokens'], caps.get(stage, settings['max_tokens']))
     return request_completion(settings, make_messages(instructions, prompt + suffix, context, image),
                               limit, client_factory)
 
@@ -299,7 +301,7 @@ def register_ai_analysis(app):
             buffer = io.BytesIO()
             image.save(buffer, format='PNG')
             uri = 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode('ascii')
-            return request_completion(settings, make_messages('', 'What color is the rectangle? Answer briefly.', 'Synthetic connection-test image.', uri), 64)
+            return request_completion(settings, make_messages('', 'What color is the rectangle? Answer briefly.', 'Synthetic connection-test image.', uri), 1024)
         return execute(check)
 
     @bp.post('/analyze')
