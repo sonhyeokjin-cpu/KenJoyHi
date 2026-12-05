@@ -6,7 +6,7 @@ function runControlTests(source, uplotSource) {
         return source.slice(i,e+2);
     };
     const uPlot=new Function(uplotSource+'\nreturn uPlot;')();
-    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','logClockBaseTicks','formatLogTime','parseLogIrigTime','syncTimeLogBound','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
+    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','logClockBaseTicks','formatLogTime','parseLogIrigTime','syncTimeLogBound','currentTimeLogRange','updateTimeLogPopupTime','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
     const env=new Function('uPlot','document','window','innerWidth','innerHeight',
         'const referenceLinePatterns={solid:[],dashed:[8,4],dotted:[2,4],dashdot:[],dashdotdot:[]}; let sourceClockStart=36000,charts=[],isFixedScale=false,selectedCell=null,isEditing=false,configBusy=false,configData=[]; const configEditorVisible=()=>true; const startCellEditing=()=>{started++;};const clearSelection=()=>{};const selectCell=()=>{};const updateCellDisplay=()=>{};let started=0;\n'+
         helpers.map(extract).join('\n')+
@@ -81,6 +81,25 @@ function runControlTests(source, uplotSource) {
     check(irig.value==='10:00:03.250000'&&!irig.error,'seconds edit recovers invalid IRIG');
     f.setClock(null);f.syncTimeLogBound('start',false);
     check(irig.disabled&&irig.value===''&&sec.value==='3.25','missing clock keeps seconds editable');
+    const eSec=document.getElementById('segment-end'), eIrig=document.getElementById('log-irig-end');
+    f.setClock(36000);eSec.value='33.123456';f.syncTimeLogBound('end',false);
+    check(eIrig.value==='10:00:33.123456','end seconds edit updates IRIG');
+    eIrig.value='10:01:00.5';f.syncTimeLogBound('end',true);
+    check(eSec.value==='60.5','end IRIG edit updates seconds');
+    const chartA={id:'a',parameters:['A'],plot:{scales:{x:{min:10.123456,max:30.654321}}}};
+    const chartB={id:'b',parameters:['B'],plot:{scales:{x:{min:20,max:40}}}};
+    check(f.currentTimeLogRange([chartA,chartB],'b',null).min===20,'selected chart viewport default');
+    check(f.currentTimeLogRange([chartA,chartB],null,null).min===10.123456,'populated chart fallback retains precision');
+    check(f.currentTimeLogRange([],null,{min:1,max:2}).max===2,'dataset fallback');
+    check(f.currentTimeLogRange([],null,{min:2,max:1})===null,'invalid dataset fallback');
+    const rowFields={irig:{},seconds:{}};
+    const button={dataset:{start:'12.345678',end:'20.123456'},querySelector:s=>s==='.segment-log-irig'?rowFields.irig:rowFields.seconds};
+    document.getElementById('time-segment-popup').querySelectorAll=()=>[button];
+    f.updateTimeLogPopupTime();
+    check(rowFields.irig.textContent==='10:00:12.345678  –  10:00:20.123456','Move to Log shows IRIG range');
+    check(rowFields.seconds.textContent==='12.345678 s  –  20.123456 s','Move to Log simultaneously shows exact seconds');
+    irig.value='10:0';f.syncTimeLogBound('start',true);f.updateTimeLogPopupTime(false);
+    check(irig.value==='10:0'&&!!irig.error,'same-clock metadata refresh preserves in-progress edit');
     check(!source.includes('log-irig-time-toggle'),'remove popup toggle');
     check(source.includes('start: Number(startInput.value)')&&source.includes('const start = Number(btn.dataset.start)'),'save and move keep seconds');
     check(source.includes('let hideAllLogs = false;'),'default hide OFF');

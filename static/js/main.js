@@ -94,12 +94,20 @@ function syncTimeLogBound(bound, fromIrig) {
     irig.setCustomValidity('');
     irig.setAttribute('aria-invalid', 'false');
 }
-function updateTimeLogPopupTime() {
+function currentTimeLogRange(chartList, selectedId, fallback) {
+    const hasRange = c => c.parameters?.length && Number.isFinite(c.plot?.scales?.x?.min) &&
+        Number.isFinite(c.plot?.scales?.x?.max) && c.plot.scales.x.min < c.plot.scales.x.max;
+    const active = chartList.find(c => c.id === selectedId && hasRange(c)) || chartList.find(hasRange);
+    const range = active?.plot.scales.x || fallback;
+    return Number.isFinite(range?.min) && Number.isFinite(range?.max) && range.min < range.max
+        ? {min:range.min,max:range.max} : null;
+}
+function updateTimeLogPopupTime(syncInputs = true) {
     const popup = document.getElementById('time-segment-popup');
     if (!popup) return;
     document.getElementById('log-time-format-status').textContent = logClockBaseTicks(sourceClockStart) !== null
         ? 'HH:MM:SS.ffffff · source clock' : 'Source clock unavailable — use seconds';
-    for (const bound of ['start', 'end']) syncTimeLogBound(bound, false);
+    if (syncInputs) for (const bound of ['start', 'end']) syncTimeLogBound(bound, false);
     popup.querySelectorAll('.segment-select-btn').forEach(button => {
         const irig = button.querySelector('.segment-log-irig');
         const range = button.querySelector('.segment-log-range:not(.segment-log-irig)');
@@ -1524,9 +1532,7 @@ window.addEventListener('DOMContentLoaded', () => {
                         const startInput = document.getElementById('segment-start');
                         const endInput = document.getElementById('segment-end');
                         // Prefer the selected chart; otherwise use a populated chart's current viewport.
-                        const active = charts.find(c => c.id === selectedChart && c.parameters?.length && Number.isFinite(c.plot?.scales?.x?.min) && Number.isFinite(c.plot?.scales?.x?.max) && c.plot.scales.x.min < c.plot.scales.x.max)
-                            || charts.find(c => c.parameters?.length && Number.isFinite(c.plot?.scales?.x?.min) && Number.isFinite(c.plot?.scales?.x?.max) && c.plot.scales.x.min < c.plot.scales.x.max);
-                        const range = active?.plot.scales.x || globalChartRange;
+                        const range = currentTimeLogRange(charts, selectedChart, globalChartRange);
                         const min = Number.isFinite(range?.min) ? range.min : '';
                         const max = Number.isFinite(range?.max) ? range.max : '';
                         popup.querySelector('.segment-list')?.remove();
@@ -3910,10 +3916,12 @@ async function updateGlobalTimeInfo() {
         // retained as source-clock values for the header display.
         globalChartRange = validTimeRange(data.data_start, data.data_end)
             || validTimeRange(data.start, data.end);
+        const previousClockStart = sourceClockStart;
         sourceClockStart = Number.isFinite(data.start) && Number.isFinite(data.end) &&
             data.end >= data.start && !(data.start === 0 && data.end === 0 && data.data_end > data.data_start) &&
             data.data_time_basis === 'relative_seconds' ? data.start : null;
-        updateTimeLogPopupTime();
+        // A metadata refresh with the same clock must not overwrite an in-progress IRIG edit.
+        updateTimeLogPopupTime(previousClockStart !== sourceClockStart);
         redrawRelativeXAxis();
         refreshTimeSegments();
         console.log('Fetched global time:', data); // 진단용 로그

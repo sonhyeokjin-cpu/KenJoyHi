@@ -3166,3 +3166,5 @@ th {
 #derived-panel .resize-handle:hover {
     background: #38bdf8;
 }
+
+#time-segment-popup .time-log-bound-title { color: #334b63; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
