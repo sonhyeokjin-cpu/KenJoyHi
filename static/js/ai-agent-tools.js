@@ -112,16 +112,51 @@ function reportBlocks(text){
 function validImage(value){
     return typeof value==='string'&&value.length<=8*1024*1024&&/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
+function evidenceTable(context){
+    let data;
+    try{data=JSON.parse(context);}catch{return null;}
+    const fmt=v=>v==null?'—':typeof v==='number'&&Number.isFinite(v)?String(Number(v.toPrecision(9))):String(v);
+    if(data.tool==='statistics'&&data.exact_raw_statistics){
+        const a=data.exact_raw_statistics;
+        return {header:['항목','원본 통계값'],rows:[
+            ['파라미터',String(data.parameter)],['조회 시간 (s)',fmt(data.range_seconds?.min)+'–'+fmt(data.range_seconds?.max)],
+            ['전체 / 유효 / 결측 샘플',[a.count,a.valid_count,a.missing_count].map(fmt).join(' / ')],
+            ['최솟값 / 시각 (s)',fmt(a.min)+' / '+fmt(a.min_time)],['최댓값 / 시각 (s)',fmt(a.max)+' / '+fmt(a.max_time)],['평균',fmt(a.average)]]};
+    }
+    if(Array.isArray(data.top_local_peaks)&&Array.isArray(data.displayed_band_hz)){
+        return {header:['항목','FFT 계산 결과'],rows:[
+            ['파라미터',String(data.parameter)],['요청 시간 (s)',data.requested_time.map(fmt).join('–')],
+            ['실제 사용 시간 (s)',data.used_time.map(fmt).join('–')],
+            ['사용 / 유효 샘플 수',fmt(data.sample_count)+' / '+fmt(data.available_sample_count)],
+            ['Fs / 분해능 (Hz)',fmt(data.sampling_frequency_hz)+' / '+fmt(data.frequency_resolution_hz)],
+            ['표시 주파수 (Hz)',data.displayed_band_hz.map(fmt).join('–')],['Nyquist (Hz)',fmt(data.nyquist_hz)],
+            ['제거한 평균 / 0 Hz bin',fmt(data.dc_mean)+' / '+fmt(data.dc_bin_magnitude)],
+            ...data.top_local_peaks.map((p,i)=>['Peak '+(i+1)+' (Hz / magnitude)',fmt(p.frequency_hz)+' / '+fmt(p.magnitude)]),
+            ['계산 방식','Hann, mean removed, 2|FFT|/N; coherent-gain correction 없음. 표시 대역 내 국소 피크만 표기.']]};
+    }
+    return null;
+}
 function addFigure(run,label,evidence){
     run.figures??=[];
     const id='E'+(run.figures.length+1);
     const used=run.figures.reduce((sum,x)=>sum+(x.image?.length||0),0);
     const image=validImage(evidence.image)&&used+evidence.image.length<=MAX_FIGURES_BYTES?evidence.image:null;
-    run.figures.push({id,label,image,note:image?'':'Image omitted from saved report (local figure storage limit).'});
+    run.figures.push({id,label,image,table:evidenceTable(evidence.context),note:image?'':'Image omitted from saved report (local figure storage limit).'});
     return id;
+}
+function validTable(table){
+    return !!table&&Array.isArray(table.header)&&table.header.length>0&&table.header.length<=8&&table.header.every(v=>typeof v==='string')&&
+        Array.isArray(table.rows)&&table.rows.length<=100&&table.rows.every(row=>Array.isArray(row)&&row.length===table.header.length&&row.every(v=>typeof v==='string'));
 }
 function renderReport(document,container,runs){
     const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
+    function appendTable(parent,block){
+        const wrap=node('div',undefined,'wl-ai-table-wrap'),table=node('table'),head=node('thead'),hr=node('tr'),body=node('tbody');
+        for(const cell of block.header)hr.append(node('th',cell));
+        head.append(hr);table.append(head);
+        for(const row of block.rows){const tr=node('tr');for(const cell of row)tr.append(node('td',cell));body.append(tr);}
+        table.append(body);wrap.append(table);parent.append(wrap);
+    }
     container.replaceChildren();
     for(const run of runs){
         const section=node('section',undefined,'wl-ai-report-run');
@@ -132,11 +167,7 @@ function renderReport(document,container,runs){
             section.append(node('h3',item.label));
             for(const block of reportBlocks(item.text)){
                 if(block.type==='table'){
-                    const wrap=node('div',undefined,'wl-ai-table-wrap'),table=node('table'),head=node('thead'),hr=node('tr'),body=node('tbody');
-                    for(const cell of block.header)hr.append(node('th',cell));
-                    head.append(hr);table.append(head);
-                    for(const row of block.rows){const tr=node('tr');for(const cell of row)tr.append(node('td',cell));body.append(tr);}
-                    table.append(body);wrap.append(table);section.append(wrap);
+                    appendTable(section,block);
                 }else section.append(node(block.type==='heading'?'h4':'p',(block.type==='bullet'?'• ':'')+block.text));
             }
             if(item.warning)section.append(node('p',item.warning,'wl-ai-report-warning'));
@@ -147,13 +178,18 @@ function renderReport(document,container,runs){
                 const figure=node('figure');figure.append(node('figcaption',fig.id+' — '+fig.label));
                 if(validImage(fig.image)){const img=node('img');img.src=fig.image;img.alt=fig.id+' '+fig.label;img.loading='lazy';figure.append(img);}
                 else figure.append(node('p',fig.note||'Image unavailable'));
+                if(validTable(fig.table))appendTable(figure,fig.table);
                 section.append(figure);
             }
+        }
+        if(Array.isArray(run.agent_notes)&&run.agent_notes.length){
+            section.append(node('h3','에이전트 실행 기록'));
+            for(const note of run.agent_notes)if(typeof note==='string')section.append(node('p',note));
         }
         container.append(section);
     }
 }
-const api={MAX_TOOLS_PER_PHASE,MAX_TOOLS_PER_RUN,MAX_FIGURES_BYTES,parseAction,actionKey,spectrumBand,spectrumFigure,cleanText,reportBlocks,validImage,addFigure,renderReport};
+const api={MAX_TOOLS_PER_PHASE,MAX_TOOLS_PER_RUN,MAX_FIGURES_BYTES,parseAction,actionKey,spectrumBand,spectrumFigure,cleanText,reportBlocks,validImage,evidenceTable,validTable,addFigure,renderReport};
 if(typeof module!=='undefined')module.exports=api;
 else root.WaveLabAgent=api;
 })(typeof window!=='undefined'?window:globalThis);
