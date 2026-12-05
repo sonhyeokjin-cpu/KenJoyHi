@@ -1163,12 +1163,21 @@
                             </label>
                             <span class="toggle-label">Show Description</span>
                         </div>
-                        <div class="toggle-item">
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="fixed-scale-toggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                            <span class="toggle-label">Fixed Scale</span>
+                        <div class="time-toggle-row">
+                            <div class="toggle-item">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="fixed-scale-toggle" aria-label="Fixed Scale">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                                <label class="toggle-label" for="fixed-scale-toggle">Fixed Scale</label>
+                            </div>
+                            <div class="toggle-item">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="hide-all-logs-toggle" aria-label="Hide all logs">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                                <label class="toggle-label" for="hide-all-logs-toggle" title="Hide all Time Log shading, markers and labels without deleting records">Hide all logs</label>
+                            </div>
                         </div>
                         <div class="time-toggle-row">
                             <div class="toggle-item">
@@ -1185,13 +1194,6 @@
                                 </label>
                                 <span class="toggle-label">IRIG Time Format</span>
                             </div>
-                        </div>
-                        <div class="toggle-item">
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="show-segments-toggle" aria-label="Show time segments">
-                                <span class="toggle-slider"></span>
-                            </label>
-                            <span class="toggle-label">Show time segments</span>
                         </div>
                         <div class="toggle-item" style="gap:10px; align-items:center;">
                             <span class="toggle-label" title="Line transparency for time-series plots">Transparency</span>
@@ -1232,7 +1234,7 @@
                 </div>
                 <div id="analysis-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">ANALYSIS</span>
-                    <button id="ai-analysis-btn" class="btn" title="Local AI segment analysis">✦ AI 분석</button>
+                    <button id="ai-analysis-btn" class="btn" title="Local AI Time Log analysis">✦ AI 분석</button>
                     <button id="minMaxBtn" class="btn btn-primary" aria-pressed="false"><span class="shortcut-badge" style="display:none;">3</span><span class="stats-switch" aria-hidden="true"></span>Min/Max</button>
                     <button id="fft-btn" class="btn" title="FFT Analysis (Alt+4)"><span class="shortcut-badge" style="display:none;">4</span>FFT</button>
                     <button id="scatter-btn" class="btn disabled" disabled title="Scatter Plot (Alt+5)"><span class="shortcut-badge" style="display:none;">5</span>Scatter</button>
@@ -1570,7 +1572,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261205-ai-analysis-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261205-time-log-v2') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2368,16 +2370,16 @@
         });
     </script>
 
-    <!-- Time Segment Popup -->
+    <!-- Time Log Popup -->
     <div id="time-segment-popup" class="popup" style="display: none;">
         <div class="popup-content time-segment-content">
             <div class="popup-header">
-                <h3>Set segment</h3>
+                <h3>Set Log</h3>
                 <button class="close-btn">&times;</button>
             </div>
             <form id="time-segment-form">
                 <div class="form-group">
-                    <label for="segment-name">Segment Name:</label>
+                    <label for="segment-name">Log Name:</label>
                     <input type="text" id="segment-name" name="segment-name" required>
                 </div>
                 <div class="form-group">
@@ -2389,14 +2391,14 @@
                     <input type="number" id="segment-end" name="segment-end" step="any" required>
                 </div>
                 <div class="form-group">
-                    <label for="segment-color-tile">Segment Color:</label>
+                    <label for="segment-color-tile">Log Color:</label>
                     <input type="hidden" id="segment-color" value="#808080">
-                    <button type="button" id="segment-color-tile" class="segment-color-tile" aria-label="Choose segment color" aria-expanded="false" aria-controls="segment-palette"></button>
+                    <button type="button" id="segment-color-tile" class="segment-color-tile" aria-label="Choose log color" aria-expanded="false" aria-controls="segment-palette"></button>
                     <div id="segment-palette" class="segment-palette" hidden></div>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" id="segment-all-charts" checked> Show on all charts</label>
                 <small>Unchecked: only the selected charts at save time.</small>
-                <button type="submit" class="btn primary">Save Segment</button>
+                <button type="submit" class="btn primary">Save Log</button>
             </form>
         </div>
     </div>
@@ -2460,7 +2462,7 @@
         </form>
     </dialog>
     <dialog id="ai-analysis-dialog" class="wl-ai-dialog wl-ai-workspace" aria-labelledby="ai-analysis-title">
-        <header><div><h2 id="ai-analysis-title">AI 분석 · Segment Vision Analysis</h2><p>Nemotron-compatible agent · Segment → Zoom / Min-Max / FFT → report</p></div><button id="ai-close" type="button">Close</button></header>
+        <header><div><h2 id="ai-analysis-title">AI 분석 · Time Log Vision Analysis</h2><p>Nemotron-compatible agent · Time Log → Zoom / Min-Max / FFT → report</p></div><button id="ai-close" type="button">Close</button></header>
         <div class="wl-ai-layout">
             <section class="wl-ai-inputs">
                 <div class="wl-ai-section-title"><h3>분석지침</h3><div class="wl-ai-actions"><button id="ai-instructions-save">Save</button><button id="ai-instructions-load">Load</button></div></div>
@@ -2480,6 +2482,6 @@
         <footer><div id="ai-status" role="status" aria-live="polite">Ready</div><small>AI 결과는 참고용입니다. 원시 데이터와 시험기준을 통해 별도 검증해야 합니다.</small></footer>
     </dialog>
     <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='3') }}"></script>
 </body>
 </html>

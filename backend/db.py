@@ -381,9 +381,9 @@ def save_time_segment(name, start, end, color='#808080', chart_ids=None):
         raise ValueError('Select valid chart IDs or All charts')
     scope = json.dumps(list(dict.fromkeys(chart_ids))) if chart_ids is not None else None
     if not isinstance(color, str) or len(color) != 7 or color[0] != '#' or any(ch not in '0123456789abcdefABCDEF' for ch in color[1:]):
-        raise ValueError('Invalid segment color')
+        raise ValueError('Invalid Time Log color')
     if not np.isfinite(start) or not np.isfinite(end) or start >= end:
-        raise ValueError('Invalid segment time range')
+        raise ValueError('Invalid Time Log time range')
     """Save a time segment to the database."""
     ensure_time_segments_table()
     conn = sqlite3.connect(DB_PATH)

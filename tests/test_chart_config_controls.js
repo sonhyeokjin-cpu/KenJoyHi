@@ -6,7 +6,7 @@ function runControlTests(source, uplotSource) {
         return source.slice(i,e+2);
     };
     const uPlot=new Function(uplotSource+'\nreturn uPlot;')();
-    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
+    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
     const env=new Function('uPlot','document','window','innerWidth','innerHeight',
         'const referenceLinePatterns={solid:[],dashed:[8,4],dotted:[2,4],dashdot:[],dashdotdot:[]}; let charts=[],isFixedScale=false,selectedCell=null,isEditing=false,configBusy=false,configData=[]; const configEditorVisible=()=>true; const startCellEditing=()=>{started++;};const clearSelection=()=>{};const selectCell=()=>{};const updateCellDisplay=()=>{};let started=0;\n'+
         helpers.map(extract).join('\n')+
@@ -48,6 +48,13 @@ function runControlTests(source, uplotSource) {
     check(!f.segmentVisibleOnChart({chart_ids:['b']},chart),'unselected chart excluded');
     check(f.segmentVisibleOnChart({chart_ids:['saved-a']},{id:'new-a',segmentScopeKey:'saved-a'}),'restored identity');
     check(!f.segmentVisibleOnChart({chart_ids:[]},chart),'empty scope not global');
+    const logs=[{name:'all',start:1,end:5},{name:'selected',start:2,end:4,chart_ids:['a']},{name:'other',start:2,end:4,chart_ids:['b']},{name:'outside',start:12,end:14}];
+    check(f.visibleTimeLogs(logs,chart,0,10,false).map(x=>x.name).join(',')==='all,selected','OFF shows only visible in-range logs');
+    check(f.visibleTimeLogs(logs,chart,0,10,true).length===0,'ON hides all log annotations');
+    check(logs.length===4&&f.visibleTimeLogs(logs,chart,0,10,false).length===2,'OFF restores same logs without mutating data');
+    check(source.includes('let hideAllLogs = false;'),'default hide OFF');
+    check(!source.includes('show-segments-toggle'),'remove conflicting legacy show toggle');
+    check(source.includes('const segments = visibleTimeLogs(timeSegments, chart, min, max, hideAllLogs);'),'both annotation layers use visibility gate');
     check(f.databaseFileName('Flight 01')==='Flight 01.db','append db extension');
     check(f.databaseFileName('flight.DB')==='flight.DB','uppercase db extension');
     check(f.databaseFileName('비행시험')==='비행시험.db','Unicode filename');

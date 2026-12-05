@@ -146,7 +146,7 @@
     $('ai-history-clear').onclick=()=>{if(confirm('Clear the report history?')){history=[];display();}};
     function chronologicalSegments(segments,full){
         return segments.filter(s=>s&&Number.isFinite(Number(s.start))&&Number.isFinite(Number(s.end))&&Number(s.start)<Number(s.end))
-            .map(s=>({name:String(s.name||'Segment'),id:s.id,min:Math.max(Number(s.start),full.min),max:Math.min(Number(s.end),full.max)}))
+            .map(s=>({name:String(s.name||'Time Log'),id:s.id,min:Math.max(Number(s.start),full.min),max:Math.min(Number(s.end),full.max)}))
             .filter(s=>s.min<s.max).sort((a,b)=>a.min-b.min||a.max-b.max||Number(a.id||0)-Number(b.id||0));
     }
     const same=(a,b)=>a&&b&&Math.abs(a.min-b.min)<=Math.max(1e-8,Math.abs(b.min)*1e-12)&&Math.abs(a.max-b.max)<=Math.max(1e-8,Math.abs(b.max)*1e-12);
@@ -313,7 +313,7 @@
             const next=[];
             for(let i=0;i<groups.length;i++){
                 if(stopping)throw Error('Stopped by user.');
-                status('Compressing segment evidence '+(i+1)+' / '+groups.length+'…');
+                status('Compressing Time Log evidence '+(i+1)+' / '+groups.length+'…');
                 const result=await api('analyze',{stage:'summary',instructions,prompt,context:groups[i]});
                 if(result.finish_reason==='length')throw Error('Evidence summary hit the output token limit. Increase max tokens or shorten the analysis.');
                 next.push(result.text);
@@ -321,7 +321,7 @@
             evidence=next;
         }
         const result=evidence.join('\n\n');
-        if(result.length>24000)throw Error('Segment evidence exceeds synthesis budget. Use fewer segments or shorter instructions.');
+        if(result.length>24000)throw Error('Time Log evidence exceeds synthesis budget. Use fewer logs or shorter instructions.');
         return result;
     }
     async function authorized(){
@@ -344,17 +344,17 @@
                 cacheGeneration:channelCacheGeneration,toolCount:0,fftCache:null,ranges:new Map(targets.map(c=>[c,{x:plotRange(c,'x'),y:plotRange(c,'y')}]))};
             const [timeResponse,segmentResponse]=await Promise.all([fetch('/api/global_time'),fetch('/api/time_segment')]);
             const [time,segments]=await Promise.all([timeResponse.json(),segmentResponse.json()]);
-            if(!timeResponse.ok||!segmentResponse.ok||!Array.isArray(segments))throw Error('Unable to read dataset time range or segments.');
+            if(!timeResponse.ok||!segmentResponse.ok||!Array.isArray(segments))throw Error('Unable to read dataset time range or Time Logs.');
             const full=time.data_start==null||time.data_end==null?null:validTimeRange(time.data_start,time.data_end);
             if(!full)throw Error('Dataset has no valid full data time range.');
             const ordered=chronologicalSegments(segments,full);
             await refreshTimeSegments();checkRun(snapshot);
             run=newRun('analysis',settings,instructions,prompt);
             run.segments=ordered;run.full_range=full;
-            if(ordered.length!==segments.length)run.results.push({label:'Segment coverage note',text:(segments.length-ordered.length)+' invalid or out-of-range segment(s) excluded.'});
+            if(ordered.length!==segments.length)run.results.push({label:'Time Log coverage note',text:(segments.length-ordered.length)+' invalid or out-of-range Time Log(s) excluded.'});
             for(let i=0;i<ordered.length;i++){
                 checkRun(snapshot);
-                const segment=ordered[i],label='Segment '+(i+1)+' / '+ordered.length+' — '+segment.name+' ('+segment.min+'–'+segment.max+' s)';
+                const segment=ordered[i],label='Time Log '+(i+1)+' / '+ordered.length+' — '+segment.name+' ('+segment.min+'–'+segment.max+' s)';
                 status('Capturing '+label+'…');
                 const evidence=await captureRange({min:segment.min,max:segment.max},snapshot);
                 status('Analyzing '+label+'…');
@@ -369,7 +369,7 @@
             status('Generating final integrated report…');
             const extra=await investigate(fullEvidence,full,run,snapshot,instructions,prompt,'Full range');
             checkRun(snapshot);
-            const result=await api('analyze',{stage:'final',instructions,prompt,context:'Full range: '+JSON.stringify(full)+'\n'+fullEvidence.context+'\nPrior segment findings:\n'+(evidenceText||'No saved segments; full-range analysis only.')+'\nFull range agent evidence:\n'+extra.slice(0,18000),image:fullEvidence.image});
+            const result=await api('analyze',{stage:'final',instructions,prompt,context:'Full range: '+JSON.stringify(full)+'\n'+fullEvidence.context+'\nPrior Time Log findings:\n'+(evidenceText||'No saved Time Logs; full-range analysis only.')+'\nFull range agent evidence:\n'+extra.slice(0,18000),image:fullEvidence.image});
             append(run,'Final integrated report',result);
             run.status=stopping?'stopped after final response':'completed';
             status(stopping?'Stopped after final response.':'Analysis completed.');

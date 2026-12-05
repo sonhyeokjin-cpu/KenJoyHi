@@ -1018,9 +1018,9 @@ def api_delete_time_segment(segment_id):
         db_module = get_backend_module('db')
         success = db_module['delete_time_segment'](segment_id)
         if success:
-            return jsonify({'success': True, 'message': 'Time segment deleted successfully'})
+            return jsonify({'success': True, 'message': 'Time Log deleted successfully'})
         else:
-            return jsonify({'error': 'Time segment not found'}), 404
+            return jsonify({'error': 'Time Log not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting time segment: {str(e)}")
         return jsonify({'error': str(e)}), 500

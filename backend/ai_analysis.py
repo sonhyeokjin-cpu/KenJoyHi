@@ -195,9 +195,9 @@ def analyze_payload(settings, payload, client_factory=None):
         raise ValueError('Summary/follow-up accepts text only.')
     suffix = {
         'agent': '\n' + AGENT_PROTOCOL,
-        'segment': '\nAnalyze this single segment independently. Provide concise findings, evidence, uncertainty, and checks.',
-        'final': '\nSynthesize the segment findings with this full-range image. Identify cross-segment trends and limitations; produce the final report.',
-        'summary': '\nCompress the supplied reports faithfully, keeping segment identifiers, observations, uncertainties and failure notes. Do not invent evidence.',
+        'segment': '\nAnalyze this single Time Log interval independently. Provide concise findings, evidence, uncertainty, and checks.',
+        'final': '\nSynthesize the Time Log findings with this full-range image. Identify cross-segment trends and limitations; produce the final report.',
+        'summary': '\nCompress the supplied reports faithfully, keeping Time Log identifiers, observations, uncertainties and failure notes. Do not invent evidence.',
         'followup': '\nAnswer using the supplied prior report only; identify any missing evidence.'
     }[stage]
     # Enforce report formatting even when a saved legacy instruction is loaded.
