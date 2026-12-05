@@ -56,6 +56,8 @@ async function runAiTests(source){
     check(r.calls.every(c=>c.settings_revision==='confirmed'),'approved endpoint revision');
     check(r.report.includes('Final integrated report')&&r.report.includes('Report 3'),'final report visible');
     check(r.report.includes('excluded'),'invalid segment coverage disclosed');
+    check(r.report.includes('Time Log coverage note')&&r.report.includes('Time Log 1 / 2'),'report uses Time Log terminology');
+    check(r.calls[2].context.includes('Prior Time Log findings:'),'synthesis uses Time Log terminology');
     check(r.chart.plot.scales.x.min===2&&r.chart.plot.scales.x.max===8,'restore original chart range');
     check(r.ranges.every(c=>c[2]===true),'strict chart reload');
     r=await scenario([]);

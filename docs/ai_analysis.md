@@ -6,7 +6,7 @@ Open Data Base → AI agent setup. Enter your approved OpenAI-compatible base UR
 
 ## Analysis
 
-1. Plot the parameters to analyze in Parameters. Define time Time Logs using Set Log. AI analysis uses all populated chart tiles, not just the selected tile; saved per-chart Time Log annotations and existing visibility settings are respected.
+1. Plot the parameters to analyze in Parameters. Define Time Logs using Set Log. AI analysis uses all populated chart tiles, not just the selected tile; saved per-chart Time Log annotations and existing visibility settings are respected.
 2. Click AI 분석. Enter analysis instructions and a prompt. Save/Load instructions supports local TXT/MD files; saving also remembers the instructions in browser local storage.
 3. Click 분석 실행 and approve the destination. HTTP additionally requires acknowledgement; HTTP is not encrypted. No automatic outbound requests are made.
 4. The program loads Time Logs in ascending start time (clips overlapping Time Logs to dataset boundaries, excludes wholly out-of-range/invalid Time Logs), waits for each chart range to load and captures the plot area with html2canvas. It sends exactly one image per vision request plus analysis instructions, task, chart names, displayed scales, reference line metadata and available displayed statistics. It does not send the complete database or raw arrays. Individual Time Log outputs use min(configured max tokens, 4096).
