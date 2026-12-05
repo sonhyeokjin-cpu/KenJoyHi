@@ -26,84 +26,18 @@
     <style>
         /* WaveLab startup sequence */
         .loading-container {
-            position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center;
-            overflow: hidden; isolation: isolate; color: #d8f5ff;
-            background: radial-gradient(circle at 50% 44%, rgba(14,116,144,.22), transparent 34%),
-                        linear-gradient(135deg, #050b15 0%, #091525 52%, #0b1220 100%);
-            opacity: 1; transition: opacity .72s cubic-bezier(.22,.61,.36,1);
-        }
-        .loading-container::before {
-            content: ""; position: absolute; inset: 0; z-index: -2; opacity: .28;
-            background-image: linear-gradient(rgba(56,189,248,.08) 1px, transparent 1px),
-                              linear-gradient(90deg, rgba(56,189,248,.08) 1px, transparent 1px);
-            background-size: 42px 42px;
-            mask-image: linear-gradient(to bottom, transparent, #000 20%, #000 78%, transparent);
-        }
-        .loading-container::after {
-            content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: .2;
-            background: repeating-linear-gradient(to bottom, transparent 0, transparent 3px,
-                         rgba(125,211,252,.08) 4px, transparent 5px);
-            animation: startupScan 4s linear infinite;
+            position: fixed; inset: 0; z-index: 9999;
+            background: #104a91; transition: opacity .4s ease;
         }
         .loading-container.fade-out { opacity: 0; pointer-events: none; }
-        .loading-shell { width: min(720px,88vw); position: relative; text-align: center;
-            animation: startupBoot .9s cubic-bezier(.22,.61,.36,1) both; }
-        .loading-kicker { display: flex; justify-content: space-between; align-items: center;
-            margin-bottom: 18px; color: #7dd3fc; font: 600 10px/1 Inter,'Segoe UI',sans-serif;
-            letter-spacing: .2em; text-transform: uppercase; }
-        .loading-kicker .loading-state { color: #67e8f9; display: inline-flex; align-items: center; gap: 7px; }
-        .loading-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%;
-            background: #22d3ee; box-shadow: 0 0 0 4px rgba(34,211,238,.12), 0 0 18px #22d3ee;
-            animation: startupPulse 1.2s ease-in-out infinite; }
-        .loading-visual { position: relative; height: 230px; display: grid; place-items: center;
-            border-top: 1px solid rgba(125,211,252,.22); border-bottom: 1px solid rgba(125,211,252,.22); }
-        .loading-visual::before,.loading-visual::after { content: ""; position: absolute; top: 50%;
-            width: 15%; height: 1px; background: linear-gradient(90deg,transparent,rgba(56,189,248,.5)); }
-        .loading-visual::before { left: 0; }
-        .loading-visual::after { right: 0; transform: scaleX(-1); }
-        .loading-reticle { position: absolute; width: 176px; height: 176px;
-            border: 1px solid rgba(56,189,248,.24); border-radius: 50%;
-            box-shadow: 0 0 0 18px rgba(56,189,248,.035), inset 0 0 24px rgba(56,189,248,.08);
-            animation: reticleBreath 2.8s ease-in-out infinite; }
-        .loading-reticle::before,.loading-reticle::after { content: ""; position: absolute;
-            background: rgba(103,232,249,.55); }
-        .loading-reticle::before { left: 50%; top: -12px; width: 1px; height: calc(100% + 24px); }
-        .loading-reticle::after { top: 50%; left: -12px; width: calc(100% + 24px); height: 1px; }
-        .helicopter { position: relative; z-index: 1; width: min(570px,78vw); height: auto; overflow: visible;
-            filter: drop-shadow(0 0 12px rgba(34,211,238,.28));
-            animation: helicopterCruise 1.8s cubic-bezier(.22,.61,.36,1) both; }
-        .helicopter .heli-fill { fill: rgba(14,116,144,.16); stroke: #7dd3fc; stroke-width: 2; stroke-linejoin: round; }
-        .helicopter .heli-detail { fill: none; stroke: #22d3ee; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-        .helicopter .heli-trace { fill: none; stroke: rgba(125,211,252,.6); stroke-width: 1;
-            stroke-dasharray: 5 8; animation: traceFlow 2.2s linear infinite; }
-        .helicopter .rotor-disc { transform-box: fill-box; transform-origin: center;
-            animation: rotorSpin .18s linear infinite; opacity: .72; }
-        .loading-brand { display: inline-flex; align-items: baseline; gap: 8px; margin-top: 24px;
-            opacity: 0; animation: brandReveal .8s .65s cubic-bezier(.22,.61,.36,1) forwards; }
-        .loading-brand .brand-wave { color: #f8fafc; font: 700 clamp(2.15rem,5vw,3.35rem)/1 Inter,'Segoe UI',sans-serif;
-            letter-spacing: .12em; }
-        .loading-brand .brand-lab { color: #38bdf8; font: 600 clamp(2.2rem,5vw,3.4rem)/1 'Dancing Script',cursive; }
-        .loading-subtitle { margin-top: 9px; color: #94a3b8; font: 500 10px/1.4 Inter,'Segoe UI',sans-serif;
-            letter-spacing: .28em; text-transform: uppercase; opacity: 0; animation: brandReveal .7s .9s ease-out forwards; }
-        .loading-progress { width: min(300px,58vw); height: 2px; margin: 24px auto 0; overflow: hidden;
-            background: rgba(148,163,184,.2); opacity: 0; animation: brandReveal .5s 1.05s ease-out forwards; }
-        .loading-progress span { display: block; width: 100%; height: 100%; transform-origin: left;
-            background: linear-gradient(90deg,#0284c7,#22d3ee); box-shadow: 0 0 14px rgba(34,211,238,.8);
-            animation: startupProgress 1.45s .15s cubic-bezier(.65,0,.35,1) both; }
-        @keyframes startupBoot { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
-        @keyframes helicopterCruise { from { opacity: 0; transform: translateX(-34px) scale(.94); } 55% { opacity: 1; } to { opacity: 1; transform: translateX(0) scale(1); } }
-        @keyframes traceFlow { to { stroke-dashoffset: -26; } }
-        @keyframes rotorSpin { to { transform: rotate(360deg); } }
-        @keyframes reticleBreath { 0%,100% { transform: scale(.96); opacity: .55; } 50% { transform: scale(1.04); opacity: .95; } }
-        @keyframes brandReveal { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes startupProgress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-        @keyframes startupPulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
-        @keyframes startupScan { from { transform: translateY(-12%); } to { transform: translateY(12%); } }
+        .loading-container video, .loading-container img {
+            width: 100%; height: 100%; object-fit: cover;
+        }
+        @media (max-aspect-ratio: 4/5), (min-aspect-ratio: 2/1) {
+            .loading-container video, .loading-container img { object-fit: contain; }
+        }
         @media (prefers-reduced-motion: reduce) {
-            .loading-container::after,.loading-state::before,.loading-reticle,.helicopter,.helicopter .heli-trace,
-            .helicopter .rotor-disc,.loading-shell,.loading-brand,.loading-subtitle,.loading-progress,.loading-progress span {
-                animation: none !important; opacity: 1 !important; transform: none !important;
-            }
+            .loading-container { transition: none; }
         }
 
         /* Scale Dialog Styles - Modernized */
@@ -1089,24 +1023,9 @@
 <body>
     <!-- WaveLab startup sequence -->
     <div class="loading-container" role="status" aria-label="WaveLab 시작 중">
-        <div class="loading-shell">
-            <div class="loading-kicker">
-                <span>WAVELAB / FLIGHT TEST DATA</span>
-                <span class="loading-state">INITIALIZING</span>
-            </div>
-            <div class="loading-visual" aria-hidden="true">
-                <div class="loading-reticle"></div>
-                <img class="helicopter helicopter-image"
-                     src="{{ url_for('static', filename='images/wavelab_tiltrotor.svg') }}"
-                     alt="WaveLab 틸트로터 항공기 실루엣">
-            </div>
-            <div class="loading-brand" aria-label="WaveLab">
-                <span class="brand-wave">WAVE</span>
-                <span class="brand-lab">Lab</span>
-            </div>
-            <div class="loading-subtitle">FLIGHT DATA WORKSPACE <span aria-hidden="true">·</span> STARTUP SEQUENCE</div>
-            <div class="loading-progress" aria-hidden="true"><span></span></div>
-        </div>
+        <video muted playsinline preload="none" aria-hidden="true"
+               src="{{ url_for('static', filename='images/wavelab-startup.mp4') }}"></video>
+        <img hidden alt="" src="{{ url_for('static', filename='images/wavelab-startup.jpg') }}">
     </div>
 
     <!-- 기존 앱 컨테이너 -->
@@ -1608,17 +1527,48 @@
             console.log('Font API not supported, using CSS fallback');
         }
 
-        // Startup sequence: one coordinated reveal avoids competing timers.
-        window.addEventListener('load', function() {
-            const loadingContainer = document.querySelector('.loading-container');
-            const appContainer = document.querySelector('.app-container');
-            if (!loadingContainer || !appContainer) return;
-            window.setTimeout(function() {
-                loadingContainer.classList.add('fade-out');
-                appContainer.classList.add('visible');
-                window.setTimeout(function() { loadingContainer.remove(); }, 760);
-            }, 1650);
-        }, { once: true });
+        // Let the handwriting finish while the workspace loads in parallel.
+        function playStartup(overlay) {
+            const video = overlay.querySelector('video');
+            const still = overlay.querySelector('img');
+            return new Promise(resolve => {
+                // A stalled decoder must never leave the workspace covered.
+                const timeout = setTimeout(showStill, 5000);
+                function finish() {
+                    clearTimeout(timeout);
+                    video.onended = null;
+                    video.onerror = null;
+                    resolve();
+                }
+                function showStill() {
+                    if (video.hidden) return;
+                    video.onerror = null;
+                    video.removeAttribute('src');
+                    video.load();
+                    video.hidden = true;
+                    still.hidden = false;
+                    clearTimeout(timeout);
+                    setTimeout(finish, 750);
+                }
+                if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    showStill();
+                    return;
+                }
+                video.onended = finish;
+                video.onerror = showStill;
+                video.play().catch(showStill);
+            });
+        }
+
+        const startupOverlay = document.querySelector('.loading-container');
+        const workspaceLoaded = new Promise(resolve => {
+            window.addEventListener('load', resolve, { once: true });
+        });
+        Promise.all([workspaceLoaded, playStartup(startupOverlay)]).then(() => {
+            document.querySelector('.app-container').classList.add('visible');
+            startupOverlay.classList.add('fade-out');
+            setTimeout(() => startupOverlay.remove(), 420);
+        });
     </script>
     <script src="{{ url_for('static', filename='js/main.js', v='20261205-scroll-layout-v1') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='2') }}"></script>
