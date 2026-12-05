@@ -37,14 +37,15 @@ function spectrumBand(result,action){
     let first=0;while(first<f.length&&f[first]<min)first++;
     let end=first;while(end<f.length&&f[end]<=max)end++;
     if(end-first<2)throw Error('FFT band contains fewer than two frequency bins; widen the frequency range');
-    let ymax=0;
+    let ymax=0,imax=first;
     const candidates=[];
     for(let i=first;i<end;i++){
+        if(m[i]>m[imax])imax=i;
         ymax=Math.max(ymax,m[i]);
         if(i>0&&i<f.length-1&&m[i]>0&&m[i]>=m[i-1]&&m[i]>m[i+1])candidates.push(i);
     }
     candidates.sort((a,b)=>m[b]-m[a]||a-b);
-    return {f,m,first,end,min,max,ymax:ymax||1,df,nyquist,peaks:candidates.slice(0,5).map(i=>({frequency_hz:f[i],magnitude:m[i]}))};
+    return {f,m,first,end,min,max,ymax:ymax||1,df,nyquist,band_max:{frequency_hz:f[imax],magnitude:m[imax]},peaks:candidates.slice(0,5).map(i=>({frequency_hz:f[i],magnitude:m[i]}))};
 }
 function spectrumFigure(result,action,document){
     const band=spectrumBand(result,action);
@@ -76,7 +77,7 @@ function spectrumFigure(result,action,document){
         sample_count:n,available_sample_count:result.available_sample_count,sampling_frequency_hz:fs,
         frequency_resolution_hz:band.df,nyquist_hz:band.nyquist,displayed_band_hz:[band.min,band.max],
         mean_removed:result.mean_removed,dc_mean:result.dc_mean,dc_bin_magnitude:result.magnitudes[0],
-        window:result.window,normalization:result.normalization,top_local_peaks:band.peaks,
+        window:result.window,normalization:result.normalization,band_max:band.band_max,top_local_peaks:band.peaks,
         note:'FFT uses first power-of-two samples, at most 262144; omitted bins are not evidence of absence. Peak magnitudes are not calibrated sinusoid amplitudes.'};
     return {image,context:JSON.stringify(metadata)};
 }
@@ -131,6 +132,7 @@ function evidenceTable(context){
             ['Fs / 분해능 (Hz)',fmt(data.sampling_frequency_hz)+' / '+fmt(data.frequency_resolution_hz)],
             ['표시 주파수 (Hz)',data.displayed_band_hz.map(fmt).join('–')],['Nyquist (Hz)',fmt(data.nyquist_hz)],
             ['제거한 평균 / 0 Hz bin',fmt(data.dc_mean)+' / '+fmt(data.dc_bin_magnitude)],
+            ['표시 대역 최대 (Hz / magnitude)',fmt(data.band_max?.frequency_hz)+' / '+fmt(data.band_max?.magnitude)],
             ...data.top_local_peaks.map((p,i)=>['Peak '+(i+1)+' (Hz / magnitude)',fmt(p.frequency_hz)+' / '+fmt(p.magnitude)]),
             ['계산 방식','Hann, mean removed, 2|FFT|/N; coherent-gain correction 없음. 표시 대역 내 국소 피크만 표기.']]};
     }
