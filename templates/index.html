@@ -1083,7 +1083,7 @@
             #alignment-toolbar-group { margin-left:auto; flex:0 0 auto; border-right:0; padding-right:0; }
         #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='3') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ai-analysis.css', v='2') }}">
 </head>
 <body>
@@ -1265,7 +1265,7 @@
 
             <section id="code-workspace" hidden aria-label="Code Plotting workspace">
                 <div class="cp-toolbar">
-                    <button id="cp-run">▶ Run Plot</button><button id="cp-stop" disabled>■ Stop</button>
+                    <button id="cp-run">▶ Run Plot</button><button id="cp-ai-agent" type="button">✦ AI Agent</button><button id="cp-stop" disabled>■ Stop</button>
                     <button id="cp-reset">Reset Example</button><button id="cp-open">Open .py</button>
                     <input id="cp-file" type="file" accept=".py,.txt" hidden style="display:none">
                     <button id="cp-save">Save .py</button>
@@ -2435,7 +2435,8 @@
         </form>
     </dialog>
     <script src="{{ url_for('static', filename='js/code-plot-tools.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/code-plotting.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plotting.js', v='3') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plot-agent.js', v='1') }}"></script>
     <dialog id="ai-setup-dialog" class="wl-ai-dialog" aria-labelledby="ai-setup-title">
         <form id="ai-setup-form">
             <h2 id="ai-setup-title">AI agent setup</h2>
