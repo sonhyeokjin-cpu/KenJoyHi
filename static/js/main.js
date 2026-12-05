@@ -205,12 +205,12 @@ function installStatisticsPanel(chart) {
 function referenceAutoRange(min, max, lines, height, px=1) {
     const finite=normalizeReferenceLines(lines);
     if(!finite.length)return null;
-    const values=finite.map(line=>line.value);
-    let lo=Number.isFinite(min)?min:Math.min(...values);
-    let hi=Number.isFinite(max)?max:Math.max(...values);
-    for(const v of values){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+    let lo=Number.isFinite(min)?min:Infinity;
+    let hi=Number.isFinite(max)?max:-Infinity;
+    for(const line of finite){lo=Math.min(lo,line.value);hi=Math.max(hi,line.value);}
     const base=uPlot.rangeNum(lo,hi,0.1,true);
     const span=base[1]-base[0];
+    if(!Number.isFinite(span)||span<=0)return [lo,hi];
     // Reserve both edges for labels and displaced labels; never use old Y limits.
     const labelled=finite.filter(l=>l.showLabel&&l.name).length;
     const reserve=Math.min(.40, Math.max(.04, (labelled?Math.min(labelled,3)*21+6:4)*px/Math.max(height,1)));
@@ -237,7 +237,7 @@ function makeReferenceDialogDraggable(dialog) {
     handle.addEventListener('pointerdown',e=>{
         if(e.button!==0)return;
         const rect=dialog.getBoundingClientRect();
-        dialog.style.margin='0';dialog.style.left=rect.left+'px';dialog.style.top=rect.top+'px';
+        dialog.style.position='fixed';dialog.style.margin='0';dialog.style.left=rect.left+'px';dialog.style.top=rect.top+'px';
         dialog.style.right='auto';dialog.style.bottom='auto';
         drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:rect.left,top:rect.top};
         handle.setPointerCapture(e.pointerId);e.preventDefault();
@@ -285,6 +285,7 @@ function openReferenceLineEditor(chart) {
     };
     del.onclick=()=>{const index=Number(select.value);if(index>=0&&charts.includes(chart)){chart.referenceLines.splice(index,1);refresh();refreshReferenceAutoScale(chart);}};
     refresh(); if(!dialog.open)dialog.showModal();
+    if(dialog.style.left){const r=dialog.getBoundingClientRect();dialog.style.left=Math.max(0,Math.min(innerWidth-r.width,r.left))+'px';dialog.style.top=Math.max(0,Math.min(innerHeight-r.height,r.top))+'px';}
 }
 function drawChartAnnotations(plot, chartId, background) {
     const chart = charts.find(c => c.id === chartId);
@@ -1285,6 +1286,7 @@ function updateGridLayout() {
                     width: measuredWidth,
                     height: Math.max(1, measuredHeight - legendHeight)
                 });
+                if(chart.referenceLines?.length)requestAnimationFrame(()=>{if(charts.includes(chart))refreshReferenceAutoScale(chart);});
             }
         });
     };
@@ -4710,7 +4712,7 @@ function resetConfigurationForDataset(){
     ++configGeneration; ++configEditorRequest;
     window.configData=[];window.copiedRowData=null;window.clipboardData=null;
     parameters=[];document.getElementById('parameters-list')?.replaceChildren();
-    hideConfigEditor();resetConfigEditor();
+    hideConfigEditor(true);resetConfigEditor();
 }
 function commitConfigCell(){if(isEditing)finishCellEditing();}
 
@@ -4743,7 +4745,7 @@ function setupConfigEditorEvents() {
     // 모달 닫기
     const closeBtn = document.getElementById('config-editor-close');
     if (closeBtn) {
-        closeBtn.addEventListener('click', hideConfigEditor);
+        closeBtn.addEventListener('click', ()=>hideConfigEditor());
     }
 
     // 기존 config 파일 불러오기 - 바로 파일 탐색기 열기
@@ -4813,10 +4815,11 @@ function resetConfigEditor() {
 }
 
 // Configuration Editor 숨기기
-function hideConfigEditor() {
-    if(configBusy)return;
+function hideConfigEditor(force=false) {
+    if(configBusy&&!force)return;
     ++configEditorRequest;
-    commitConfigCell();clearSelection();
+    if(force)cancelCellEditing();else commitConfigCell();
+    clearSelection();
     document.getElementById('config-editor-popup').style.display='none';
     document.getElementById('save-config-modal').style.display='none';
     hideLineColorPalette();
