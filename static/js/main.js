@@ -220,12 +220,12 @@ function referenceAutoRange(min, max, lines, height, px=1) {
 function referenceScaleRange(plot, min, max, chartId) {
     const chart=charts.find(c=>c.id===chartId);
     const range=referenceAutoRange(min,max,chart?.referenceLines,plot.bbox?.height||plot.height||250,plot.pxRatio||window.devicePixelRatio||1);
-    return range||uPlot.rangeNum(min,max,0.1,true);
+    return range||(min==null||max==null?[null,null]:uPlot.rangeNum(min,max,0.1,true));
 }
 function refreshReferenceAutoScale(chart) {
     if(!chart?.plot)return;
     const config=(window.configData||[]).find(c=>c.parameter_name===chart.parameters[0]);
-    const fixed=isFixedScale&&config&&config.lo!==''&&config.hi!==''&&validTimeRange(config.lo,config.hi);
+    const fixed=isFixedScale&&config&&config.lo!=null&&config.hi!=null&&String(config.lo).trim()!==''&&String(config.hi).trim()!==''&&validTimeRange(config.lo,config.hi);
     if(!chart.manualYScale&&!fixed)chart.plot.setScale('y',{min:null,max:null});
     chart.plot.redraw(false,false);
 }
@@ -1070,7 +1070,9 @@ uploadFixedWingBtn.addEventListener('click', () => {
 // Load parameters from backend
 async function loadParameters() {
     invalidateChannelCache();
+    const generation=configGeneration;
     await ensureConfigDataLoaded();
+    if(generation!==configGeneration)return;
     try {
         const response = await fetch('/api/parameters');
         if (!response.ok) {
@@ -1078,6 +1080,7 @@ async function loadParameters() {
         }
         const data = await response.json();
         
+        if(generation!==configGeneration)return;
         // Check if data is an array
         if (!Array.isArray(data)) {
             console.error('Received non-array data:', data);
@@ -4534,7 +4537,8 @@ function databaseFileName(name) {
 async function saveDatabaseToFile() {
     const button=document.getElementById('save-db-btn');
     const fileLabel=document.getElementById('current-file')?.textContent||'WaveLab';
-    const suggested=databaseFileName(fileLabel.replace(/^Current File(?: \(Fixed-wing\))?:\s*/i,'').replace(/\.(mat|matlab|csv)$/i,''));
+    let suggested=databaseFileName(fileLabel.replace(/^Current File(?: \(Fixed-wing\))?:\s*/i,'').replace(/\.(mat|matlab|csv)$/i,''));
+    if(suggested.toLowerCase()==='timeseries.db')suggested='WaveLab-export.db';
     let handle=null,writable=null;
     try {
         // Picker must run inside the initiating click (before any network await).
@@ -4552,6 +4556,7 @@ async function saveDatabaseToFile() {
             if(entered===null||!entered.trim())return;
             name=databaseFileName(entered);
         }
+        if(name.toLowerCase()==='timeseries.db'){alert('timeseries.db is reserved for the active database. Choose another filename.');return;}
         if(handle&&handle.name!==name&&!/\.db$/i.test(handle.name)){
             alert('Please select a .db file name in the Save As dialog.');return;
         }
@@ -4704,6 +4709,7 @@ function isTextEditingTarget(target){return Boolean(target?.closest?.('input, te
 function resetConfigurationForDataset(){
     ++configGeneration; ++configEditorRequest;
     window.configData=[];window.copiedRowData=null;window.clipboardData=null;
+    parameters=[];document.getElementById('parameters-list')?.replaceChildren();
     hideConfigEditor();resetConfigEditor();
 }
 function commitConfigCell(){if(isEditing)finishCellEditing();}
@@ -4761,6 +4767,8 @@ function setupConfigEditorEvents() {
     }
 
     // 테이블 액션 버튼들
+    const backBtn=document.getElementById('config-back-options');
+    if(backBtn)backBtn.onclick=()=>{if(!configBusy&&confirm('Return to configuration options? Unapplied edits will be discarded.'))resetConfigEditor();};
     const addRowBtn = document.getElementById('add-config-row');
     if (addRowBtn) {
         addRowBtn.addEventListener('click', addConfigRow);
@@ -5143,7 +5151,7 @@ function selectLineColor(color, lineNumber) {
     // configData의 모든 행에 해당 라인 색상 정보 저장
     const lineField = `line${lineNumber}`;
     configData.forEach(row => {
-        if (row[lineField] && row[lineField] !== '') {
+        if (row[lineField] != null && row[lineField] !== '') {
             // 기존 값이 있으면 색상 정보를 추가
             row[`line${lineNumber}_color`] = color;
         }
@@ -5152,10 +5160,7 @@ function selectLineColor(color, lineNumber) {
     // 색상 바 업데이트
     updateLineColorBar(lineNumber, color);
     
-    // Fixed Scale이 활성화되어 있다면 모든 차트에 색상 변경 적용
-    if (isFixedScale) {
-        applyFixedScaleToAllCharts();
-    }
+    // Draft changes take effect only after Apply Configuration.
     
     console.log(`Line ${lineNumber} color set to ${color} and saved to configData`);
 }
@@ -5198,23 +5203,11 @@ function addConfigRow() {
 
 // 선택된 Config 행 삭제
 function removeSelectedConfigRows() {
-    const selectedCheckboxes = document.querySelectorAll('.config-checkbox:checked');
-    const selectedIndices = Array.from(selectedCheckboxes).map(cb => parseInt(cb.getAttribute('data-index')));
-    
-    if (selectedIndices.length === 0) {
-        showNotification('Please select rows to remove.', 'error');
-        return;
-    }
-    
-    // 인덱스를 내림차순으로 정렬하여 뒤에서부터 삭제
-    selectedIndices.sort((a, b) => b - a);
-    
-    selectedIndices.forEach(index => {
-        configData.splice(index, 1);
-    });
-    
-    updateConfigTable();
-    showNotification(`${selectedIndices.length} row(s) removed.`);
+    if(configBusy||!selectedCell?.isConnected){showNotification('Select a row to remove.','error');return;}
+    commitConfigCell();
+    const index=Number(selectedCell.dataset.index);
+    if(!confirm('Remove the selected configuration row? The database channel is not deleted.'))return;
+    configData.splice(index,1);clearSelection();updateConfigTable();
 }
 
 // 모든 Config 행 선택/해제
@@ -5251,10 +5244,9 @@ async function saveConfigFile() {
 
     // 기본값 설정
     filenameInput.value = 'config';
+    modal.style.display = 'block';
     filenameInput.focus();
     filenameInput.select();
-
-    modal.style.display = 'block';
 
     // 모달 닫기 함수
     let closeModal = () => {
@@ -5412,12 +5404,7 @@ async function importConfigFromCSV() {
                 window.missingParameters = result.missing_parameters || [];
                 window.notInDbParameters = result.not_in_db_parameters || [];
                 
-                // Config 테이블 업데이트
-                updateConfigTable();
-                
-                // Config 섹션 표시
-                document.getElementById('config-table-section').style.display = 'block';
-                document.getElementById('config-actions').style.display = 'block';
+                showConfigTable();
                 
                 // 추가된 파라미터 정보 표시
                 if (result.missing_parameters && result.missing_parameters.length > 0) {
@@ -5459,6 +5446,7 @@ async function applyConfig() {
     if(!configData.length){showNotification('No configuration data to apply.','error');return;}
     const generation=configGeneration;
     configBusy=true;
+    updateSpreadsheetStatus('Applying configuration…');
     const popup=document.getElementById('config-editor-popup');
     const disabled=Array.from(popup.querySelectorAll('button,input,select,textarea')).filter(el=>!el.disabled);
     disabled.forEach(el=>el.disabled=true);
@@ -5468,7 +5456,9 @@ async function applyConfig() {
         const result=await response.json();
         if(generation!==configGeneration)return;
         if(result.refresh_parameters){
+            window.configData=[];
             invalidateChannelCache();await loadParameters();
+            if(generation!==configGeneration)return;
             // Re-read visible charts in case a derived channel was recalculated.
             await Promise.all(charts.filter(c=>c.parameters.length&&c.plot).map(c=>updateChartData(c.id,c.parameters,c.plot.scales.x.min,c.plot.scales.x.max)));
         }
@@ -5478,7 +5468,6 @@ async function applyConfig() {
             const message=(result.error||'Configuration not applied')+(created?'\nCreated: '+created:'')+(errors?'\n'+errors:'');
             updateSpreadsheetStatus(message);alert(message);return;
         }
-        window.configData=configData.map(row=>({...row}));
         updateAllChartTitles();
         applyFixedScaleToAllCharts();
         showNotification('Configuration applied; '+(result.created||[]).length+' derived parameter(s) created.');
@@ -5577,9 +5566,10 @@ function applyFixedScaleToAllCharts() {
             
             if (isFixedScale && config) {
                 // Fixed Scale 적용
-                if (isFinite(Number(config.lo)) && isFinite(Number(config.hi))) {
+                if (chart.manualYScale)chart.plot.setScale('y',chart.manualYScale);
+                else if (config.lo!=null&&config.hi!=null&&String(config.lo).trim()!==''&&String(config.hi).trim()!==''&&validTimeRange(config.lo,config.hi)) {
                     chart.plot.setScale('y', { min: Number(config.lo), max: Number(config.hi) });
-                }
+                } else refreshReferenceAutoScale(chart);
                 
                 // Line1~6 시리즈 추가
                 addLimitLineSeries(chart, config);
@@ -5588,7 +5578,7 @@ function applyFixedScaleToAllCharts() {
                 const hasLinesApplied = [];
                 for (let i = 1; i <= 6; i++) {
                     const lineValue = config[`line${i}`];
-                    if (lineValue !== '' && lineValue !== null && lineValue !== undefined && lineValue !== 0) {
+                    if (lineValue !== '' && lineValue !== null && lineValue !== undefined) {
                         const numericValue = Number(lineValue);
                         if (isFinite(numericValue)) {
                             hasLinesApplied.push(i);
@@ -5678,10 +5668,10 @@ function addLimitLineSeries(chart, config) {
     for (let i = 1; i <= 6; i++) {
         const lineValue = config[`line${i}`];
         // 저장된 색상 정보 사용 (config에서 먼저 확인, 없으면 window.lineColors 사용)
-        let lineColor = config[`line${i}_color`] || window.lineColors?.[i-1] || '#FF0000';
+        let lineColor = config[`line${i}_color`] || '#FF0000';
         
         // 값이 입력되지 않은 경우 (빈 문자열, null, undefined, 0이 아닌 경우) 건너뛰기
-        if (lineValue === '' || lineValue === null || lineValue === undefined || lineValue === 0) {
+        if (lineValue === '' || lineValue === null || lineValue === undefined) {
             continue;
         }
         
@@ -5950,7 +5940,9 @@ function finishCellEditing() {
     if(!isEditing||!selectedCell)return;
     const cell=selectedCell,row=configData[Number(cell.dataset.index)],field=cell.dataset.field,type=cell.dataset.type;
     const input=cell.querySelector('.cell-edit-input');
-    const value=type==='file'?(row?.[field]??''):(input?.value??row?.[field]??'');
+    let value=type==='file'?(row?.[field]??''):(input?.value??row?.[field]??'');
+    if(field==='parameter_name')value=String(value).trim();
+    if(type==='line'&&row&&value!==''&&window.lineColors?.[Number(field.slice(4))-1]&&window.lineColors[Number(field.slice(4))-1]!=='#ddd')row[field+'_color']=window.lineColors[Number(field.slice(4))-1];
     // Clear editing state BEFORE removing the input (blur may fire).
     isEditing=false;cell.classList.remove('editing');
     if(row)row[field]=value;
@@ -6044,6 +6036,7 @@ function pasteToSelectedCell() {
     
     const cellType = selectedCell.getAttribute('data-type');
     const field = selectedCell.getAttribute('data-field');
+    if(field==='custom_py'){showNotification('Double-click to attach a .py file.','error');return;}
     const index = parseInt(selectedCell.getAttribute('data-index'));
     
     // 클립보드에서 데이터 가져오기
