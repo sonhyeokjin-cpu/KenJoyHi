@@ -104,7 +104,7 @@ def process_csv_file(filepath, file_type='regular'):
             raise ValueError("CSV must have at least a time and a data column.")
         time_col = all_columns[0]
         data_cols = all_columns[1:]
-        parameter_names = [sanitize_parameter_name(column) for column in data_cols]
+        parameter_names = list(data_cols)  # Exact source header; no identifier normalization.
         if len(set(parameter_names)) != len(parameter_names):
             raise ValueError("CSV parameter names must be unique.")
 
