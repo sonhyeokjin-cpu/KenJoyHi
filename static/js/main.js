@@ -1089,7 +1089,7 @@ fileInput.addEventListener('change', async (e) => {
     if (!file) return;
     if(undoBlocked()){showNotification('Finish the active operation first.','error');return;}
     clearUndoHistory();
-    const epoch=beginUndoWork();
+    beginUndoWork();
 
     const formData = new FormData();
     formData.append('file', file);
@@ -2831,7 +2831,8 @@ async function updateChartData(chartId, parameters, start, end, strict = false) 
 async function updateChart(chartId,parameter,recordUndo=true){
     const c=charts.find(item=>item.id===chartId);
     if(!c||(recordUndo&&undoBlocked()))return;
-    if(!recordUndo||c.parameters.includes(parameter)||c.parameters.length>=3)return updateChartImpl(chartId,parameter);
+    if(!recordUndo)return updateChartImpl(chartId,parameter);
+    if(c.parameters.includes(parameter)||c.parameters.length>=3)return;
     const before=captureUndoCharts(),epoch=beginUndoWork();
     try{await updateChartImpl(chartId,parameter);if(c.parameters.includes(parameter))rememberChartUndo('Add chart parameter',before,epoch);}
     finally{endUndoWork();}
@@ -2882,8 +2883,8 @@ async function updateChartImpl(chartId, parameter) {
     } catch (error) {
         console.error('Error updating chart:', error);
         const chartContainer = document.getElementById(chartId);
-        const titleElement = chartContainer.querySelector('.chart-title');
-        titleElement.textContent = `Error: ${error.message}`;
+        const titleElement = chartContainer?.querySelector('.chart-title');
+        if(titleElement)titleElement.textContent = `Error: ${error.message}`;
     }
     updateButtonStates();
 }
@@ -3997,6 +3998,7 @@ applyScaleBtn?.addEventListener('click', async () => {
 
     if(undoBlocked())return;
     rememberChartUndo('Set chart scale');
+    beginUndoWork();
     const requestedRange = { min: xMin, max: xMax };
     const requestedYRange = { min: yMin, max: yMax };
     selectedChartIds.forEach(chartId => {
@@ -4030,6 +4032,7 @@ applyScaleBtn?.addEventListener('click', async () => {
         showNotification(`Scale 적용 오류: ${error.message}`, 'error');
     } finally {
         applyScaleBtn.disabled = false;
+        endUndoWork();
     }
 });
 

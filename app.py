@@ -152,14 +152,18 @@ register_extended_analysis(app)
 from threading import Lock
 from flask import g
 _dataset_workflow_lock = Lock()
+_dataset_workflow_epoch = 0
 
 @app.before_request
 def guard_dataset_workflow():
+    global _dataset_workflow_epoch
     if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
             or (request.method == 'DELETE' and request.path.startswith('/api/time_segment/'))):
         if not _dataset_workflow_lock.acquire(blocking=False):
             return jsonify(error='Another database operation is in progress.'), 409
         g.dataset_workflow_locked = True
+        if request.path in ('/api/upload','/api/restore_database'):
+            _dataset_workflow_epoch += 1
 
 @app.teardown_request
 def release_dataset_workflow(error):
@@ -792,10 +796,11 @@ def create_analysis_job(kind):
     if function is None:
         return jsonify({'error': f'Unknown job type: {kind}'}), 404
     payload = request.get_json(silent=True) or {}
+    epoch = _dataset_workflow_epoch
     def run_serialized(data):
-        if kind == 'fft':
-            return function(data)
         with _dataset_workflow_lock:
+            if epoch != _dataset_workflow_epoch:
+                raise ValueError('Dataset changed before the analysis job started.')
             return function(data)
     job = submit_job(kind, run_serialized, payload)
     return jsonify(job), 202

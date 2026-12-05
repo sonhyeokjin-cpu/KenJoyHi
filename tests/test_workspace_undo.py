@@ -1,0 +1,94 @@
+"""Run with python -m unittest discover -s tests -p test_workspace_undo.py."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import sqlite3
+import secrets
+import numpy as np
+from backend import db, analysis
+from backend.storage import channel_writer, read_arrays
+from backend.undo import undo_database_action
+
+class WorkspaceUndoTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=str(Path(self.temp.name)/'session.db')
+        for module in (db,analysis):
+            p=patch.object(module,'DB_PATH',self.path)
+            p.start()
+            self.addCleanup(p.stop)
+        self.t=np.arange(512,dtype=float)/128
+        self.y=np.sin(2*np.pi*4*self.t)
+        self.write('RAW-X',self.y)
+
+    def write(self,name,values,token=None):
+        with channel_writer(self.path,name,undo_token=token) as w:
+            w.append(self.t,values)
+
+    def names(self):
+        with sqlite3.connect(self.path) as c:
+            return {r[0] for r in c.execute('SELECT name FROM parameters')}
+
+    def test_derived_undo_preserves_raw(self):
+        result=analysis.derived_channel(dict(name='DERIVED-X',code='result = ch("RAW-X")*2',
+                      infer_parameters=True,track_undo=True))
+        self.assertEqual(self.names(),{'RAW-X','DERIVED-X'})
+        np.testing.assert_array_equal(read_arrays(self.path,'DERIVED-X')[1],self.y*2)
+        self.assertEqual(undo_database_action(self.path,result['undo_token'])['parameter'],'DERIVED-X')
+        self.assertEqual(self.names(),{'RAW-X'})
+        np.testing.assert_array_equal(read_arrays(self.path,'RAW-X')[1],self.y)
+        with self.assertRaises(ValueError):
+            undo_database_action(self.path,result['undo_token'])
+
+    def test_duplicate_and_overwrite_protection(self):
+        with self.assertRaises(ValueError):
+            self.write('RAW-X',self.y*99,secrets.token_urlsafe(32))
+        np.testing.assert_array_equal(read_arrays(self.path,'RAW-X')[1],self.y)
+        token=secrets.token_urlsafe(32)
+        self.write('NEW-X',self.y,token)
+        self.write('NEW-X',self.y*3)
+        with self.assertRaises(ValueError):
+            undo_database_action(self.path,token)
+        np.testing.assert_array_equal(read_arrays(self.path,'NEW-X')[1],self.y*3)
+
+    def test_filter_undo(self):
+        result=analysis.filter_channel(dict(parameter='RAW-X',filter_type='lpf',
+                    params=dict(cutoff_freq=10,order=2),track_undo=True))
+        self.assertIn(result['parameter'],self.names())
+        undo_database_action(self.path,result['undo_token'])
+        self.assertEqual(self.names(),{'RAW-X'})
+
+    def test_log_add_delete_undo_chain(self):
+        scope=['chart-1','chart-2']
+        created=db.save_time_segment('Test',.125,1.875,'#ff0000',scope,track_undo=True)
+        original=db.get_time_segments()
+        self.assertEqual(original[0]['chart_ids'],scope)
+        removed=db.delete_time_segment(created['id'],track_undo=True)
+        self.assertEqual(db.get_time_segments(),[])
+        undo_database_action(self.path,removed['undo_token'])
+        self.assertEqual(db.get_time_segments(),original)
+        undo_database_action(self.path,created['undo_token'])
+        self.assertEqual(db.get_time_segments(),[])
+
+    def test_stale_token_other_dataset(self):
+        token=secrets.token_urlsafe(32)
+        self.write('NEW-X',self.y,token)
+        other=str(Path(self.temp.name)/'other.db')
+        with channel_writer(other,'OTHER-X') as w:
+            w.append(self.t,self.y)
+        with self.assertRaises(ValueError):
+            undo_database_action(other,token)
+        np.testing.assert_array_equal(read_arrays(other,'OTHER-X')[1],self.y)
+
+    def test_failed_create_is_atomic(self):
+        token=secrets.token_urlsafe(32)
+        with self.assertRaises(ValueError):
+            with channel_writer(self.path,'BAD-X',undo_token=token) as w:
+                w.append([1,0],[2,3])
+        self.assertNotIn('BAD-X',self.names())
+        with self.assertRaises(ValueError):
+            undo_database_action(self.path,token)
+if __name__=='__main__':
+    unittest.main()
