@@ -82,10 +82,15 @@
         });
         $('ai-report').value=parts.join('\n\n----------------------------------------\n\n');
         $('ai-report').scrollTop=$('ai-report').scrollHeight;
+        if(typeof WaveLabAgent!=='undefined'){
+            const view=$('ai-report-view');
+            WaveLabAgent.renderReport(document,view,history);
+            view.scrollTop=view.scrollHeight;
+        }
     }
     function setBusy(value){
         running=value;
-        for(const id of ['ai-run','ai-followup','ai-close','ai-instructions','ai-prompt','ai-instructions-load','ai-history-load','ai-history-clear','ai-setup-btn'])
+        for(const id of ['ai-run','ai-followup','ai-close','ai-instructions','ai-prompt','ai-instructions-load','ai-history-load','ai-history-clear','ai-setup-btn','ai-agent-enabled'])
             $(id).disabled=value;
         $('ai-stop').disabled=!value;
         dialog.setAttribute('aria-busy',String(value));
@@ -109,15 +114,26 @@
     };
     $('ai-instructions-load').onclick=()=>$('ai-instructions-file').click();
     $('ai-instructions-file').onchange=async e=>{try{const text=await loadFile(e.target,48000);if(text!==null){if(text.length>12000)throw Error('Instructions exceed 12,000 characters.');$('ai-instructions').value=text;localStorage.setItem('wavelab-ai-instructions',text);}}catch(error){status(error.message);}};
-    $('ai-history-save').onclick=()=>saveFile('WaveLab-AI-conversation.json',JSON.stringify({version:1,instructions:$('ai-instructions').value,prompt:$('ai-prompt').value,runs:history},null,2),'application/json');
+    $('ai-history-save').onclick=()=>{
+        const text=JSON.stringify({version:2,instructions:$('ai-instructions').value,prompt:$('ai-prompt').value,runs:history},null,2);
+        if(new Blob([text]).size>64*1024*1024){status('Conversation exceeds 64 MiB. Export HTML or clear older runs.');return;}
+        saveFile('WaveLab-AI-conversation.json',text,'application/json');
+    };
     $('ai-report-save').onclick=()=>saveFile('WaveLab-AI-report.md',$('ai-report').value,'text/markdown;charset=utf-8');
+    $('ai-report-html').onclick=()=>{
+        const view=$('ai-report-view');
+        // The view is constructed exclusively with textContent and validated inline PNG/JPEG.
+        const html='<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><title>WaveLab AI report</title><style>body{font:15px/1.7 Arial,sans-serif;color:#182a3a;max-width:1100px;margin:40px auto;padding:20px}h2,h3,h4{color:#17496b}section{border-bottom:1px solid #b9c9d8;padding:18px 0}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#e8f0f7}figure{margin:18px 0}img{max-width:100%;height:auto}figcaption{font-weight:bold}p{white-space:pre-wrap;overflow-wrap:anywhere}.wl-ai-report-warning{color:#9a3412}@media print{figure,table{break-inside:avoid}}</style></head><body>'+view.innerHTML+'</body></html>';
+        saveFile('WaveLab-AI-report.html',html,'text/html;charset=utf-8');
+    };
     $('ai-history-load').onclick=()=>$('ai-history-file').click();
     $('ai-history-file').onchange=async e=>{
         try{
-            const text=await loadFile(e.target,8*1024*1024);if(text===null)return;
+            const text=await loadFile(e.target,64*1024*1024);if(text===null)return;
             const data=JSON.parse(text);
-            if(data.version!==1||!Array.isArray(data.runs)||data.runs.length>200||!data.runs.every(r=>r&&['created','dataset','model','status','prompt'].every(k=>typeof r[k]==='string')&&Array.isArray(r.results)&&r.results.every(x=>x&&typeof x.label==='string'&&typeof x.text==='string'&&(x.warning===undefined||typeof x.warning==='string'))))throw Error('Invalid WaveLab conversation file.');
+            if(![1,2].includes(data.version)||!Array.isArray(data.runs)||data.runs.length>200||!data.runs.every(r=>r&&['created','dataset','model','status','prompt'].every(k=>typeof r[k]==='string')&&Array.isArray(r.results)&&r.results.every(x=>x&&typeof x.label==='string'&&typeof x.text==='string'&&(x.warning===undefined||typeof x.warning==='string'))))throw Error('Invalid WaveLab conversation file.');
             if(history.length&&!confirm('Replace the current report history?'))return;
+            if(data.runs.some(r=>r.figures!==undefined&&(!Array.isArray(r.figures)||r.figures.length>200||r.figures.some(f=>!f||typeof f.id!=='string'||typeof f.label!=='string'||(f.note!==undefined&&typeof f.note!=='string')||(f.image!==null&&!WaveLabAgent.validImage(f.image)))||r.figures.reduce((n,f)=>n+(f.image?.length||0),0)>WaveLabAgent.MAX_FIGURES_BYTES)))throw Error('Invalid or oversized saved evidence images.');
             history=data.runs;
             if(typeof data.instructions==='string')$('ai-instructions').value=data.instructions.slice(0,12000);
             if(typeof data.prompt==='string')$('ai-prompt').value=data.prompt.slice(0,8000);
@@ -173,6 +189,84 @@
             return {image,context:JSON.stringify({range_seconds:range,axis_display:isRelativeX?'relative to current view':isIrigTime?'IRIG display':'dataset seconds',charts:metadata})};
         }finally{canvas.width=canvas.height=0;canvas.remove();}
     }
+    async function executeTool(action,snapshot){
+        checkRun(snapshot);
+        const range={min:action.start,max:action.end};
+        if(action.action==='zoom')return captureRange(range,snapshot);
+        if(action.action==='statistics'){
+            const response=await fetch('/api/statistics?parameter='+encodeURIComponent(action.parameter)+'&start='+action.start+'&end='+action.end,{cache:'no-store'});
+            const stats=await response.json();
+            if(!response.ok)throw Error(stats.error||'Min/Max request failed');
+            checkRun(snapshot);
+            const targets=snapshot.targets.filter(c=>c.parameters.includes(action.parameter));
+            const previous=targets.map(c=>({chart:c,enabled:c.statisticsEnabled,statistics:c.statistics}));
+            try{
+                for(const c of targets)c.statisticsEnabled=true;
+                const evidence=await captureRange(range,snapshot);
+                evidence.context=JSON.stringify({tool:'statistics',parameter:action.parameter,range_seconds:range,exact_raw_statistics:stats,chart_context:JSON.parse(evidence.context)});
+                return evidence;
+            }finally{
+                for(const item of previous){
+                    const c=item.chart;clearTimeout(c.statsTimer);
+                    c.statisticsVersion=(c.statisticsVersion||0)+1;c.statisticsEnabled=item.enabled;
+                    c.statistics=item.statistics;
+                    if(charts.includes(c))c.plot.redraw(false,false);
+                }
+            }
+        }
+        if(action.action==='fft'){
+            const key=JSON.stringify([action.parameter,action.start,action.end]);
+            if(snapshot.fftCache?.key!==key){
+                const result=await runBackgroundJob('fft',{parameter:action.parameter,start:action.start,end:action.end});
+                checkRun(snapshot);snapshot.fftCache={key,result};
+            }
+            return WaveLabAgent.spectrumFigure(snapshot.fftCache.result,action,document);
+        }
+        throw Error('Unsupported analysis tool');
+    }
+    async function investigate(baseline,range,run,snapshot,instructions,prompt,label){
+        if(!$('ai-agent-enabled').checked)return '';
+        const A=WaveLabAgent;
+        const parameters=[...new Set(snapshot.targets.flatMap(c=>c.parameters))];
+        let current=baseline,notes=[],seen=new Set(),remaining=Math.min(A.MAX_TOOLS_PER_PHASE,A.MAX_TOOLS_PER_RUN-snapshot.toolCount);
+        let currentId=A.addFigure(run,label+' · overview',baseline);
+        for(let turn=0;turn<=A.MAX_TOOLS_PER_PHASE;turn++){
+            checkRun(snapshot);
+            status('AI 도구 선택 · '+label+' · 남은 도구 '+remaining);
+            let action;
+            try{
+                const plan=await api('analyze',{stage:'agent',instructions,prompt,
+                    context:JSON.stringify({interval:range,parameters,remaining_tools:remaining,evidence_id:currentId,
+                        current_evidence:current.context,previous_evidence:notes.join('\n').slice(-18000)}),image:current.image});
+                checkRun(snapshot);
+                if(plan.finish_reason==='length')throw Error('Agent decision reached token limit');
+                action=A.parseAction(plan.text,range,parameters);
+            }catch(error){
+                checkRun(snapshot);
+                notes.push('Agent planner unavailable or invalid: '+error.message+'. Continue with available evidence.');
+                break;
+            }
+            if(action.observations)notes.push(currentId+' observation: '+action.observations);
+            if(action.action==='finish')break;
+            if(remaining<=0){notes.push('Tool budget exhausted; additional requested analysis not executed.');break;}
+            const key=A.actionKey(action);
+            if(seen.has(key)){notes.push('Duplicate tool request skipped.');break;}
+            seen.add(key);remaining--;snapshot.toolCount++;
+            status('AI 실행 · '+action.action+' · '+(action.parameter||'all plotted channels')+' · '+action.start+'–'+action.end+' s');
+            try{
+                current=await executeTool(action,snapshot);
+                currentId=A.addFigure(run,label+' · '+action.action+(action.parameter?' · '+action.parameter:'')+' · '+action.start+'–'+action.end+' s'+(action.action==='fft'&&action.fmin!=null?' · '+action.fmin+'–'+action.fmax+' Hz':''),current);
+                // Preserve exact statistics and peak metadata, not base64 or raw arrays.
+                notes.push(currentId+' tool result: '+current.context.slice(0,4500));
+                display();
+            }catch(error){
+                checkRun(snapshot);
+                notes.push('Tool '+action.action+' failed: '+error.message+' (not evidence).');
+                // Replan using last successful image, not a failed capture.
+            }
+        }
+        return notes.join('\n').slice(0,22000);
+    }
     async function restore(snapshot){
         if(configGeneration!==snapshot.datasetGeneration)return;
         await Promise.allSettled(snapshot.targets.filter(c=>charts.includes(c)).map(async c=>{
@@ -224,7 +318,7 @@
     async function authorized(){
         const settings=await api('settings');
         if(!settings.base_url)throw Error('Configure AI agent setup in the Data Base tab first.');
-        if(!confirm('Send chart screenshots and analysis text to this configured AI server?\n'+settings.base_url+'\nModel: '+settings.model+'\nOnly proceed if the data is approved for this server.'))return null;
+        if(!confirm('Send chart screenshots, analysis text and, if Agent tools are enabled, exact Min/Max and FFT peak summaries to this configured AI server?\n'+settings.base_url+'\nModel: '+settings.model+'\nOnly proceed if the data is approved for this server.'))return null;
         return transportAllowed(settings)?settings:null;
     }
     $('ai-run').onclick=async()=>{
@@ -238,7 +332,7 @@
             const settings=await authorized();if(!settings)return;
             activeSettings=settings;
             snapshot={targets,all:charts.slice(),names:charts.map(c=>c.parameters.join('\0')),datasetGeneration:configGeneration,
-                cacheGeneration:channelCacheGeneration,ranges:new Map(targets.map(c=>[c,{x:plotRange(c,'x'),y:plotRange(c,'y')}]))};
+                cacheGeneration:channelCacheGeneration,toolCount:0,fftCache:null,ranges:new Map(targets.map(c=>[c,{x:plotRange(c,'x'),y:plotRange(c,'y')}]))};
             const [timeResponse,segmentResponse]=await Promise.all([fetch('/api/global_time'),fetch('/api/time_segment')]);
             const [time,segments]=await Promise.all([timeResponse.json(),segmentResponse.json()]);
             if(!timeResponse.ok||!segmentResponse.ok||!Array.isArray(segments))throw Error('Unable to read dataset time range or segments.');
@@ -255,14 +349,18 @@
                 status('Capturing '+label+'…');
                 const evidence=await captureRange({min:segment.min,max:segment.max},snapshot);
                 status('Analyzing '+label+'…');
-                const result=await api('analyze',{stage:'segment',instructions,prompt,context:label+'\n'+evidence.context,image:evidence.image});
+                const extra=await investigate(evidence,{min:segment.min,max:segment.max},run,snapshot,instructions,prompt,label);
+                checkRun(snapshot);
+                const result=await api('analyze',{stage:'segment',instructions,prompt,context:label+'\n'+evidence.context+'\nAgent evidence:\n'+extra,image:evidence.image});
                 append(run,label,result);checkRun(snapshot);
             }
             const evidenceText=await compact(run.results,instructions,prompt);
             checkRun(snapshot);status('Capturing full dataset range…');
             const fullEvidence=await captureRange(full,snapshot);
             status('Generating final integrated report…');
-            const result=await api('analyze',{stage:'final',instructions,prompt,context:'Full range: '+JSON.stringify(full)+'\n'+fullEvidence.context+'\nPrior segment findings:\n'+(evidenceText||'No saved segments; full-range analysis only.'),image:fullEvidence.image});
+            const extra=await investigate(fullEvidence,full,run,snapshot,instructions,prompt,'Full range');
+            checkRun(snapshot);
+            const result=await api('analyze',{stage:'final',instructions,prompt,context:'Full range: '+JSON.stringify(full)+'\n'+fullEvidence.context+'\nPrior segment findings:\n'+(evidenceText||'No saved segments; full-range analysis only.')+'\nFull range agent evidence:\n'+extra.slice(0,18000),image:fullEvidence.image});
             append(run,'Final integrated report',result);
             run.status=stopping?'stopped after final response':'completed';
             status(stopping?'Stopped after final response.':'Analysis completed.');
