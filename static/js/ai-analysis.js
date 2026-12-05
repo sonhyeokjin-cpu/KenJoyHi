@@ -78,7 +78,7 @@
                 'Dataset: '+run.dataset,'Model: '+run.model,'Status: '+run.status,
                 'Prompt: '+run.prompt];
             for(const item of run.results)header.push('## '+item.label,item.text,item.warning?'Warning: '+item.warning:'');
-            if(Array.isArray(run.figures))for(const fig of run.figures){header.push('### '+fig.id+' — '+fig.label);if(typeof WaveLabAgent!=='undefined'&&WaveLabAgent.validTable(fig.table))header.push('| '+fig.table.header.join(' | ')+' |','| '+fig.table.header.map(()=> '---').join(' | ')+' |',...fig.table.rows.map(row=>'| '+row.join(' | ')+' |'));}
+            if(Array.isArray(run.figures))for(const fig of run.figures){header.push('### '+fig.id+' — '+fig.label);if(typeof WaveLabAgent!=='undefined'&&WaveLabAgent.validTable(fig.table))header.push(['| '+fig.table.header.join(' | ')+' |','| '+fig.table.header.map(()=> '---').join(' | ')+' |',...fig.table.rows.map(row=>'| '+row.join(' | ')+' |')].join('\n'));}
             if(Array.isArray(run.agent_notes))header.push('## Agent execution log',...run.agent_notes);
             return header.join('\n\n');
         });
@@ -103,7 +103,7 @@
         try{
             await session();
             if(!$('ai-instructions').value)$('ai-instructions').value=localStorage.getItem('wavelab-ai-instructions')||defaults;
-            status('Ready. Only displayed chart screenshots and analysis text are sent to the configured server.');
+            status('Ready. The configured server receives chart screenshots, analysis text and selected numerical evidence only.');
         }catch(error){status(error.message);}
     };
     $('ai-close').onclick=()=>{if(!running)dialog.close();};
@@ -228,7 +228,7 @@
         throw Error('Unsupported analysis tool');
     }
     async function investigate(baseline,range,run,snapshot,instructions,prompt,label){
-        if(!$('ai-agent-enabled').checked){if(typeof WaveLabAgent!=='undefined')WaveLabAgent.addFigure(run,label+' · overview',baseline);return '';}
+        if(!$('ai-agent-enabled').checked){return typeof WaveLabAgent!=='undefined'?'Baseline image evidence: '+WaveLabAgent.addFigure(run,label+' · overview',baseline):'';}
         const A=WaveLabAgent;
         const parameters=[...new Set(snapshot.targets.flatMap(c=>c.parameters))];
         let current=baseline,notes=[],seen=new Set(),remaining=Math.min(A.MAX_TOOLS_PER_PHASE,A.MAX_TOOLS_PER_RUN-snapshot.toolCount);
@@ -236,6 +236,7 @@
         run.agent_notes??=[];
         const audit=message=>run.agent_notes.push(label+' · '+message);
         let currentId=A.addFigure(run,label+' · overview',baseline);
+        notes.push('Baseline image evidence: '+currentId);
         for(let turn=0;turn<=A.MAX_TOOLS_PER_PHASE;turn++){
             checkRun(snapshot);
             status('AI 도구 선택 · '+label+' · 남은 도구 '+remaining);
