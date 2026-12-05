@@ -51,7 +51,25 @@ def execute_plot(code, style='engineering', db_path=None):
             raise ValueError('Too many Plotly figures.')
         # Snapshot at show() time, including an offline Plotly.js bundle.
         html = pio.to_html(fig, full_html=True, include_plotlyjs=True,
-                           include_mathjax=False, config={'responsive': True})
+                           include_mathjax=False, config={'responsive': True},
+                           post_script="""
+(function () {
+    const plot = document.getElementById('{plot_id}');
+    window.addEventListener('message', async function (event) {
+        const data = event.data;
+        if (event.source !== window.parent || !data || data.type !== 'wavelab-plot-snapshot' ||
+            typeof data.id !== 'string') return;
+        try {
+            const width = Math.min(1600, Math.max(1, plot.clientWidth || 800));
+            const height = Math.min(1600, Math.max(1, plot.clientHeight || 500));
+            const image = await Plotly.toImage(plot, {format:'png', width, height});
+            event.source.postMessage({type:'wavelab-plot-snapshot-result', id:data.id, image}, event.origin);
+        } catch (err) {
+            event.source.postMessage({type:'wavelab-plot-snapshot-result', id:data.id, error:'Plotly image export failed.'}, event.origin);
+        }
+    });
+})();
+""")
         if sum(len(item.encode('utf-8')) for item in interactive) + len(html.encode('utf-8')) > MAX_OUTPUT:
             raise ValueError('Interactive output exceeds 24 MiB.')
         interactive.append(html)

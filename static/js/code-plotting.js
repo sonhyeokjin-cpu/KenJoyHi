@@ -5,6 +5,7 @@
     if (!workspace) return;
     let editor = null, templates = [], selected = null, baseline = '';
     let token = '', job = null, busy = false, figures = [], current = 0, previewURL = '';
+    let lastRun = null;
     const getCode = () => editor ? editor.getValue() : $('cp-text').value;
     const setCode = code => { if (editor) editor.setValue(code); else $('cp-text').value = code; };
     const notice = text => { $('cp-console').textContent = text; };
@@ -133,12 +134,14 @@
         if (busy) return;
         if (!$('cp-trusted').checked) { notice('신뢰할 수 있는 코드를 실행한다는 확인란을 선택하세요.'); return; }
         const code=getCode();
+        const snapshot={code,style:$('cp-style').value,use_db:$('cp-use-db').checked};
+        lastRun=null;
         if (!code.trim()) { notice('Python 코드를 입력하세요.'); return; }
         setBusy(true); status('STARTING'); notice('Starting independent Python process…');
         figures=[]; showFigure();
         try {
             if(!token) token=(await api('/session')).token;
-            const result=await api('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,style:$('cp-style').value,trusted:true,use_db:$('cp-use-db').checked})});
+            const result=await api('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...snapshot,trusted:true})});
             job=result.id; setBusy(true); status('RUNNING');
             while(true) {
                 await new Promise(resolve=>setTimeout(resolve,350));
@@ -147,7 +150,7 @@
                 const elapsed=Number.isFinite(state.elapsed)?' · '+state.elapsed+'s':'';
                 status(state.state.toUpperCase()+elapsed);
                 notice([state.console,state.error,state.state==='cancelled'?'Execution stopped.':''].filter(Boolean).join('\n')||('Execution '+state.state+elapsed));
-                figures=state.figures||[]; showFigure(); break;
+                figures=state.figures||[]; if(state.state==='completed')lastRun=snapshot; showFigure(); break;
             }
         } catch(error) { status('ERROR'); notice(String(error.message||error)); }
         finally { job=null; setBusy(false); }
@@ -181,7 +184,7 @@
     $('cp-text').addEventListener('blur',syncOptions);
     document.addEventListener('wavelab-code-tab-open',()=>{ if(editor) editor.layout(); });
     workspace.addEventListener('keydown',e=>{
-        if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();e.stopPropagation();run();}
+        if(!e.target.closest('dialog')&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();e.stopPropagation();run();}
     });
     if(typeof require==='function'){
         try{
@@ -195,6 +198,46 @@
             },()=>{});
         }catch(error){console.warn('Plot editor fallback',error);}
     }
+    const snapshot = () => ({code:getCode(),style:$('cp-style').value,use_db:$('cp-use-db').checked});
+    const matches = (a,b) => !!a && !!b && a.code===b.code && a.style===b.style && a.use_db===b.use_db;
+    window.WaveLabCodePlotAgentHost = {
+        snapshot, matches, dataBlob, notice,
+        async source(){
+            if(busy)throw Error('A plot is already running.');
+            // DB-backed plots are refreshed to avoid using a cached image from a prior dataset.
+            if(!matches(lastRun,snapshot()) || snapshot().use_db || !figures.length){
+                if(!$('cp-trusted').checked)throw Error('Review the current code and check the trusted-code box before generating its preview.');
+                const selectedIndex=current;
+                await run();
+                if(figures[selectedIndex])showFigure(selectedIndex);
+            }
+            if(!matches(lastRun,snapshot())||!figures[current])throw Error('Run Plot must produce a current figure first.');
+            return {snapshot:{...lastRun},figure:figures[current],frame:$('cp-preview').querySelector('iframe'),index:current};
+        },
+        async preview(code, base){
+            if(busy||!matches(base,snapshot()))throw Error('The original code or plotting settings changed. Reopen AI Agent.');
+            setBusy(true);
+            try{
+                const result=await api('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...base,code,trusted:true})});
+                job=result.id;setBusy(true);
+                while(true){
+                    await new Promise(resolve=>setTimeout(resolve,350));
+                    const state=await api('/jobs/'+encodeURIComponent(job));
+                    if(state.state!=='running')return state;
+                }
+            }finally{job=null;setBusy(false);}
+        },
+        stop(){if(job)$('cp-stop').click();},
+        apply(code,base,result,index){
+            if(busy||!matches(base,snapshot())||result.state!=='completed'||!result.figures?.length)
+                throw Error('Original changed or candidate has no successful preview.');
+            if(editor){editor.pushUndoStop();editor.executeEdits('plot-ai',[{range:editor.getModel().getFullModelRange(),text:code}]);editor.pushUndoStop();}
+            else setCode(code);
+            $('cp-trusted').checked=false;
+            figures=result.figures;lastRun={...base,code};showFigure(Math.min(index,figures.length-1));
+            syncOptions();status('COMPLETED · AI EDIT');notice(result.console||'AI candidate applied. Review code before running again.');
+        }
+    };
     window.WaveLabPlotTools.setup({
         getCode,setCode,notice,syncOptions,api,
         insertAtCursor(text){

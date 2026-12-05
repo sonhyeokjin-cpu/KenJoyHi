@@ -1,0 +1,9 @@
+# Code Plotting AI Agent
+
+Run the current trusted script (or let AI Agent refresh its preview). Select a figure, open AI Agent, mark the image using lines, arrows, rectangles, ellipses, freehand or labels, and enter an optional prompt. Undo and Clear marks only change the visual instructions.
+
+Generate code sends the script, annotated PNG and normalized image coordinates to the configured AI endpoint after destination confirmation. The server returns a complete candidate Python script. Review the script and explicitly approve execution to render a separate preview. Apply replaces the editor and figures only after successful execution; Close discards changes. Monaco supports undo of the applied edit.
+
+The existing Python runner is NOT a security sandbox. Never approve untrusted code. Preview execution may have side effects. The prompt asks the model to preserve data, units and computations, but this is not a guarantee. Verify the result and numeric accuracy independently. Image marks are approximate and not exact axis coordinates. Plotly uses an offline PNG snapshot via its sandboxed preview iframe. The configured model must support vision and complete JSON output. No external CDN is added.
+
+Manual acceptance: Matplotlib and Plotly, multiple figures, each drawing tool, text-only prompt, rejected destination, invalid model output, failed/cancelled preview, Close without Apply, successful Apply and Monaco Undo, offline build, DB-backed data. No model-generated code executes automatically.
