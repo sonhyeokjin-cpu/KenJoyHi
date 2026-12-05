@@ -335,7 +335,15 @@ def execute_derived_parameter(code, parameters):
         # ``exec`` injects the process builtins when the key is absent.  Use a
         # small explicit allow-list so a formula cannot reach open/import or
         # introspection through ``__builtins__``.
+        # Explicit string lookup separates channel names from Python operators.
+        channel_values = dict(local_env)
+        def ch(name):
+            if not isinstance(name, str) or name not in channel_values:
+                raise ValueError(f'Unknown input channel: {name!r}')
+            return channel_values[name]
+        local_env.pop('ch', None)
         execution_globals = dict(safe_globals)
+        execution_globals['ch'] = ch
         execution_globals['__builtins__'] = {
             'abs': abs, 'all': all, 'any': any, 'bool': bool, 'float': float,
             'int': int, 'len': len, 'max': max, 'min': min, 'round': round,
@@ -353,7 +361,7 @@ def execute_derived_parameter(code, parameters):
             raise ValueError("Derived result must be a one-dimensional time series")
         if result.ndim != 1:
             raise ValueError("Derived result must be one-dimensional")
-        expected = len(next(iter(local_env.values()))) if local_env else result.size
+        expected = len(next(iter(channel_values.values()))) if channel_values else result.size
         if result.size != expected:
             raise ValueError(f"Derived result length {result.size} does not match input length {expected}")
         if result.dtype.kind not in 'biuf':

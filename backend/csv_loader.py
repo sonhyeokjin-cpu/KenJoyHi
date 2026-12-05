@@ -15,22 +15,9 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 def sanitize_parameter_name(param_name):
-    """
-    파라미터 이름에서 dash(-)를 언더바(_)로 치환합니다.
-    
-    Parameters:
-    -----------
-    param_name : str
-        원본 파라미터 이름
-    
-    Returns:
-    --------
-    str
-        치환된 파라미터 이름
-    """
-    sanitized_name = param_name.replace('-', '_')
-    logger.info(f"Parameter name sanitized: '{param_name}' -> '{sanitized_name}'")
-    return sanitized_name
+    """Keep source channel names intact (including hyphens)."""
+    return param_name
+
 
 def parse_time(time_str):
     """
@@ -119,7 +106,7 @@ def process_csv_file(filepath, file_type='regular'):
         data_cols = all_columns[1:]
         parameter_names = [sanitize_parameter_name(column) for column in data_cols]
         if len(set(parameter_names)) != len(parameter_names):
-            raise ValueError("CSV parameter names are duplicated after '-' is converted to '_'.")
+            raise ValueError("CSV parameter names must be unique.")
 
         # Pass 1 reads only the time column to establish the absolute dataset range.
         time_iterator = pd.read_csv(

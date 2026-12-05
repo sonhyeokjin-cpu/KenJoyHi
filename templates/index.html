@@ -1083,7 +1083,7 @@
             #alignment-toolbar-group { margin-left:auto; flex:0 0 auto; border-right:0; padding-right:0; }
         #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='4') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ai-analysis.css', v='2') }}">
 </head>
 <body>
@@ -2194,7 +2194,7 @@
                         <h3 class="category-title">처음 사용하는 방법</h3>
                         <ol>
                             <li>상단에 새 파라미터 이름을 입력합니다.</li>
-                            <li>왼쪽 채널 목록에서 사용할 파라미터를 클릭하면 편집기에 이름이 삽입됩니다.</li>
+                            <li>왼쪽 채널 목록을 클릭하면 <code>ch("채널명")</code> 형식으로 삽입됩니다. 대시(-)가 있는 이름도 그대로 참조할 수 있습니다.</li>
                             <li>Python 문법으로 계산식을 작성하고 결과를 반드시 <code>result</code> 변수에 대입합니다.</li>
                             <li><strong>생성</strong> 버튼을 누르면 첫 번째 입력 파라미터의 시간축을 기준으로 새 파라미터가 생성됩니다.</li>
                         </ol>
@@ -2205,6 +2205,7 @@
                         <table class="function-table">
                             <thead><tr><th>목적</th><th>코드 예시</th></tr></thead>
                             <tbody>
+                                <tr><td>대시 포함 이름과 뺄셈</td><td><code>result = ch("ROTOR-RPM") - ch("REF-RPM")</code></td></tr>
                                 <tr><td>배율과 오프셋 적용</td><td><code>result = PARAM_A * 1.8 + 32</code></td></tr>
                                 <tr><td>두 파라미터 평균</td><td><code>result = (PARAM_A + PARAM_B) / 2</code></td></tr>
                                 <tr><td>범위 제한</td><td><code>result = np.clip(PARAM_A, -10, 10)</code></td></tr>
@@ -2436,7 +2437,7 @@
     </dialog>
     <script src="{{ url_for('static', filename='js/code-plot-tools.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/code-plotting.js', v='3') }}"></script>
-    <script src="{{ url_for('static', filename='js/code-plot-agent.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plot-agent.js', v='2') }}"></script>
     <dialog id="ai-setup-dialog" class="wl-ai-dialog" aria-labelledby="ai-setup-title">
         <form id="ai-setup-form">
             <h2 id="ai-setup-title">AI agent setup</h2>
