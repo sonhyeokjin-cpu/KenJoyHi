@@ -19,6 +19,9 @@ let sourceClockStart = null;
 let timeSegments = [];
 let segmentRequestVersion = 0;
 const segmentColors = ['#808080','#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#14b8a6','#06b6d4','#0ea5e9','#2563eb','#6366f1','#8b5cf6','#d946ef','#ec4899'];
+function segmentVisibleOnChart(segment,chart) {
+    return !Array.isArray(segment.chart_ids) || segment.chart_ids.includes(chart.segmentScopeKey||chart.id);
+}
 function safeSegmentColor(color) {
     return /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#808080';
 }
@@ -199,6 +202,57 @@ function installStatisticsPanel(chart) {
     for(const event of ['pointerup','pointercancel','lostpointercapture']) panel.addEventListener(event,e=>{if(drag?.id===e.pointerId){drag=null;e.stopPropagation();}});
     for(const event of ['mousedown','click','dblclick','dragstart']) panel.addEventListener(event,e=>{e.stopPropagation();if(event==='dragstart')e.preventDefault();});
 }
+function referenceAutoRange(min, max, lines, height, px=1) {
+    const finite=normalizeReferenceLines(lines);
+    if(!finite.length)return null;
+    const values=finite.map(line=>line.value);
+    let lo=Number.isFinite(min)?min:Math.min(...values);
+    let hi=Number.isFinite(max)?max:Math.max(...values);
+    for(const v of values){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+    const base=uPlot.rangeNum(lo,hi,0.1,true);
+    const span=base[1]-base[0];
+    // Reserve both edges for labels and displaced labels; never use old Y limits.
+    const labelled=finite.filter(l=>l.showLabel&&l.name).length;
+    const reserve=Math.min(.40, Math.max(.04, (labelled?Math.min(labelled,3)*21+6:4)*px/Math.max(height,1)));
+    const pad=span*reserve/(1-2*reserve);
+    return [base[0]-pad,base[1]+pad];
+}
+function referenceScaleRange(plot, min, max, chartId) {
+    const chart=charts.find(c=>c.id===chartId);
+    const range=referenceAutoRange(min,max,chart?.referenceLines,plot.bbox?.height||plot.height||250,plot.pxRatio||window.devicePixelRatio||1);
+    return range||uPlot.rangeNum(min,max,0.1,true);
+}
+function refreshReferenceAutoScale(chart) {
+    if(!chart?.plot)return;
+    const config=(window.configData||[]).find(c=>c.parameter_name===chart.parameters[0]);
+    const fixed=isFixedScale&&config&&config.lo!==''&&config.hi!==''&&validTimeRange(config.lo,config.hi);
+    if(!chart.manualYScale&&!fixed)chart.plot.setScale('y',{min:null,max:null});
+    chart.plot.redraw(false,false);
+}
+function makeReferenceDialogDraggable(dialog) {
+    if(dialog.dataset.dragReady)return;
+    dialog.dataset.dragReady='1';
+    const handle=dialog.querySelector('#reference-line-heading');
+    let drag=null;
+    handle.addEventListener('pointerdown',e=>{
+        if(e.button!==0)return;
+        const rect=dialog.getBoundingClientRect();
+        dialog.style.margin='0';dialog.style.left=rect.left+'px';dialog.style.top=rect.top+'px';
+        dialog.style.right='auto';dialog.style.bottom='auto';
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:rect.left,top:rect.top};
+        handle.setPointerCapture(e.pointerId);e.preventDefault();
+    });
+    const clamp=(x,y)=>{
+        const r=dialog.getBoundingClientRect();
+        dialog.style.left=Math.max(0,Math.min(innerWidth-r.width,x))+'px';
+        dialog.style.top=Math.max(0,Math.min(innerHeight-r.height,y))+'px';
+    };
+    handle.addEventListener('pointermove',e=>{
+        if(drag?.id===e.pointerId)clamp(drag.left+e.clientX-drag.x,drag.top+e.clientY-drag.y);
+    });
+    for(const event of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(event,()=>{drag=null;});
+    window.addEventListener('resize',()=>{if(dialog.open&&dialog.style.left){const r=dialog.getBoundingClientRect();clamp(r.left,r.top);}});
+}
 function openReferenceLineEditor(chart) {
     const dialog=document.getElementById('reference-line-dialog'), form=document.getElementById('reference-line-form');
     const list=document.getElementById('reference-line-list'), select=document.getElementById('reference-line-select');
@@ -206,6 +260,7 @@ function openReferenceLineEditor(chart) {
     const type=document.getElementById('reference-line-type'), color=document.getElementById('reference-line-color'), label=document.getElementById('reference-line-label');
     const del=document.getElementById('reference-line-delete');
     const align=document.getElementById('reference-line-align');
+    makeReferenceDialogDraggable(dialog);
     chart.referenceLines ||= [];
     function refresh(index=-1){
         select.replaceChildren(new Option('New line','-1'));
@@ -226,9 +281,9 @@ function openReferenceLineEditor(chart) {
         const index=Number(select.value);
         if(index<0){chart.referenceLines.push(line);refresh(chart.referenceLines.length-1);}
         else {chart.referenceLines[index]=line;refresh(index);}
-        chart.plot.redraw(false,false);
+        refreshReferenceAutoScale(chart);
     };
-    del.onclick=()=>{const index=Number(select.value);if(index>=0&&charts.includes(chart)){chart.referenceLines.splice(index,1);refresh();chart.plot.redraw(false,false);}};
+    del.onclick=()=>{const index=Number(select.value);if(index>=0&&charts.includes(chart)){chart.referenceLines.splice(index,1);refresh();refreshReferenceAutoScale(chart);}};
     refresh(); if(!dialog.open)dialog.showModal();
 }
 function drawChartAnnotations(plot, chartId, background) {
@@ -242,7 +297,7 @@ function drawChartAnnotations(plot, chartId, background) {
     ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
     ctx.font = '600 ' + 11 * px + 'px sans-serif';
     ctx.textBaseline = 'middle';
-    const segments = showTimeSegments ? timeSegments.filter(seg => Number(seg.end) > min && Number(seg.start) < max) : [];
+    const segments = showTimeSegments ? timeSegments.filter(seg => segmentVisibleOnChart(seg,chart) && Number(seg.end) > min && Number(seg.start) < max) : [];
     const labelRows = [];
     for (const seg of segments) {
         const x = plot.valToPos(Math.max(min, Number(seg.start)), 'x', true);
@@ -842,6 +897,8 @@ fileInput.addEventListener('change', async (e) => {
         if (response.ok) {
             // 어떤 파일을 올리든, 성공 시 플롯 영역을 완전히 초기화
             resetPlotArea();
+            resetConfigurationForDataset();
+            clearTimeSegmentCache();
 
             uploadStatus.className = 'success';
             
@@ -856,6 +913,7 @@ fileInput.addEventListener('change', async (e) => {
             if (fileExt === 'db') {
                 uploadStatus.textContent = 'Database loaded successfully!';
                 loadSessionNotes(); // 세션 노트 로드
+                    refreshTimeSegments();
 
                 if (result.chart_layout && result.chart_layout.length > 0) {
                     console.log('Restoring chart layout from database');
@@ -935,6 +993,8 @@ uploadFixedWingBtn.addEventListener('click', () => {
             if (response.ok) {
                 // 어떤 파일을 올리든, 성공 시 플롯 영역을 완전히 초기화
                 resetPlotArea();
+                resetConfigurationForDataset();
+                clearTimeSegmentCache();
 
                 uploadStatus.className = 'success';
                 
@@ -949,6 +1009,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                 if (fileExt === 'db') {
                     uploadStatus.textContent = 'Fixed-wing database loaded successfully!';
                     loadSessionNotes(); // 세션 노트 로드
+                    refreshTimeSegments();
 
                     if (result.chart_layout && result.chart_layout.length > 0) {
                         console.log('Restoring chart layout from fixed-wing database');
@@ -1389,6 +1450,11 @@ window.addEventListener('DOMContentLoaded', () => {
                                 max = chart.plot.scales.x.max;
                             }
                         }
+                        popup.querySelector('.segment-list')?.remove();
+                        popup.querySelector('.popup-header h3').textContent='Set segment';
+                        form.style.display='';
+                        const allChartsInput=document.getElementById('segment-all-charts');
+                        allChartsInput.checked=true;
                         nameInput.value = '';
                         setSegmentColor('#808080');
                         startInput.value = min;
@@ -1399,6 +1465,8 @@ window.addEventListener('DOMContentLoaded', () => {
                         // 폼 제출 시 팝업 닫기(실제 저장 로직은 추후 구현)
                         form.onsubmit = (ev) => {
                             ev.preventDefault();
+                            const scope=allChartsInput.checked?null:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id);
+                            if(scope && !scope.length){alert('Select at least one populated chart, or enable All charts.');return;}
                             // 저장 API 호출
                             fetch('/api/time_segment', {
                                 method: 'POST',
@@ -1407,10 +1475,14 @@ window.addEventListener('DOMContentLoaded', () => {
                                     name: nameInput.value,
                                     start: Number(startInput.value),
                                     end: Number(endInput.value),
-                                    color: document.getElementById('segment-color').value
+                                    color: document.getElementById('segment-color').value,
+                                    chart_ids: scope
                                 })
                             }).then(res => res.json()).then(data => {
                                 if (data.success) {
+                                    showTimeSegments=true;
+                                    localStorage.setItem('wavelab-show-segments','true');
+                                    document.getElementById('show-segments-toggle').checked=true;
                                     refreshTimeSegments();
                                     popup.style.display = 'none';
                                 } else {
@@ -1794,6 +1866,7 @@ function createChart() {
             },
             y: {
                 auto: true,
+                range: (u,min,max)=>referenceScaleRange(u,min,max,chartId),
             },
         },
         axes: [
@@ -1859,6 +1932,7 @@ function createChart() {
         renderedParameters: [],
         rawDataByParameter: new Map(),
         referenceLines: [],
+        segmentScopeKey: chartId,
         statisticsEnabled: globalStatisticsEnabled,
         statsPosition: null,
         data: {
@@ -4512,7 +4586,7 @@ function collectChartInfo() {
                 chart_id: chart.id,
                 chart_order: chartOrder,
                 parameters: chart.parameters,
-                scale_info: {...scaleInfo, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition}
+                scale_info: {...scaleInfo, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale}
             });
             
             console.log(`Collected chart info for ${chart.id}:`, {
@@ -4570,6 +4644,7 @@ async function restoreChartLayout(chartLayout) {
             if (chartInfo.scale_info) {
                 try {
                     const scaleInfo = chartInfo.scale_info;
+                    chart.segmentScopeKey=scaleInfo.segmentScopeKey||chartInfo.chart_id||chart.id;
                     chart.referenceLines=normalizeReferenceLines(scaleInfo.referenceLines);
                     const p=scaleInfo.statsPosition;
                     if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))chart.statsPosition={x:Math.min(1,Math.max(0,p.x)),y:Math.min(1,Math.max(0,p.y))};
@@ -4580,11 +4655,12 @@ async function restoreChartLayout(chartLayout) {
                             max: scaleInfo.x.max
                         });
                     }
-                    if (scaleInfo.y && scaleInfo.y.min !== undefined && scaleInfo.y.max !== undefined) {
-                        chart.plot.setScale('y', {
-                            min: scaleInfo.y.min,
-                            max: scaleInfo.y.max
-                        });
+                    if(Object.hasOwn(scaleInfo,'manualYScale')){
+                        chart.manualYScale=validTimeRange(scaleInfo.manualYScale?.min,scaleInfo.manualYScale?.max);
+                        if(chart.manualYScale)chart.plot.setScale('y',chart.manualYScale);
+                        else refreshReferenceAutoScale(chart);
+                    }else if (scaleInfo.y && scaleInfo.y.min !== undefined && scaleInfo.y.max !== undefined) {
+                        chart.plot.setScale('y', {min:scaleInfo.y.min,max:scaleInfo.y.max});
                     }
                     console.log(`Applied scale info to chart ${chartId}:`, scaleInfo);
                 } catch (error) {
@@ -5735,22 +5811,6 @@ function applyFixedScaleToAllCharts() {
                 // 차트 제목 업데이트
                 updateChartTitle(chart);
             } else {
-                // 오토스케일로 복원
-                const yValues = chart.data?.values?.[0] || [];
-                let yMin = Infinity, yMax = -Infinity;
-                for (const value of yValues) {
-                    if (!isFiniteChartValue(value)) continue;
-                    yMin = Math.min(yMin, Number(value));
-                    yMax = Math.max(yMax, Number(value));
-                }
-                if (yMin !== Infinity) {
-                    if (isFinite(yMin) && isFinite(yMax) && yMin !== yMax) {
-                        chart.plot.setScale('y', { min: yMin, max: yMax });
-                    }
-                } else {
-                    chart.plot.setScale('y', { min: 0, max: 1 });
-                }
-                
                 // 원래 시리즈 가시성 상태로 복원 (updateChartData에서 설정한 로직과 동일)
                 if (chart.plot && chart.plot.series) {
                     chart.plot.series.forEach((series, index) => {
@@ -5772,6 +5832,8 @@ function applyFixedScaleToAllCharts() {
                 
                 // Line1~6 시리즈 제거
                 removeLimitLineSeries(chart);
+                if(chart.manualYScale)chart.plot.setScale('y',chart.manualYScale);
+                else refreshReferenceAutoScale(chart);
                 
                 // 차트 제목 복원
                 updateChartTitle(chart);
