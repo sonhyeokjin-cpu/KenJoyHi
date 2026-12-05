@@ -78,6 +78,8 @@
                 'Dataset: '+run.dataset,'Model: '+run.model,'Status: '+run.status,
                 'Prompt: '+run.prompt];
             for(const item of run.results)header.push('## '+item.label,item.text,item.warning?'Warning: '+item.warning:'');
+            if(Array.isArray(run.figures))for(const fig of run.figures){header.push('### '+fig.id+' — '+fig.label);if(typeof WaveLabAgent!=='undefined'&&WaveLabAgent.validTable(fig.table))header.push('| '+fig.table.header.join(' | ')+' |','| '+fig.table.header.map(()=> '---').join(' | ')+' |',...fig.table.rows.map(row=>'| '+row.join(' | ')+' |'));}
+            if(Array.isArray(run.agent_notes))header.push('## Agent execution log',...run.agent_notes);
             return header.join('\n\n');
         });
         $('ai-report').value=parts.join('\n\n----------------------------------------\n\n');
@@ -133,6 +135,7 @@
             const data=JSON.parse(text);
             if(![1,2].includes(data.version)||!Array.isArray(data.runs)||data.runs.length>200||!data.runs.every(r=>r&&['created','dataset','model','status','prompt'].every(k=>typeof r[k]==='string')&&Array.isArray(r.results)&&r.results.every(x=>x&&typeof x.label==='string'&&typeof x.text==='string'&&(x.warning===undefined||typeof x.warning==='string'))))throw Error('Invalid WaveLab conversation file.');
             if(history.length&&!confirm('Replace the current report history?'))return;
+            if(data.runs.some(r=>r.agent_notes!==undefined&&(!Array.isArray(r.agent_notes)||r.agent_notes.length>5000||r.agent_notes.some(n=>typeof n!=='string'))))throw Error('Invalid agent execution record.');
             if(data.runs.some(r=>r.figures!==undefined&&(!Array.isArray(r.figures)||r.figures.length>200||r.figures.some(f=>!f||typeof f.id!=='string'||typeof f.label!=='string'||(f.note!==undefined&&typeof f.note!=='string')||(f.image!==null&&!WaveLabAgent.validImage(f.image)))||r.figures.reduce((n,f)=>n+(f.image?.length||0),0)>WaveLabAgent.MAX_FIGURES_BYTES)))throw Error('Invalid or oversized saved evidence images.');
             history=data.runs;
             if(typeof data.instructions==='string')$('ai-instructions').value=data.instructions.slice(0,12000);
@@ -225,10 +228,13 @@
         throw Error('Unsupported analysis tool');
     }
     async function investigate(baseline,range,run,snapshot,instructions,prompt,label){
-        if(!$('ai-agent-enabled').checked)return '';
+        if(!$('ai-agent-enabled').checked){if(typeof WaveLabAgent!=='undefined')WaveLabAgent.addFigure(run,label+' · overview',baseline);return '';}
         const A=WaveLabAgent;
         const parameters=[...new Set(snapshot.targets.flatMap(c=>c.parameters))];
         let current=baseline,notes=[],seen=new Set(),remaining=Math.min(A.MAX_TOOLS_PER_PHASE,A.MAX_TOOLS_PER_RUN-snapshot.toolCount);
+        const initialBudget=remaining;
+        run.agent_notes??=[];
+        const audit=message=>run.agent_notes.push(label+' · '+message);
         let currentId=A.addFigure(run,label+' · overview',baseline);
         for(let turn=0;turn<=A.MAX_TOOLS_PER_PHASE;turn++){
             checkRun(snapshot);
@@ -243,14 +249,15 @@
                 action=A.parseAction(plan.text,range,parameters);
             }catch(error){
                 checkRun(snapshot);
-                notes.push('Agent planner unavailable or invalid: '+error.message+'. Continue with available evidence.');
+                const message='Agent planner unavailable or invalid: '+error.message+'. Continue with available evidence.';
+                notes.push(message);audit(message);
                 break;
             }
             if(action.observations)notes.push(currentId+' observation: '+action.observations);
-            if(action.action==='finish')break;
-            if(remaining<=0){notes.push('Tool budget exhausted; additional requested analysis not executed.');break;}
+            if(action.action==='finish'){audit('Planner finished; '+(initialBudget-remaining)+' tools used in phase.');break;}
+            if(remaining<=0){const message='Tool budget exhausted; additional requested analysis not executed.';notes.push(message);audit(message);break;}
             const key=A.actionKey(action);
-            if(seen.has(key)){notes.push('Duplicate tool request skipped.');break;}
+            if(seen.has(key)){notes.push('Duplicate tool request skipped.');audit('Duplicate tool request skipped.');break;}
             seen.add(key);remaining--;snapshot.toolCount++;
             status('AI 실행 · '+action.action+' · '+(action.parameter||'all plotted channels')+' · '+action.start+'–'+action.end+' s');
             try{
@@ -258,10 +265,11 @@
                 currentId=A.addFigure(run,label+' · '+action.action+(action.parameter?' · '+action.parameter:'')+' · '+action.start+'–'+action.end+' s'+(action.action==='fft'&&action.fmin!=null?' · '+action.fmin+'–'+action.fmax+' Hz':''),current);
                 // Preserve exact statistics and peak metadata, not base64 or raw arrays.
                 notes.push(currentId+' tool result: '+current.context.slice(0,4500));
+                audit(currentId+' '+action.action+' completed.');
                 display();
             }catch(error){
                 checkRun(snapshot);
-                notes.push('Tool '+action.action+' failed: '+error.message+' (not evidence).');
+                const message='Tool '+action.action+' failed: '+error.message+' (not evidence).';notes.push(message);audit(message);
                 // Replan using last successful image, not a failed capture.
             }
         }
