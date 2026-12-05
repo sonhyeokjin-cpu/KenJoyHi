@@ -28,7 +28,7 @@
         .loading-container {
             position: fixed; inset: 0; z-index: 9999; overflow: hidden;
             background: #104a91 url("{{ url_for('static', filename='images/startup-sky.webp') }}") center 76% / cover;
-            transition: opacity .32s ease;
+            transition: opacity .2s ease;
         }
         /* Limit vertical cropping on ultrawide displays so the clouds stay visible. */
         @media (min-aspect-ratio: 23/10) {
@@ -43,7 +43,7 @@
         .startup-flight {
             position: absolute; left: 50%; top: 39%; width: min(86vw, 100vh);
             transform: translate(27%, -3vh);
-            animation: startup-flight 3s linear;
+            animation: startup-flight 1.8s linear;
         }
         @keyframes startup-flight {
             from { transform: translate(9%, 0); }
@@ -1562,7 +1562,8 @@
         });
         const introFinished = new Promise(resolve => {
             const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            const timer = setTimeout(resolve, reducedMotion ? 750 : 3000);
+            // Reserve the last 200 ms of the two-second intro for the fade.
+            const timer = setTimeout(resolve, reducedMotion ? 750 : 1800);
             startupOverlay.addEventListener('click', () => {
                 clearTimeout(timer);
                 resolve();
@@ -1571,7 +1572,7 @@
         Promise.all([workspaceLoaded, introFinished]).then(() => {
             document.querySelector('.app-container').classList.add('visible');
             startupOverlay.classList.add('fade-out');
-            setTimeout(() => startupOverlay.remove(), 350);
+            setTimeout(() => startupOverlay.remove(), 200);
         });
     </script>
     <script src="{{ url_for('static', filename='js/main.js', v='20261205-scroll-layout-v1') }}"></script>
