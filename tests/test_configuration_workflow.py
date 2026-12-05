@@ -1,5 +1,6 @@
 """Regression tests for the configuration and DB-export workflow."""
 import ast
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -98,9 +99,10 @@ class DatabaseWorkflowTests(unittest.TestCase):
     def test_legacy_segment_migration_and_scope(self):
         from backend import db
         with tempfile.TemporaryDirectory() as temp, patch.object(db, 'DB_PATH', str(Path(temp) / 'test.db')):
-            with sqlite3.connect(db.DB_PATH) as conn:
+            with closing(sqlite3.connect(db.DB_PATH)) as conn:
                 conn.execute('CREATE TABLE time_segments (id INTEGER PRIMARY KEY, name TEXT, start REAL, end REAL)')
                 conn.execute("INSERT INTO time_segments VALUES (1,'old',0,1)")
+                conn.commit()
             db.save_time_segment('selected', 1, 2, '#123456', ['chart-a'])
             result = db.get_time_segments()
             self.assertEqual(result[0]['chart_ids'], ['chart-a'])
@@ -130,7 +132,7 @@ class DatabaseWorkflowTests(unittest.TestCase):
                 conn.commit()
                 db.save_chart_layout([{'chart_id':'old','chart_order':0}], db_path=active)
                 env['create_database_snapshot'](output, [{'chart_id':'new','chart_order':0}])
-                with sqlite3.connect(output) as copy:
+                with closing(sqlite3.connect(output)) as copy:
                     self.assertEqual(copy.execute('SELECT value FROM samples').fetchone()[0], 42)
                     self.assertEqual(copy.execute('SELECT chart_id FROM chart_layout').fetchone()[0], 'new')
                 self.assertEqual(conn.execute('SELECT chart_id FROM chart_layout').fetchone()[0], 'old')
