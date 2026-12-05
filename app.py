@@ -155,7 +155,8 @@ _dataset_workflow_lock = Lock()
 
 @app.before_request
 def guard_dataset_workflow():
-    if request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/export_database', '/api/save_database'):
+    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
+            or (request.method == 'DELETE' and request.path.startswith('/api/time_segment/'))):
         if not _dataset_workflow_lock.acquire(blocking=False):
             return jsonify(error='Another database operation is in progress.'), 409
         g.dataset_workflow_locked = True
@@ -791,7 +792,12 @@ def create_analysis_job(kind):
     if function is None:
         return jsonify({'error': f'Unknown job type: {kind}'}), 404
     payload = request.get_json(silent=True) or {}
-    job = submit_job(kind, function, payload)
+    def run_serialized(data):
+        if kind == 'fft':
+            return function(data)
+        with _dataset_workflow_lock:
+            return function(data)
+    job = submit_job(kind, run_serialized, payload)
     return jsonify(job), 202
 
 
@@ -996,8 +1002,8 @@ def api_save_time_segment():
         if not name or start is None or end is None:
             return jsonify({'error': 'Missing required fields'}), 400
         db_module = get_backend_module('db')
-        db_module['save_time_segment'](name, float(start), float(end), data.get('color', '#808080'), data.get('chart_ids'))
-        return jsonify({'success': True})
+        result = db_module['save_time_segment'](name, float(start), float(end), data.get('color', '#808080'), data.get('chart_ids'), track_undo=data.get('track_undo') is True)
+        return jsonify({'success': True, **result})
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     except Exception as e:
@@ -1018,14 +1024,33 @@ def api_get_time_segments():
 def api_delete_time_segment(segment_id):
     try:
         db_module = get_backend_module('db')
-        success = db_module['delete_time_segment'](segment_id)
+        success = db_module['delete_time_segment'](segment_id, track_undo=request.args.get('track_undo') == '1')
         if success:
-            return jsonify({'success': True, 'message': 'Time Log deleted successfully'})
+            return jsonify({'success': True, 'message': 'Time Log deleted successfully', **(success if isinstance(success,dict) else {})})
         else:
             return jsonify({'error': 'Time Log not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting time segment: {str(e)}")
         return jsonify({'error': str(e)}), 500
+
+@app.route('/api/undo', methods=['POST'])
+def api_undo():
+    import ipaddress
+    from backend.undo import undo_database_action
+    try:
+        if (not ipaddress.ip_address(request.remote_addr or '').is_loopback
+                or request.host not in ('localhost:9840','127.0.0.1:9840','[::1]:9840')
+                or request.headers.get('Origin') not in (None, request.host_url.rstrip('/'))
+                or request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none')
+                or request.headers.get('X-WaveLab-Undo') != '1'):
+            return jsonify(error='Local WaveLab browser required.'),403
+        payload=request.get_json(silent=True) or {}
+        return jsonify(success=True, **undo_database_action(DB_PATH,payload.get('token')))
+    except ValueError as exc:
+        return jsonify(error=str(exc)),409
+    except Exception as exc:
+        logger.exception('Undo failed')
+        return jsonify(error=str(exc)),500
 
 @app.route('/api/bit_extractor', methods=['POST'])
 def create_bit_extracted_parameter_api():

@@ -1,0 +1,48 @@
+"""Transactional undo receipts. Only new channels and Time Logs; no sample copies."""
+import json
+import secrets
+import sqlite3
+from contextlib import closing
+
+def log_receipt(conn, kind, row):
+    conn.execute('CREATE TABLE IF NOT EXISTS undo_log_actions (token TEXT PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL)')
+    token=secrets.token_urlsafe(32)
+    conn.execute('INSERT INTO undo_log_actions VALUES (?,?,?)',(token,kind,json.dumps(list(row),ensure_ascii=False)))
+    conn.execute('DELETE FROM undo_log_actions WHERE rowid NOT IN (SELECT rowid FROM undo_log_actions ORDER BY rowid DESC LIMIT 100)')
+    return token
+
+def undo_database_action(path, token):
+    if not isinstance(token,str) or not 32<=len(token)<=128:
+        raise ValueError('Invalid undo receipt.')
+    with closing(sqlite3.connect(path, timeout=10)) as conn:
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if 'undo_created_channels' in tables:
+                row=conn.execute('SELECT u.parameter_id,p.name FROM undo_created_channels u JOIN parameters p ON p.id=u.parameter_id WHERE u.token=?',(token,)).fetchone()
+                if row:
+                    pid,name=row
+                    for table in ('channel_chunks','channel_meta','timeseries'):
+                        conn.execute(f'DELETE FROM {table} WHERE parameter_id=?',(pid,))
+                    conn.execute('DELETE FROM parameters WHERE id=?',(pid,))
+                    conn.execute('DELETE FROM undo_created_channels WHERE token=?',(token,))
+                    return dict(kind='created_channel',parameter=name)
+            if 'undo_log_actions' in tables:
+                receipt=conn.execute('SELECT kind,payload FROM undo_log_actions WHERE token=?',(token,)).fetchone()
+                if receipt:
+                    kind, encoded=receipt
+                    row=tuple(json.loads(encoded))
+                    current=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(row[0],)).fetchone()
+                    if kind=='created_log':
+                        if current!=row:
+                            raise ValueError('Time Log was changed or removed; cannot undo safely.')
+                        conn.execute('DELETE FROM time_segments WHERE id=?',(row[0],))
+                    elif kind=='deleted_log':
+                        if current is not None:
+                            raise ValueError('Time Log ID is already in use; cannot restore safely.')
+                        conn.execute('INSERT INTO time_segments(id,name,start,end,color,chart_ids) VALUES (?,?,?,?,?,?)',row)
+                    else:
+                        raise ValueError('Unknown undo operation.')
+                    conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
+                    return dict(kind=kind,id=row[0])
+            raise ValueError('Undo receipt is no longer valid for this dataset.')

@@ -55,6 +55,18 @@ def align_values(reference_time, source_time, source_values, policy='linear', ma
     return result
 
 
+def save_analysis_channel(payload, name, time, values):
+    """Tracked creations never overwrite a pre-existing channel."""
+    if payload.get('track_undo') is not True:
+        save_timeseries_data(name, time, values, 0)
+        return {}
+    import secrets
+    token = secrets.token_urlsafe(32)
+    with channel_writer(DB_PATH, name, undo_token=token) as writer:
+        writer.append(time, values)
+    return {'undo_token': token}
+
+
 def filter_channel(payload):
     parameter = payload.get('parameter')
     filter_type = payload.get('filter_type')
@@ -82,9 +94,9 @@ def filter_channel(payload):
         name = f"{parameter}_RMS_{params['window_size']}window"
     else:
         raise ValueError(f'Unknown filter type: {filter_type}')
-    save_timeseries_data(name, time, np.asarray(filtered, dtype=np.float64), 0)
     info = get_filter_info(filter_type, {**params, 'time_data': time.tolist()})
-    return {'parameter': name, 'filter_info': {'type': filter_type,
+    receipt = save_analysis_channel(payload, name, time, np.asarray(filtered, dtype=np.float64))
+    return {**receipt, 'parameter': name, 'filter_info': {'type': filter_type,
             'parameters': params, **info}, 'refresh_parameters': True}
 
 
@@ -111,8 +123,8 @@ def derived_channel(payload):
             values_by_name[parameter] = align_values(reference_time, time, values,
                                                      policy, max_gap)
     result = execute_derived_parameter(code, values_by_name)
-    save_timeseries_data(name, reference_time, result, 0)
-    return {'message': 'Derived parameter created successfully', 'parameter': name,
+    receipt = save_analysis_channel(payload, name, reference_time, result)
+    return {**receipt, 'message': 'Derived parameter created successfully', 'parameter': name,
             'alignment': policy}
 
 
@@ -165,7 +177,9 @@ def unit_convert_channel(payload):
     source_scale, source_offset = units[source_unit]
     target_scale, target_offset = units[target_unit]
     converted_count = 0
-    with channel_writer(DB_PATH, target) as writer:
+    import secrets
+    token = secrets.token_urlsafe(32) if payload.get('track_undo') is True else None
+    with channel_writer(DB_PATH, target, undo_token=token) as writer:
         for time, values in iter_chunks(DB_PATH, source):
             base_values = np.asarray(values, dtype=np.float64) * source_scale + source_offset
             converted = (base_values - target_offset) / target_scale
@@ -176,6 +190,7 @@ def unit_convert_channel(payload):
         'source_parameter': source, 'quantity': quantity,
         'source_unit': source_unit, 'target_unit': target_unit,
         'sample_count': converted_count, 'refresh_parameters': True,
+        **({'undo_token': token} if token else {}),
     }
 
 

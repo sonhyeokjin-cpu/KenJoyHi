@@ -34,6 +34,9 @@ def ensure_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS chunks_time
             ON channel_chunks(parameter_id, start, end);
+        CREATE TABLE IF NOT EXISTS undo_created_channels (
+            token TEXT PRIMARY KEY, parameter_id INTEGER UNIQUE NOT NULL
+        );
     ''')
     columns = {row[1] for row in conn.execute('PRAGMA table_info(channel_meta)')}
     migrations = {
@@ -63,12 +66,15 @@ def validate_arrays(time, values):
 
 
 class ChannelWriter:
-    def __init__(self, conn, name):
+    def __init__(self, conn, name, create_only=False):
         if not isinstance(name, str) or not name.strip():
             raise ValueError('A channel name is required')
         self.conn = conn
+        if create_only and conn.execute('SELECT 1 FROM parameters WHERE name=?', (name,)).fetchone():
+            raise ValueError(f'Parameter already exists: {name}. Choose a new name; Undo cannot overwrite an existing channel.')
         conn.execute('INSERT OR IGNORE INTO parameters(name) VALUES (?)', (name,))
         self.pid = conn.execute('SELECT id FROM parameters WHERE name=?', (name,)).fetchone()[0]
+        conn.execute('DELETE FROM undo_created_channels WHERE parameter_id=?', (self.pid,))
         for table in ('channel_chunks', 'channel_meta', 'timeseries'):
             conn.execute(f'DELETE FROM {table} WHERE parameter_id=?', (self.pid,))
         self.count = 0
@@ -132,14 +138,17 @@ class ChannelWriter:
 
 
 @contextmanager
-def channel_writer(path, name):
+def channel_writer(path, name, undo_token=None):
     conn = sqlite3.connect(path)
     try:
         ensure_schema(conn)
         conn.execute('BEGIN IMMEDIATE')
-        writer = ChannelWriter(conn, name)
+        writer = ChannelWriter(conn, name, create_only=undo_token is not None)
         yield writer
         writer.finish()
+        if undo_token is not None:
+            conn.execute('INSERT INTO undo_created_channels(token,parameter_id) VALUES (?,?)', (undo_token,writer.pid))
+            conn.execute('DELETE FROM undo_created_channels WHERE rowid NOT IN (SELECT rowid FROM undo_created_channels ORDER BY rowid DESC LIMIT 100)')
         conn.commit()
     except BaseException:
         conn.rollback()
