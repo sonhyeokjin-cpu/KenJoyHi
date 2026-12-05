@@ -144,6 +144,24 @@ CORS(app)
 from backend.code_plotting import register_plotting
 register_plotting(app)
 
+# Serialize replacement/export/configuration requests within this local server.
+from threading import Lock
+from flask import g
+_dataset_workflow_lock = Lock()
+
+@app.before_request
+def guard_dataset_workflow():
+    if request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/export_database', '/api/save_database'):
+        if not _dataset_workflow_lock.acquire(blocking=False):
+            return jsonify(error='Another database operation is in progress.'), 409
+        g.dataset_workflow_locked = True
+
+@app.teardown_request
+def release_dataset_workflow(error):
+    if getattr(g, 'dataset_workflow_locked', False):
+        g.dataset_workflow_locked = False
+        _dataset_workflow_lock.release()
+
 # 지연 로딩을 위한 모듈 캐시
 _module_cache = {}
 
@@ -1468,176 +1486,17 @@ def save_config_file():
 
 @app.route('/api/config/apply', methods=['POST'])
 def apply_config():
-    """Configuration을 적용합니다."""
-    db_module = None # Initialize to avoid unbound variable warning
-    def process_formula(formula):
-        formula = (formula or '').strip()
-        if not formula:
-            return ''
-        # 이미 result=로 시작하면 그대로, 아니면 자동으로 붙임
-        if not re.match(r'^\s*result\s*=.*', formula, re.IGNORECASE):
-            return f'result = {formula}'
-        return formula
-
+    from backend.configuration import apply_configuration
     try:
-        data = request.get_json(silent=True)
-        if not data or 'config_data' not in data:
-            return jsonify({'error': 'No configuration data provided'}), 400
-        
-        config_data = data['config_data']
-        if not isinstance(config_data, list):
-            return jsonify({'error': 'Invalid configuration data format'}), 400
-        
-        # Configuration 데이터를 데이터베이스에 저장
-        db_module = get_backend_module('db')
-        derived_module = get_backend_module('derived')
-        np = get_numpy()
-        
-        try:
-            # Configuration 데이터 저장
-            db_module['save_parameter_config'](config_data)
-            
-            # Derived 파라미터 생성
-            for config in config_data:
-                formula = process_formula(config.get('formula', ''))
-                param_type = config.get('type', 'Raw')
-                param_name = config.get('parameter_name', '')
-                custom_py_content = config.get('custom_py_content', '')
-                
-                # Derived 파라미터 생성 (Formula 또는 Custom(.py) 사용)
-                if param_type == 'Derived' and param_name:
-                    if formula and not custom_py_content:
-                        # Formula 사용
-                        logger.info(f"Processing Derived parameter with formula: {param_name}")
-                        logger.info(f"Formula: {formula}")
-                        
-                        # Formula에서 사용된 파라미터 추출 (함수명, 키워드 제외)
-                        python_keywords = {'and', 'as', 'assert', 'break', 'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield', 'True', 'False', 'None'}
-                        common_functions = {'result', 'np', 'mean', 'std', 'min', 'max', 'sum', 'len', 'abs', 'round', 'int', 'float', 'str', 'list', 'dict', 'set', 'tuple', 'range', 'enumerate', 'zip', 'map', 'filter', 'sorted', 'reversed', 'any', 'all', 'print', 'input', 'open', 'close', 'read', 'write', 'append', 'extend', 'insert', 'remove', 'pop', 'clear', 'copy', 'count', 'index', 'reverse', 'sort', 'keys', 'values', 'items', 'get', 'update', 'setdefault', 'popitem', 'clear', 'copy', 'fromkeys', 'add', 'discard', 'union', 'intersection', 'difference', 'symmetric_difference', 'issubset', 'issuperset', 'isdisjoint'}
-                        
-                        # 변수명 패턴으로 추출 (단, 키워드나 함수명 제외)
-                        all_matches = re.findall(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\b', formula)
-                        used_params = []
-                        for match in all_matches:
-                            if (match not in python_keywords and 
-                                match not in common_functions and 
-                                not match.startswith('__') and  # 내장 속성 제외
-                                match != param_name):  # 자기 자신 제외
-                                used_params.append(match)
-                        
-                        logger.info(f"Extracted parameters from formula: {used_params}")
-                        
-                        # DB에 존재하는 파라미터만 사용
-                        all_params = db_module['get_parameters']()
-                        logger.info(f"Available parameters in DB: {all_params}")
-                        used_params = [p for p in set(used_params) if p in all_params]
-                        logger.info(f"Valid parameters for derived calculation: {used_params}")
-                        
-                        if used_params:
-                            # 파라미터 데이터 준비
-                            parameter_data = {}
-                            for p in used_params:
-                                param_data = db_module['get_timeseries_data'](p, -np.inf, np.inf)
-                                if param_data and param_data['value']:
-                                    parameter_data[p] = param_data['value']
-                                    logger.info(f"Loaded data for parameter {p}: {len(param_data['value'])} points")
-                            
-                            if parameter_data:
-                                try:
-                                    logger.info(f"Executing derived parameter formula for {param_name}")
-                                    result = derived_module['execute_derived_parameter'](formula, parameter_data)
-                                    logger.info(f"Formula execution successful, result length: {len(result)}")
-                                    
-                                    # 기준 시간은 첫 번째 사용 파라미터의 time
-                                    time_data = db_module['get_timeseries_data'](used_params[0], -np.inf, np.inf)['time']
-                                    logger.info(f"Using time data from {used_params[0]}: {len(time_data)} points")
-                                    
-                                    # DB에 저장
-                                    db_module['save_timeseries_data'](param_name, time_data, result, 0)
-                                    logger.info(f"Successfully created derived parameter: {param_name}")
-                                    
-                                    # 저장 후 파라미터 목록 확인
-                                    updated_params = db_module['get_parameters']()
-                                    logger.info(f"Parameters after saving {param_name}: {updated_params}")
-                                    
-                                except Exception as e:
-                                    logger.error(f"Error creating derived parameter {param_name}: {str(e)}")
-                                    logger.error(traceback.format_exc())
-                            else:
-                                logger.warning(f"No valid parameter data found for derived parameter: {param_name}")
-                        else:
-                            logger.warning(f"No valid parameters found in formula for: {param_name}, formula: {formula}")
-                    
-                    elif custom_py_content and not formula:
-                        # Custom(.py) 파일 사용
-                        logger.info(f"Processing Derived parameter with custom .py file: {param_name}")
-                        logger.info(f"Custom .py content length: {len(custom_py_content)}")
-                        
-                        try:
-                            # Custom .py 파일에서 파라미터 추출
-                            all_params = db_module['get_parameters']()
-                            used_params = extract_parameters_from_custom_py(custom_py_content, all_params)
-                            logger.info(f"Extracted parameters from custom .py: {used_params}")
-                            
-                            if used_params:
-                                # 파라미터 데이터 준비
-                                parameter_data = {}
-                                for p in used_params:
-                                    param_data = db_module['get_timeseries_data'](p, -np.inf, np.inf)
-                                    if param_data and param_data['value']:
-                                        parameter_data[p] = param_data['value']
-                                        logger.info(f"Loaded data for parameter {p}: {len(param_data['value'])} points")
-                                
-                                if parameter_data:
-                                    try:
-                                        logger.info(f"Executing custom .py code for {param_name}")
-                                        result = derived_module['execute_derived_parameter'](custom_py_content, parameter_data)
-                                        logger.info(f"Custom .py execution successful, result length: {len(result)}")
-                                        
-                                        # 기준 시간은 첫 번째 사용 파라미터의 time
-                                        time_data = db_module['get_timeseries_data'](used_params[0], -np.inf, np.inf)['time']
-                                        logger.info(f"Using time data from {used_params[0]}: {len(time_data)} points")
-                                        
-                                        # DB에 저장
-                                        db_module['save_timeseries_data'](param_name, time_data, result, 0)
-                                        logger.info(f"Successfully created derived parameter from custom .py: {param_name}")
-                                        
-                                        # 저장 후 파라미터 목록 확인
-                                        updated_params = db_module['get_parameters']()
-                                        logger.info(f"Parameters after saving {param_name}: {updated_params}")
-                                        
-                                    except Exception as e:
-                                        logger.error(f"Error creating derived parameter from custom .py {param_name}: {str(e)}")
-                                        logger.error(traceback.format_exc())
-                                else:
-                                    logger.warning(f"No valid parameter data found for custom .py derived parameter: {param_name}")
-                            else:
-                                logger.warning(f"No valid parameters found in custom .py for: {param_name}")
-                                
-                        except Exception as e:
-                            logger.error(f"Error processing custom .py file for {param_name}: {str(e)}")
-                            logger.error(traceback.format_exc())
-                    
-                    elif formula and custom_py_content:
-                        logger.warning(f"Both formula and custom .py content provided for {param_name}. Skipping.")
-                    else:
-                        logger.warning(f"No formula or custom .py content provided for derived parameter: {param_name}")
-            
-            logger.info(f"Applied configuration for {len(config_data)} parameters (including derived)")
-            return jsonify({
-                'success': True, 
-                'message': f'Configuration applied to {len(config_data)} parameters',
-                'refresh_parameters': True  # 파라미터 리스트 갱신을 위한 플래그 추가
-            })
-            
-        except Exception as e:
-            logger.error(f"Database error while applying config: {str(e)}")
-            return jsonify({'error': f'Database error: {str(e)}'}), 500
-        
-    except Exception as e:
-        logger.error(f"Error applying config: {str(e)}")
-        logger.error(traceback.format_exc())
-        return jsonify({'error': str(e)}), 500
+        payload = request.get_json(silent=True) or {}
+        result = apply_configuration(payload.get('config_data'), payload.get('alignment', 'linear'),
+                                     get_parameters, load_parameter_config, save_parameter_config, derived_channel)
+        return jsonify(result), 200 if result['success'] else 422
+    except ValueError as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    except Exception as exc:
+        logger.exception("Configuration apply failed")
+        return jsonify(success=False, error=str(exc)), 500
 
 @app.route('/api/config/load', methods=['GET'])
 def load_config():
