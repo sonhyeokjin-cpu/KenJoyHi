@@ -6,7 +6,7 @@ function runControlTests(source, uplotSource) {
         return source.slice(i,e+2);
     };
     const uPlot=new Function(uplotSource+'\nreturn uPlot;')();
-    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
+    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','formatLogTime','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
     const env=new Function('uPlot','document','window','innerWidth','innerHeight',
         'const referenceLinePatterns={solid:[],dashed:[8,4],dotted:[2,4],dashdot:[],dashdotdot:[]}; let charts=[],isFixedScale=false,selectedCell=null,isEditing=false,configBusy=false,configData=[]; const configEditorVisible=()=>true; const startCellEditing=()=>{started++;};const clearSelection=()=>{};const selectCell=()=>{};const updateCellDisplay=()=>{};let started=0;\n'+
         helpers.map(extract).join('\n')+
@@ -52,6 +52,16 @@ function runControlTests(source, uplotSource) {
     check(f.visibleTimeLogs(logs,chart,0,10,false).map(x=>x.name).join(',')==='all,selected','OFF shows only visible in-range logs');
     check(f.visibleTimeLogs(logs,chart,0,10,true).length===0,'ON hides all log annotations');
     check(logs.length===4&&f.visibleTimeLogs(logs,chart,0,10,false).length===2,'OFF restores same logs without mutating data');
+    check(f.formatLogTime(12.345,false,0)==='12.345 s','raw seconds retain precision');
+    check(f.formatLogTime(12.345,true,36000)==='10:00:12.3','IRIG tenths display');
+    check(f.formatLogTime(0,true,86399.96)==='D+1 00:00:00.0','rounding over midnight');
+    check(f.formatLogTime(2.5,true,86399)==='D+1 00:00:01.5','midnight crossing');
+    check(f.formatLogTime(86402,true,0)==='D+1 00:00:02.0','full day crossing');
+    check(f.formatLogTime(1,true,null)==='IRIG unavailable','missing clock not invented');
+    check(f.formatLogTime('',true,0)==='—','empty input not converted to zero');
+    check(f.formatLogTime(0,true,0)==='00:00:00.0','zero time valid');
+    check(source.includes('let logIrigTime = false;'),'independent popup default');
+    check(source.includes('start: Number(startInput.value)')&&source.includes('const start = Number(btn.dataset.start)'),'save and move keep seconds');
     check(source.includes('let hideAllLogs = false;'),'default hide OFF');
     check(!source.includes('show-segments-toggle'),'remove conflicting legacy show toggle');
     check(source.includes('const segments = visibleTimeLogs(timeSegments, chart, min, max, hideAllLogs);'),'both annotation layers use visibility gate');

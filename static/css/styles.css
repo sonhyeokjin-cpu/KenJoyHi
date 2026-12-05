@@ -2794,15 +2794,15 @@ th {
     font-size: 11px;
 }
 
-/* FFT workspace modal ------------------------------------------------------ */
-#fft-popup {
+/* Shared analysis workspace modals ------------------------------------------------------ */
+:is(#fft-popup, #scatter-popup, #time-segment-popup) {
     padding: 8px;
     box-sizing: border-box;
     background: rgba(5, 11, 21, 0.78);
     backdrop-filter: blur(3px);
 }
 
-#fft-popup .popup-content {
+:is(#fft-popup, #scatter-popup, #time-segment-popup) .popup-content {
     width: min(960px, calc(100vw - 16px));
     height: min(720px, calc(100vh - 16px));
     max-width: 960px;
@@ -2818,7 +2818,7 @@ th {
     box-shadow: 0 24px 70px rgba(2, 8, 23, 0.42);
 }
 
-#fft-popup .popup-header {
+:is(#fft-popup, #scatter-popup, #time-segment-popup) .popup-header {
     min-height: 52px;
     flex: 0 0 52px;
     margin: 0;
@@ -2827,13 +2827,13 @@ th {
     background: linear-gradient(135deg, #0d1726 0%, #16263b 100%);
 }
 
-#fft-popup .popup-header h3 {
+:is(#fft-popup, #scatter-popup, #time-segment-popup) .popup-header h3 {
     color: #f4f8fc;
     font: 600 16px/1.2 Inter, 'Segoe UI', sans-serif;
     letter-spacing: 0.01em;
 }
 
-#fft-popup .close-btn {
+:is(#fft-popup, #scatter-popup, #time-segment-popup) .close-btn {
     width: 32px;
     height: 32px;
     display: grid;
@@ -2845,13 +2845,13 @@ th {
     line-height: 1;
 }
 
-#fft-popup .close-btn:hover {
+:is(#fft-popup, #scatter-popup, #time-segment-popup) .close-btn:hover {
     border-color: #40566f;
     background: rgba(255, 255, 255, 0.06);
     color: #ffffff;
 }
 
-#fft-chart {
+:is(#fft-chart, #scatter-chart) {
     width: 100% !important;
     height: auto !important;
     min-height: 0;
@@ -2862,13 +2862,56 @@ th {
     overflow: auto;
 }
 
-#fft-chart > .uplot {
+:is(#fft-chart, #scatter-chart) > .uplot {
     margin: 0 auto;
 }
 
-#fft-chart .u-legend {
+:is(#fft-chart, #scatter-chart) .u-legend {
     padding-bottom: 8px;
 }
+
+
+/* The log dialog shares FFT chrome but is sized to its form/list, not a chart. */
+#time-segment-popup .popup-content {
+    width: min(590px, calc(100vw - 16px));
+    height: auto;
+    max-width: 590px;
+    max-height: calc(100vh - 16px);
+    color: #24364b;
+}
+#time-segment-popup .time-log-format-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 10px 18px; border-bottom: 1px solid #dbe4ee; background: #eef3f8;
+    font: 12px/1.4 Inter, 'Segoe UI', sans-serif;
+}
+#time-segment-popup .time-log-format-option { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+#time-segment-popup .time-log-format-option .toggle-switch { width: 34px; height: 18px; }
+#time-segment-popup .time-log-format-option .toggle-slider:before { width: 12px; height: 12px; }
+#time-segment-popup .time-log-format-option input:checked + .toggle-slider:before { transform: translateX(16px); }
+#time-segment-popup .time-log-format-option input:focus-visible + .toggle-slider { outline: 2px solid #0284c7; outline-offset: 2px; }
+#time-segment-popup #log-time-format-status { color: #52667b; overflow-wrap: anywhere; }
+#time-segment-popup .time-log-body { min-height: 0; overflow: auto; padding: 18px; background: #fff; }
+#time-segment-popup .time-log-body .form-group { margin: 0 0 14px; min-width: 0; }
+#time-segment-popup .time-log-body .form-group label { color: #334b63; font-size: 12px; font-weight: 600; }
+#time-segment-popup .time-log-body .form-group input { box-sizing: border-box; color: #22364c; border-color: #c4d0dc; min-width: 0; background: #fff; }
+#time-segment-popup .time-log-time-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+#time-segment-popup .time-log-seconds { display: flex; align-items: center; gap: 6px; }
+#time-segment-popup .time-log-seconds span { font-size: 12px; color: #52667b; }
+#time-segment-popup .log-irig-value { display: block; font: 600 14px/1.4 Consolas,monospace; color: #0c638b; padding: 7px 8px; border-radius: 4px; background: #edf6fb; margin-bottom: 5px; overflow-wrap: anywhere; }
+#time-segment-popup .log-irig-value[hidden] { display: none; }
+#time-segment-popup .time-log-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+#time-segment-popup .time-log-actions button { background: #087da0; border-color: #087da0; color: white; }
+#time-segment-popup .segment-list { display: flex; flex-direction: column; gap: 8px; }
+#time-segment-popup .segment-item { display: flex; align-items: stretch; gap: 8px; }
+#time-segment-popup .segment-select-btn { flex: 1; min-width: 0; display: flex; gap: 4px; flex-direction: column; align-items: flex-start; padding: 10px 12px; background: #f4f7fb; border: 1px solid #cbd6e2; color: #24364b; text-align: left; overflow-wrap: anywhere; }
+#time-segment-popup .segment-select-btn:hover { background: #e8f2fa; border-color: #6c9cc2; }
+#time-segment-popup .segment-log-name { font-weight: 600; max-width: 100%; }
+#time-segment-popup .segment-log-range { font: 12px/1.5 Consolas,monospace; color: #52667b; white-space: normal; max-width: 100%; }
+#time-segment-popup .segment-delete-btn { align-self: center; background: #fff; color: #b42318; border: 1px solid #e6b8b4; padding: 7px 10px; }
+#scatter-popup .scatter-statistics { flex: 0 0 auto; border-top: 1px solid #dbe4ee; background: #f4f7fb; padding: 12px 18px; color: #24364b; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; max-height: 24vh; overflow: auto; }
+#scatter-popup .scatter-statistics h4 { font-size: 12px; margin: 0; color: #334b63; }
+#scatter-popup .scatter-statistics p { font: 12px/1.4 Consolas,monospace; margin: 0; overflow-wrap: anywhere; }
+@media(max-width: 440px) { #time-segment-popup .time-log-time-grid { grid-template-columns: 1fr; } }
 
 /* BIT Extractor: match the dark instrument-panel visual language of the app. */
 #bit-extractor-popup {
