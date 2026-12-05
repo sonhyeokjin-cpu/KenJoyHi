@@ -6,7 +6,7 @@
     <title>WaveLab</title>
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261205-analysis-modal-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261205-analysis-modal-v2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
     <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/html2canvas.min.js') }}"></script>
@@ -1573,7 +1573,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261205-time-log-irig-v3') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261205-time-log-dual-v4') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2379,14 +2379,8 @@
                 <button type="button" class="close-btn" aria-label="Close Time Log">&times;</button>
             </div>
             <div class="time-log-format-bar">
-                <label class="time-log-format-option">
-                    <span class="toggle-switch">
-                        <input type="checkbox" id="log-irig-time-toggle" aria-label="IRIG Time Format">
-                        <span class="toggle-slider"></span>
-                    </span>
-                    <span>IRIG Time Format</span>
-                </label>
-                <span id="log-time-format-status" role="status">Dataset-relative seconds</span>
+                <strong>IRIG Time / Dataset-relative seconds</strong>
+                <span id="log-time-format-status" role="status">Source clock · HH:MM:SS.ffffff</span>
             </div>
             <div class="time-log-body">
             <form id="time-segment-form">
@@ -2396,16 +2390,21 @@
                 </div>
                 <div class="time-log-time-grid">
                     <div class="form-group">
-                        <label for="segment-start">Start time</label>
-                        <output id="log-irig-start" class="log-irig-value" for="segment-start" hidden></output>
+                        <div class="time-log-bound-title">Start time</div>
+                        <label class="time-log-field-label" for="log-irig-start">IRIG Time</label>
+                        <input type="text" id="log-irig-start" class="log-irig-value" placeholder="HH:MM:SS.ffffff" autocomplete="off" spellcheck="false" aria-describedby="log-time-format-status log-irig-hint" aria-label="Start IRIG time">
+                        <label class="time-log-field-label" for="segment-start">Seconds (s)</label>
                         <div class="time-log-seconds"><input type="number" id="segment-start" name="segment-start" step="any" required aria-label="Start time (dataset-relative seconds)"><span>s</span></div>
                     </div>
                     <div class="form-group">
-                        <label for="segment-end">End time</label>
-                        <output id="log-irig-end" class="log-irig-value" for="segment-end" hidden></output>
+                        <div class="time-log-bound-title">End time</div>
+                        <label class="time-log-field-label" for="log-irig-end">IRIG Time</label>
+                        <input type="text" id="log-irig-end" class="log-irig-value" placeholder="HH:MM:SS.ffffff" autocomplete="off" spellcheck="false" aria-describedby="log-time-format-status log-irig-hint" aria-label="End IRIG time">
+                        <label class="time-log-field-label" for="segment-end">Seconds (s)</label>
                         <div class="time-log-seconds"><input type="number" id="segment-end" name="segment-end" step="any" required aria-label="End time (dataset-relative seconds)"><span>s</span></div>
                     </div>
                 </div>
+                <small id="log-irig-hint" class="time-log-hint">Edit either format; the other updates automatically. Use D+1 HH:MM:SS.ffffff for the next day (no prefix = source start day).</small>
                 <div class="form-group">
                     <label for="segment-color-tile">Log Color:</label>
                     <input type="hidden" id="segment-color" value="#808080">
