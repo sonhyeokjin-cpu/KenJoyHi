@@ -4706,6 +4706,7 @@ async function restoreChartLayout(chartLayout) {
 // Configuration Editor 관련 코드
 let configData = []; // editor draft, independent from applied window.configData
 let configGeneration=0, configEditorRequest=0, configBusy=false, spreadsheetReady=false;
+let configDraftSignature='';
 function configEditorVisible(){return document.getElementById('config-editor-popup')?.style.display==='block';}
 function isTextEditingTarget(target){return Boolean(target?.closest?.('input, textarea, select, [contenteditable], .monaco-editor'));}
 function resetConfigurationForDataset(){
@@ -4808,7 +4809,7 @@ function resetConfigEditor() {
     document.getElementById('config-load-options').style.display='block';
     document.getElementById('config-file-input').value='';
     document.getElementById('save-config-modal').style.display='none';
-    configData=[];window.missingParameters=[];window.notInDbParameters=[];
+    configData=[];configDraftSignature='';window.missingParameters=[];window.notInDbParameters=[];
     window.lineColors=Array(6).fill('#ddd');
     document.getElementById('config-table-body').replaceChildren();
     hideLineColorPalette();updateLineColorBars();
@@ -4817,8 +4818,11 @@ function resetConfigEditor() {
 // Configuration Editor 숨기기
 function hideConfigEditor(force=false) {
     if(configBusy&&!force)return;
+    if(force)cancelCellEditing();else {
+        commitConfigCell();
+        if(configDraftSignature&&JSON.stringify(configData)!==configDraftSignature&&!confirm('Close Configuration Editor? Unapplied changes will be discarded.'))return;
+    }
     ++configEditorRequest;
-    if(force)cancelCellEditing();else commitConfigCell();
     clearSelection();
     document.getElementById('config-editor-popup').style.display='none';
     document.getElementById('save-config-modal').style.display='none';
@@ -4902,6 +4906,7 @@ async function handleConfigFileUpload(event) {
 
 // Config 테이블 표시
 function showConfigTable() {
+    configDraftSignature=JSON.stringify(configData);
     document.getElementById('config-load-options').style.display = 'none';
     clearSelection();
     document.getElementById('config-table-section').style.display = 'block';
@@ -5474,6 +5479,7 @@ async function applyConfig() {
         updateAllChartTitles();
         applyFixedScaleToAllCharts();
         showNotification('Configuration applied; '+(result.created||[]).length+' derived parameter(s) created.');
+        configDraftSignature=JSON.stringify(configData);
         configBusy=false;hideConfigEditor();
     }catch(error){if(generation===configGeneration){updateSpreadsheetStatus(error.message);showNotification(error.message,'error');}}
     finally{configBusy=false;disabled.forEach(el=>el.disabled=false);}
