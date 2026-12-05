@@ -2953,27 +2953,9 @@ async function fetchChartData(parameter, start, end) {
 // FFT 분석 함수
 async function performFFTAnalysis(chartId) {
     const chart = charts.find(c => c.id === chartId);
-    if (!chart || chart.parameters.length !== 1) return;
-
-    try {
-        // 현재 보여지는 시간 영역대 가져오기
-        const currentScale = chart.plot.scales.x;
-        const start = currentScale.min;
-        const end = currentScale.max;
-
-        const fftResult = await runBackgroundJob('fft', {
-            parameter: chart.parameters[0], start, end
-        });
-        
-        // 먼저 팝업을 표시해야 실제 가용 크기를 기준으로 차트를 계산할 수 있다.
-        fftPopup.style.display = 'flex';
-        await new Promise(resolve => requestAnimationFrame(resolve));
-        createFFTChart(fftResult.frequencies, fftResult.magnitudes, chart.parameters[0]);
-    } catch (error) {
-        console.error('Error performing FFT analysis:', error);
-        const message = String(error.message || '알 수 없는 오류');
-        alert(message.startsWith('FFT 분석 오류:') ? message : `FFT 분석 오류: ${message}`);
-    }
+    if (!chart || chart.parameters.length !== 1 || !chart.plot) return;
+    const {min:start,max:end} = chart.plot.scales.x;
+    window.WaveLabExtendedAnalysis?.openFrequency({parameter:chart.parameters[0],start,end});
 }
 
 function simpleFFT(real, imag) {
@@ -3209,6 +3191,7 @@ fftBtn.addEventListener('click', () => {
 
 // FFT 팝업 닫기 버튼 이벤트
 document.querySelector('#fft-popup .close-btn').addEventListener('click', () => {
+    window.WaveLabExtendedAnalysis?.closeFrequency();
     fftPopup.style.display = 'none';
     if (fftChart) {
         fftChart.destroy();

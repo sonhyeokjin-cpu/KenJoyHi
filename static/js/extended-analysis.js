@@ -1,0 +1,217 @@
+(() => {
+'use strict';
+const $=id=>document.getElementById(id);
+const colors=['#2563eb','#ea580c','#0d9488'];
+let token='';
+async function api(path,body){
+ if(!token){const r=await fetch('/api/extended-analysis/session',{cache:'no-store'});if(!r.ok)throw Error('Analysis session unavailable');token=(await r.json()).token;}
+ const r=await fetch('/api/extended-analysis/'+path,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-WaveLab-Analysis-Token':token},body:JSON.stringify(body)});
+ const data=await r.json();if(!r.ok)throw Error(data.error||'Analysis request failed');return data;
+}
+function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
+function finiteRange(data){
+ let lo=Infinity,hi=-Infinity,max=0;
+ for(const d of data){max=Math.max(max,d.time.at(-1)||0);for(const v of d.values){if(v!==null&&Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}}}
+ if(!Number.isFinite(lo)){lo=0;hi=1;}
+ if(lo===hi){const p=Math.max(1,Math.abs(lo)*.01);lo-=p;hi+=p;}
+ return {lo,hi,max:Math.max(max,1e-6)};
+}
+// Independent native time arrays: use a uPlot axis/zoom canvas and draw each
+// series against its own X coordinates. No interpolation or union-grid allocation.
+function independentPlot(el,data,height,clock){
+ const {lo,hi,max}=finiteRange(data);
+ const opts={width:Math.max(300,el.clientWidth),height,
+  scales:{x:{time:false},y:{auto:false,range:()=>[lo,hi]}},
+  series:[{}, {paths:()=>null,points:{show:false}}],
+  legend:{show:false},cursor:{points:{show:false},drag:{x:true,y:false}},
+  axes:[{label:clock?'Source time (IRIG)':'Elapsed time (s)',size:42,values:(u,ticks)=>ticks.map(v=>clock?clock(v):Number(v.toPrecision(6)).toString())},{size:64}],
+  hooks:{draw:[u=>{
+    const ctx=u.ctx,b=u.bbox;ctx.save();ctx.beginPath();ctx.rect(b.left,b.top,b.width,b.height);ctx.clip();
+    data.forEach((d,i)=>{ctx.strokeStyle=colors[i%colors.length];ctx.lineWidth=Math.max(1,window.devicePixelRatio||1);ctx.beginPath();let open=false;
+      for(let j=0;j<d.time.length;j++){const x=d.time[j],y=d.values[j];if(y===null||!Number.isFinite(y)){open=false;continue;}
+        const px=u.valToPos(x,'x',true),py=u.valToPos(y,'y',true);if(open)ctx.lineTo(px,py);else{ctx.moveTo(px,py);ctx.lineTo(px+.01,py);open=true;}}
+      ctx.stroke();});ctx.restore();
+  }]}}
+ const plot=new uPlot(opts,[[0,max],[lo,hi]],el);
+ plot.setScale('y',{min:lo,max:hi});
+ plot.setScale('x',{min:0,max});
+ el.ondblclick=()=>plot.setScale('x',{min:0,max});
+ return {plot,el,height};
+}
+function sourceClock(d){
+ if(!Number.isFinite(d.clock_start)||!['epoch_microseconds','epoch','day_of_year_seconds'].includes(d.time_basis))return null;
+ const start=d.clock_start;
+ return x=>{
+  const seconds=start+x;
+  if(d.time_basis==='day_of_year_seconds'){
+   const ticks=Math.round(seconds*10),day=Math.floor(ticks/864000),v=((ticks%864000)+864000)%864000,p=n=>String(n).padStart(2,'0');
+   return String(day+1).padStart(3,'0')+' '+p(Math.floor(v/36000))+':'+p(Math.floor(v/600)%60)+':'+p(Math.floor(v/10)%60)+'.'+v%10;
+  }
+  const date=new Date(Math.round(seconds*10)*100);if(!Number.isFinite(date.valueOf()))return '--';
+  const day=Math.floor((Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())-Date.UTC(date.getUTCFullYear(),0,1))/86400000)+1;
+  return String(day).padStart(3,'0')+' '+date.toISOString().slice(11,21);
+ };
+}
+let cmpVersion=0,cmpBusy=false,scan=null,page=0,pageData=new Map(),chosen=new Map(),gridPlots=[],overlayPlot=null,channelNames=[];
+const pageSize=9;
+function cmpStatus(s){$('comparison-status').textContent=s;}
+function clearPlots(){
+ for(const p of gridPlots)p.plot.destroy();gridPlots=[];
+ if(overlayPlot){overlayPlot.plot.destroy();overlayPlot=null;}
+ $('comparison-grid').replaceChildren();$('comparison-overplot').replaceChildren();
+}
+function updateComparisonSelection(selection,id,data,checked){
+ if(checked){if(selection.has(id)||selection.size>=3)return false;selection.set(id,data);}
+ else selection.delete(id);
+ return true;
+}
+function syncSelection(replot=true){
+ $('comparison-selected').textContent=chosen.size+' / 3 selected';
+ $('comparison-clear').disabled=!chosen.size;
+ $('comparison-grid').querySelectorAll('input[type=checkbox]').forEach(c=>{const id=Number(c.dataset.index);c.checked=chosen.has(id);c.disabled=!c.checked&&chosen.size>=3;c.closest('.comparison-card').classList.toggle('selected',c.checked);});
+ if(!replot)return;
+ if(overlayPlot){overlayPlot.plot.destroy();overlayPlot=null;}
+ $('comparison-overplot').replaceChildren();$('comparison-legend').replaceChildren();
+ $('comparison-overlay').hidden=!chosen.size;
+ if(chosen.size){const data=[...chosen.values()];data.forEach((d,i)=>{const label=node('span','',d.name);label.style.color=colors[i];$('comparison-legend').append(label);});overlayPlot=independentPlot($('comparison-overplot'),data,280,null);}
+}
+function fillChannels(){
+ const filter=$('comparison-search').value.toLowerCase(),select=$('comparison-parameter'),previous=select.value;
+ select.replaceChildren();for(const name of channelNames.filter(n=>n.toLowerCase().includes(filter))){const o=node('option','',name);o.value=name;select.append(o);}
+ if([...select.options].some(o=>o.value===previous))select.value=previous;
+ $('comparison-folder').disabled=cmpBusy||!select.value;
+}
+function cmpControls(){
+ $('comparison-folder').disabled=cmpBusy||!$('comparison-parameter').value;
+ $('comparison-search').disabled=$('comparison-parameter').disabled=cmpBusy;
+ $('comparison-prev').disabled=cmpBusy||page===0;
+ $('comparison-next').disabled=cmpBusy||!scan||(page+1)*pageSize>=scan.matches.length;
+}
+function closeComparison(){
+ ++cmpVersion;cmpBusy=false;scan=null;chosen.clear();pageData.clear();clearPlots();$('comparison-popup').style.display='none';
+}
+$('data-comparison-btn').onclick=()=>{
+ if(cmpBusy)return;
+ channelNames=Array.isArray(parameters)?parameters.filter(n=>typeof n==='string'):[];
+ if(!channelNames.length){alert('Load a dataset first.');return;}
+ closeComparison();$('comparison-search').value='';fillChannels();$('comparison-results').hidden=true;$('comparison-popup').style.display='flex';cmpStatus('Select one exact parameter, then choose a folder.');
+};
+$('comparison-popup').querySelector('.close-btn').onclick=closeComparison;
+$('comparison-search').oninput=fillChannels;$('comparison-parameter').onchange=cmpControls;
+$('comparison-folder').onclick=async()=>{
+ if(cmpBusy)return;const name=$('comparison-parameter').value;if(!name)return;
+ const v=++cmpVersion;cmpBusy=true;cmpControls();cmpStatus('Choose the folder in the Windows folder dialog, then scanning labels…');
+ try{
+  const result=await api('scan',{parameter:name});if(v!==cmpVersion)return;
+  if(result.cancelled){cmpStatus('Folder selection cancelled.');return;}
+  scan=result;page=0;chosen.clear();pageData.clear();clearPlots();
+  $('comparison-results').hidden=false;
+  const errors=$('comparison-errors');errors.hidden=!result.errors.length;errors.querySelector('pre').textContent=result.errors.map(e=>e.name+': '+e.error).join('\n');
+  await loadPage(v);
+ }catch(e){if(v===cmpVersion)cmpStatus(e.message);}finally{if(v===cmpVersion){cmpBusy=false;cmpControls();}}
+};
+async function loadPage(v){
+ clearPlots();pageData.clear();syncSelection();
+ const first=page*pageSize,rows=scan.matches.slice(first,first+pageSize);
+ $('comparison-page').textContent=scan.matches.length?(first+1)+'–'+(first+rows.length)+' / '+scan.matches.length:'0 matches';
+ cmpStatus(scan.folder+' · '+scan.parameter+' · '+scan.matches.length+' matching / '+scan.total+' scanned · '+scan.errors.length+' unreadable');
+ for(const info of rows){
+  if(v!==cmpVersion)return;
+  const card=node('article','comparison-card'),header=node('header'),title=node('h4','',info.name+' · '+info.format),select=node('input');
+  select.type='checkbox';select.dataset.index=info.id;select.setAttribute('aria-label','Select '+info.name);select.disabled=true;header.append(title,select);
+  const meta=node('div','cmp-meta','Loading matching channel…'),target=node('div');card.append(header,meta,target);$('comparison-grid').append(card);
+  try{
+   const d=chosen.get(info.id)||await api('channel',{id:scan.id,index:info.id});if(v!==cmpVersion)return;
+   pageData.set(info.id,d);meta.textContent='IRIG: '+d.irig_start+' → '+d.irig_end+'\nSamples: '+d.count.toLocaleString()+' · displayed: '+d.displayed.toLocaleString();
+   gridPlots.push(independentPlot(target,[d],200,sourceClock(d)));select.disabled=false;
+   select.onchange=()=>{updateComparisonSelection(chosen,info.id,d,select.checked);syncSelection();};
+   syncSelection(false);
+  }catch(e){if(v!==cmpVersion)return;meta.textContent='Unable to plot: '+e.message;select.remove();}
+ }
+}
+async function navigate(delta){if(cmpBusy||!scan)return;page+=delta;const v=++cmpVersion;cmpBusy=true;cmpControls();try{await loadPage(v);}finally{if(v===cmpVersion){cmpBusy=false;cmpControls();}}}
+$('comparison-prev').onclick=()=>navigate(-1);$('comparison-next').onclick=()=>navigate(1);$('comparison-clear').onclick=()=>{chosen.clear();syncSelection();};
+let freqVersion=0,freqBusy=false,freqSource=null,freqResult=null,freqPlot=null,freqBounds=null;
+function freqStatus(s){$('freq-status').textContent=s;}
+function destroyFrequencyPlot(){if(freqPlot){freqPlot.destroy();freqPlot=null;}$('fft-chart').replaceChildren();}
+function closeFrequency(){++freqVersion;freqBusy=false;freqSource=null;freqResult=null;freqBounds=null;destroyFrequencyPlot();$('freq-peaks').replaceChildren();}
+function freqControls(){
+ const mode=$('freq-mode').value;
+ $('freq-segment').disabled=freqBusy||mode==='fft';
+ for(const id of ['freq-mode','freq-window','freq-dc','freq-run'])$(id).disabled=freqBusy;
+ for(const id of ['freq-min','freq-max','freq-range','freq-reset'])$(id).disabled=freqBusy||!freqResult;
+ $('freq-log').disabled=freqBusy||!freqResult||freqResult.mode==='spectrogram';
+ $('freq-rpm').disabled=$('freq-orders').disabled=freqBusy||!freqResult||freqResult.mode==='spectrogram';
+}
+function openFrequency(source){
+ if(freqBusy)return;
+ if(!Number.isFinite(source.start)||!Number.isFinite(source.end)||source.start>=source.end){alert('Select a valid chart time range.');return;}
+ closeFrequency();freqSource=source;$('fft-popup').style.display='flex';$('freq-mode').value='fft';$('freq-window').value='hann';$('freq-dc').checked=true;$('freq-log').checked=false;$('freq-rpm').value='';$('freq-min').value='0';$('freq-max').value='';runFrequency();
+}
+async function runFrequency(){
+ if(freqBusy||!freqSource)return;const v=++freqVersion;freqBusy=true;freqResult=null;freqBounds=null;destroyFrequencyPlot();$('freq-peaks').replaceChildren();freqControls();freqStatus('Analyzing raw samples…');
+ try{
+  const data=await api('spectrum',{...freqSource,mode:$('freq-mode').value,window:$('freq-window').value,remove_dc:$('freq-dc').checked,nperseg:Number($('freq-segment').value)});
+  if(v!==freqVersion)return;freqResult=data;freqBounds=[0,data.frequencies.at(-1)];$('freq-min').value='0';$('freq-max').value=String(freqBounds[1]);
+  freqStatus(freqSource.parameter+' · Fs '+data.sampling_frequency.toPrecision(7)+' Hz · Δf '+data.frequency_resolution.toPrecision(5)+' Hz · N '+data.sample_count.toLocaleString()+' · used '+data.used_start.toFixed(6)+'–'+data.used_end.toFixed(6)+' s\n'+data.normalization+(data.truncated?' · LIMIT: first 262,144 samples only; select a shorter interval for full coverage.':'')+(data.mode==='spectrogram'?' · hop '+data.hop+' samples':''));
+  renderFrequency();
+ }catch(e){if(v===freqVersion)freqStatus(e.message);}finally{if(v===freqVersion){freqBusy=false;freqControls();}}
+}
+function spectralRange(){
+ const f=freqResult.frequencies,v=freqResult.magnitudes,lo=freqBounds[0],hi=freqBounds[1],log=$('freq-log').checked;
+ const x=[],y=[];for(let i=0;i<f.length;i++){if(f[i]<lo||f[i]>hi)continue;x.push(f[i]);y.push(log&&v[i]<=0?null:v[i]);}return [x,y];
+}
+function harmonicMarks(u){
+ const rpm=Number($('freq-rpm').value),orders=Number($('freq-orders').value);
+ if(!Number.isFinite(rpm)||rpm<=0||!Number.isInteger(orders)||orders<1||orders>20)return;
+ const ctx=u.ctx,b=u.bbox,ratio=window.devicePixelRatio||1;
+ ctx.save();ctx.beginPath();ctx.rect(b.left,b.top,b.width,b.height);ctx.clip();ctx.strokeStyle='#a16207';ctx.fillStyle='#a16207';ctx.font=(11*ratio)+'px sans-serif';ctx.setLineDash([4*ratio,4*ratio]);let last=-Infinity;
+ for(let n=1;n<=orders;n++){const f=n*rpm/60;if(f<u.scales.x.min||f>u.scales.x.max)continue;const x=u.valToPos(f,'x',true);ctx.beginPath();ctx.moveTo(x,b.top);ctx.lineTo(x,b.top+b.height);ctx.stroke();if(x-last>40*ratio){ctx.fillText(n+'/rev',x+3*ratio,b.top+12*ratio);last=x;}}
+ ctx.restore();
+}
+function showPeaks(){
+ const el=$('freq-peaks');el.replaceChildren();
+ if(freqResult.mode==='spectrogram'){el.textContent='Spectrogram: color indicates PSD in dB re 1 unit²/Hz. No fixed-RPM markers or peak table in this mode.';return;}
+ const f=freqResult.frequencies,v=freqResult.magnitudes,p=[];
+ for(let i=1;i<f.length-1;i++)if(f[i]>=freqBounds[0]&&f[i]<=freqBounds[1]&&v[i]>v[i-1]&&v[i]>=v[i+1])p.push(i);
+ p.sort((a,b)=>v[b]-v[a]);const table=node('table');const head=node('tr');for(const title of ['Peak','Frequency (Hz)',freqResult.mode==='fft'?'Peak amplitude':'PSD (unit²/Hz)'])head.append(node('th','',title));table.append(head);
+ p.slice(0,10).forEach((i,j)=>{const tr=node('tr');for(const s of [j+1,f[i].toPrecision(7),v[i].toPrecision(7)])tr.append(node('td','',String(s)));table.append(tr);});
+ el.append(table);if(!p.length)el.append(node('div','','No interior local maxima in the selected frequency range.'));
+}
+function drawSpectrogram(el){
+ const d=freqResult,f=d.frequencies,ts=d.times,z=d.matrix;
+ const rows=f.map((v,i)=>v>=freqBounds[0]&&v<=freqBounds[1]?i:-1).filter(i=>i>=0);
+ if(!rows.length||!ts.length){el.textContent='No frequency bins in this range.';return;}
+ const w=Math.max(320,el.clientWidth-32),h=Math.max(180,el.clientHeight-36),canvas=node('canvas','spectrogram-canvas');
+ canvas.width=w;canvas.height=h;el.append(canvas);const ctx=canvas.getContext('2d');
+ const left=65,right=74,top=12,bottom=45,pw=w-left-right,ph=h-top-bottom;
+ const image=document.createElement('canvas');image.width=ts.length;image.height=rows.length;const ic=image.getContext('2d'),pixels=ic.createImageData(ts.length,rows.length);
+ let peak=-Infinity;for(const i of rows)for(const val of z[i])peak=Math.max(peak,val);
+ const floor=peak-80;const palette=[[20,15,70],[31,91,136],[32,157,139],[143,211,67],[253,231,37]];
+ function rgb(v){const q=Math.max(0,Math.min(1,(v-floor)/80))*4,i=Math.min(3,Math.floor(q)),k=q-i;return palette[i].map((a,j)=>Math.round(a+(palette[i+1][j]-a)*k));}
+ rows.slice().reverse().forEach((r,j)=>z[r].forEach((v,i)=>{const k=4*(j*ts.length+i);pixels.data.set([...rgb(v),255],k);}));
+ ic.putImageData(pixels,0,0);ctx.imageSmoothingEnabled=false;ctx.drawImage(image,left,top,pw,ph);
+ ctx.font='11px sans-serif';ctx.fillStyle='#24364b';ctx.strokeStyle='#52667b';
+ for(let i=0;i<=4;i++){const q=i/4,x=left+q*pw,y=top+(1-q)*ph;ctx.textAlign='right';ctx.fillText((f[rows[0]]+q*(f[rows.at(-1)]-f[rows[0]])).toPrecision(4),left-6,y+3);ctx.textAlign='center';ctx.fillText((ts[0]+q*(ts.at(-1)-ts[0])).toFixed(3),x,top+ph+16);}
+ ctx.strokeRect(left,top,pw,ph);ctx.textAlign='center';ctx.fillText('Dataset time (s)',left+pw/2,h-5);ctx.save();ctx.translate(12,top+ph/2);ctx.rotate(-Math.PI/2);ctx.fillText('Frequency (Hz)',0,0);ctx.restore();
+ for(let i=0;i<ph;i++){ctx.fillStyle='rgb('+rgb(peak-i/Math.max(1,ph-1)*80).join(',')+')';ctx.fillRect(w-55,top+i,12,1);}
+ ctx.fillStyle='#24364b';ctx.textAlign='left';ctx.fillText(peak.toFixed(0),w-39,top+10);ctx.fillText(floor.toFixed(0),w-39,top+ph);ctx.fillText('dB',w-55,h-5);
+}
+function renderFrequency(){
+ if(!freqResult)return;destroyFrequencyPlot();const el=$('fft-chart');
+ if(freqResult.mode==='spectrogram'){drawSpectrogram(el);showPeaks();return;}
+ const [x,y]=spectralRange();if(x.length<2||!y.some(Number.isFinite)){el.textContent='No plottable bins in this range (log scale excludes zero).';showPeaks();return;}
+ const size=()=>({width:Math.max(320,el.clientWidth-32),height:Math.max(180,el.clientHeight-85)});
+ freqPlot=new uPlot({...size(),scales:{x:{time:false},y:{distr:$('freq-log').checked?3:1}},series:[{label:'Hz'},{label:freqResult.mode==='fft'?'Peak amplitude':'PSD',stroke:'#2196f3',width:1}],axes:[{label:'Frequency (Hz)',size:42},{label:freqResult.mode==='fft'?'Amplitude (unit)':'PSD (unit²/Hz)',size:80}],hooks:{draw:[harmonicMarks]}},[x,y],el);
+ freqPlot.setScale('x',{min:freqBounds[0],max:freqBounds[1]});showPeaks();
+}
+$('freq-run').onclick=runFrequency;$('freq-mode').onchange=freqControls;
+$('freq-range').onclick=()=>{if(!freqResult)return;const a=Number($('freq-min').value),b=Number($('freq-max').value),max=freqResult.frequencies.at(-1);if(!$('freq-min').value||!$('freq-max').value||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>max){alert('Enter 0 ≤ From < To ≤ Nyquist frequency ('+max+' Hz).');return;}freqBounds=[a,b];renderFrequency();};
+$('freq-reset').onclick=()=>{if(freqResult){freqBounds=[0,freqResult.frequencies.at(-1)];$('freq-min').value='0';$('freq-max').value=String(freqBounds[1]);renderFrequency();}};
+$('freq-log').onchange=()=>renderFrequency();$('freq-rpm').onchange=$('freq-orders').onchange=()=>freqPlot?.redraw();
+let resizeFrame=0;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{
+ if($('comparison-popup').style.display==='flex'){for(const p of [...gridPlots,...(overlayPlot?[overlayPlot]:[])])p.plot.setSize({width:Math.max(300,p.el.clientWidth),height:p.height});}
+ if($('fft-popup').style.display==='flex'&&freqResult){if(freqResult.mode==='spectrogram')renderFrequency();else if(freqPlot){const el=$('fft-chart');freqPlot.setSize({width:Math.max(320,el.clientWidth-32),height:Math.max(180,el.clientHeight-85)});}}
+ });});
+window.WaveLabExtendedAnalysis={openFrequency,closeFrequency};
+})();

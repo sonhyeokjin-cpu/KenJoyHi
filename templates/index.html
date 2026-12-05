@@ -6,7 +6,7 @@
     <title>WaveLab</title>
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261205-analysis-modal-v2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261205-extended-analysis-v1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
     <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/html2canvas.min.js') }}"></script>
@@ -1251,6 +1251,7 @@
                 <div id="data-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">DATA</span>
                     <button id="quality-btn" class="btn">Data Quality</button>
+                    <button id="data-comparison-btn" class="btn" type="button">데이터 비교</button>
                     <button id="unit-convert-btn" class="btn disabled" disabled>단위환산</button>
                 </div>
                 <div id="alignment-toolbar-group" class="toolbar-group">
@@ -1509,10 +1510,48 @@
     <div id="fft-popup" class="popup" style="display: none;">
         <div class="popup-content fft-modal">
             <div class="popup-header">
-                <h3>FFT Analysis</h3>
+                <h3>Frequency Analysis · FFT / PSD / Spectrogram</h3>
                 <button class="close-btn">&times;</button>
             </div>
+            <div id="frequency-controls" class="ext-controls">
+                <label>Mode<select id="freq-mode"><option value="fft">FFT</option><option value="psd">PSD (Welch)</option><option value="spectrogram">Spectrogram</option></select></label>
+                <label>Window<select id="freq-window"><option value="hann">Hann</option><option value="hamming">Hamming</option><option value="boxcar">Rectangular</option></select></label>
+                <label><input type="checkbox" id="freq-dc" checked> Remove DC</label>
+                <label>Segment size<select id="freq-segment"><option>128</option><option>256</option><option>512</option><option selected>1024</option><option>2048</option><option>4096</option><option>8192</option></select></label>
+                <button type="button" class="btn primary" id="freq-run">Analyze</button>
+                <label>From (Hz)<input id="freq-min" type="number" min="0" step="any" value="0"></label>
+                <label>To (Hz)<input id="freq-max" type="number" min="0" step="any"></label>
+                <button type="button" class="btn" id="freq-range">Apply range</button>
+                <button type="button" class="btn" id="freq-reset">Full range</button>
+                <label><input type="checkbox" id="freq-log"> Log Y</label>
+                <label>RPM<input id="freq-rpm" type="number" min="0" step="any" placeholder="Optional"></label>
+                <label>Orders<input id="freq-orders" type="number" min="1" max="20" value="8"></label>
+            </div>
+            <div id="freq-status" class="ext-status" role="status"></div>
             <div id="fft-chart" class="fft-chart-shell"></div>
+            <div id="freq-peaks" class="ext-peaks"></div>
+        </div>
+    </div>
+
+    <!-- Read-only folder comparison -->
+    <div id="comparison-popup" class="popup" style="display:none">
+        <div class="popup-content comparison-modal" role="dialog" aria-modal="true" aria-labelledby="comparison-title">
+            <div class="popup-header"><h3 id="comparison-title">Data Comparison</h3><button type="button" class="close-btn" aria-label="Close comparison">&times;</button></div>
+            <div class="ext-controls">
+                <label>Search<input id="comparison-search" type="search" placeholder="Channel name"></label>
+                <label>Parameter<select id="comparison-parameter"></select></label>
+                <button id="comparison-folder" type="button" class="btn primary">폴더 선택</button>
+            </div>
+            <div id="comparison-status" class="ext-status" role="status"></div>
+            <div id="comparison-results" class="comparison-results" hidden>
+                <div class="ext-controls comparison-navigation">
+                    <button id="comparison-prev" type="button" class="btn">Previous</button><span id="comparison-page"></span><button id="comparison-next" type="button" class="btn">Next</button>
+                    <span id="comparison-selected"></span><button id="comparison-clear" type="button" class="btn">Clear selection</button>
+                </div>
+                <section id="comparison-overlay" class="comparison-overlay" hidden><h4>Overlay · Relative time (s)</h4><div id="comparison-legend" class="comparison-legend"></div><div id="comparison-overplot"></div></section>
+                <div id="comparison-grid" class="comparison-grid"></div>
+                <details id="comparison-errors" hidden><summary>Files that could not be read</summary><pre></pre></details>
+            </div>
         </div>
     </div>
 
@@ -1573,7 +1612,8 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261205-time-log-dual-v4') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261205-extended-analysis-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='1') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
