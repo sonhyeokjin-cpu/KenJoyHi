@@ -4,8 +4,7 @@ def register_extended_analysis(app):
     import secrets
     import threading
     from flask import Blueprint, jsonify, request
-    from .comparison import choose_folder, scan_folder, load_channel
-    from .spectral import spectrum_channel
+    from .comparison import choose_folder, scan_folder, load_channel, read_connection
     bp=Blueprint('extended_analysis',__name__,url_prefix='/api/extended-analysis')
     token=secrets.token_urlsafe(32)
     lock=threading.Lock()
@@ -42,10 +41,14 @@ def register_extended_analysis(app):
     def scan():
         payload=request.get_json(silent=True) or {}
         def run():
-            from .db import get_parameters
+            from contextlib import closing
+            from .db import DB_PATH
             name=payload.get('parameter')
-            if not isinstance(name,str) or name not in get_parameters():
+            if not isinstance(name,str) or not name:
                 raise ValueError('Select a channel from the current dataset.')
+            with closing(read_connection(DB_PATH)) as conn:
+                if not conn.execute('SELECT 1 FROM parameters WHERE name=? COLLATE BINARY',(name,)).fetchone():
+                    raise ValueError('Select a channel from the current dataset.')
             folder=choose_folder()
             if folder is None:
                 return dict(cancelled=True)
@@ -70,5 +73,6 @@ def register_extended_analysis(app):
         return execute(run)
     @bp.post('/spectrum')
     def spectrum():
+        from .spectral import spectrum_channel
         return execute(lambda:spectrum_channel(request.get_json(silent=True) or {}))
     app.register_blueprint(bp)

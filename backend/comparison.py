@@ -34,10 +34,12 @@ def choose_folder():
     hr = ole.CoInitializeEx(None, 2)
     if hr < 0:
         raise OSError('Unable to initialize Windows folder dialog.')
+    user = c.windll.user32
+    user.GetForegroundWindow.restype = w.HWND
     pidl = None
     try:
         buf = c.create_unicode_buffer(260)
-        info = BrowseInfo(None, None, c.cast(buf, w.LPWSTR),
+        info = BrowseInfo(user.GetForegroundWindow(), None, c.cast(buf, w.LPWSTR),
                           'Select the folder containing WaveLab DB / CSV / MATLAB files', 0x0041, None, 0, 0)
         pidl = shell.SHBrowseForFolderW(c.byref(info))
         if not pidl:
@@ -53,9 +55,13 @@ def choose_folder():
 
 def read_connection(path):
     conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=3)
-    conn.execute('PRAGMA query_only=ON')
-    conn.execute('PRAGMA trusted_schema=OFF')
-    return conn
+    try:
+        conn.execute('PRAGMA query_only=ON')
+        conn.execute('PRAGMA trusted_schema=OFF')
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 def csv_columns(path):
     import csv
@@ -129,6 +135,8 @@ def reduce_points(t, y, limit=PLOT_POINTS):
 def summarize(chunks):
     t = np.empty(0); y = np.empty(0); count = 0; first = last = None
     for ct, cy in chunks:
+        if np.asarray(ct).dtype.kind not in 'biuf' or np.asarray(cy).dtype.kind not in 'biuf':
+            raise ValueError('Only real numeric samples are supported.')
         ct = np.asarray(ct, dtype=np.float64).reshape(-1)
         cy = np.asarray(cy, dtype=np.float64).reshape(-1)
         if len(ct) != len(cy) or not np.isfinite(ct).all() or np.any(np.diff(ct) < 0):
@@ -202,6 +210,8 @@ def load_channel(path, name):
                 ts, ys = f[tn], f[yn]
                 if not isinstance(ts,h5py.Dataset) or not isinstance(ys,h5py.Dataset) or ts.size != ys.size:
                     raise ValueError('MATLAB channel must contain equal-length numeric vectors.')
+                if any(ds.dtype.kind not in 'biuf' or ds.is_virtual or ds.external for ds in (ts,ys)):
+                    raise ValueError('External, virtual or non-real HDF5 datasets are not supported.')
                 def chunks():
                     for i in range(0,ts.size,BLOCK):
                         end = min(i+BLOCK,ts.size)
@@ -218,5 +228,7 @@ def load_channel(path, name):
             t,y,n,first,last = summarize([(data[tn].reshape(-1)/1e6,data[yn].reshape(-1))])
         basis = 'epoch_microseconds'
     return dict(name=path.name, format=suffix[1:].upper(), count=n, displayed=len(t),
+                clock_start=clock_base+first if basis in ('epoch_microseconds','epoch','day_of_year_seconds') else None,
+                time_basis=basis,
                 irig_start=clock_label(clock_base+first,basis), irig_end=clock_label(clock_base+last,basis),
                 time=t.tolist(), values=[float(v) if np.isfinite(v) else None for v in y])

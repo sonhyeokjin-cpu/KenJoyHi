@@ -1,0 +1,111 @@
+"""Comparison and calibrated spectral regression cases (no GUI required)."""
+import tempfile
+import unittest
+from pathlib import Path
+import sqlite3
+import numpy as np
+import scipy.io
+import h5py
+from backend.comparison import scan_folder, load_channel, reduce_points, summarize, clock_label
+from backend.spectral import analyze, read_samples
+from backend.storage import channel_writer
+
+class ComparisonTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+
+    def test_exact_label_and_read_only(self):
+        p=self.root/'sample.csv'
+        p.write_text('Time,ACC-X,ACC_X\n001 23:59:59.500000,1,10\n002 00:00:00.000000,4,20\n002 00:00:00.500000,3,30\n',encoding='utf-8')
+        q=self.root/'other.csv'
+        q.write_text('Time,ACC_X\n001 00:00:00.000000,20\n',encoding='utf-8')
+        before=p.read_bytes()
+        matched,errors,total=scan_folder(self.root,'ACC-X')
+        self.assertEqual(matched,[p])
+        self.assertEqual(errors,[])
+        self.assertEqual(total,2)
+        d=load_channel(p,'ACC-X')
+        self.assertEqual(d['time'],[0,.5,1])
+        self.assertEqual(d['values'],[1,4,3])
+        self.assertEqual(d['irig_start'],'001 23:59:59.500000')
+        self.assertEqual(d['irig_end'],'002 00:00:00.500000')
+        self.assertEqual(p.read_bytes(),before)
+
+    def test_mat_both_conventions(self):
+        p=self.root/'v7.matlab'
+        scipy.io.savemat(p,{'A-X_time':np.array([1e6,2e6,3e6]),'A-X_data':[1,2,3],'unrelated':[4]},appendmat=False)
+        d=load_channel(p,'A-X')
+        self.assertEqual(d['time'],[0,1,2])
+        self.assertEqual(d['values'],[1,2,3])
+        q=self.root/'v73.mat'
+        with h5py.File(q,'w') as f:
+            f['A-X_X']=np.array([[5e6,6e6,7e6]])
+            f['A-X_Y']=np.array([[10,20,30]])
+        d=load_channel(q,'A-X')
+        self.assertEqual(d['time'],[0,1,2])
+        self.assertEqual(d['values'],[10,20,30])
+        self.assertEqual(len(scan_folder(self.root,'A-X')[0]),2)
+
+    def test_database_channel_and_metadata(self):
+        p=self.root/'flight.db'
+        with channel_writer(str(p),'ACC-X') as w:
+            w.append(np.array([5.,6.,7.]),np.array([1.,2.,3.]))
+        with sqlite3.connect(p) as c:
+            c.execute('CREATE TABLE global_time(id INTEGER,start_time REAL,end_time REAL,time_basis TEXT)')
+            c.execute("INSERT INTO global_time VALUES(1,36000,37000,'day_of_year_seconds')")
+        before=p.read_bytes()
+        d=load_channel(p,'ACC-X')
+        self.assertEqual(d['time'],[0,1,2])
+        self.assertEqual(d['irig_start'],'001 10:00:05.000000')
+        self.assertEqual(d['clock_start'],36005)
+        self.assertEqual(p.read_bytes(),before)
+        self.assertEqual(read_samples(str(p),'ACC-X',5,7)[0].tolist(),[5,6,7])
+
+    def test_bounded_extrema_and_missing(self):
+        t=np.arange(200000,dtype=float)
+        y=np.zeros_like(t);y[1000]=800;y[99999]=-900;y[100001]=np.nan
+        a,b,n,start,end=summarize([(t[:100000],y[:100000]),(t[100000:],y[100000:])])
+        self.assertLessEqual(len(a),8000)
+        self.assertEqual(n,200000)
+        self.assertEqual((a[0],a[-1]),(0,199999))
+        self.assertEqual(np.nanmax(b),800)
+        self.assertEqual(np.nanmin(b),-900)
+        self.assertTrue(np.isnan(b).any())
+
+class SpectralTests(unittest.TestCase):
+    def test_calibrated_fft_and_psd(self):
+        t=np.arange(4096)/512
+        y=100+3*np.sin(2*np.pi*40*t)
+        opts=dict(mode='fft',window='hann',remove_dc=True,nperseg=1024)
+        r=analyze(t,y,opts)
+        i=int(np.argmax(r['magnitudes']))
+        self.assertEqual(r['frequencies'][i],40)
+        self.assertAlmostEqual(r['magnitudes'][i],3,places=8)
+        self.assertLess(r['magnitudes'][0],1e-8)
+        r=analyze(t,y,{**opts,'mode':'psd'})
+        self.assertAlmostEqual(sum(r['magnitudes'])*r['frequency_resolution'],4.5,places=6)
+
+    def test_dc_and_nyquist_not_doubled(self):
+        t=np.arange(1024)/512
+        y=5+2*np.cos(np.pi*np.arange(1024))
+        r=analyze(t,y,dict(mode='fft',window='boxcar',remove_dc=False,nperseg=1024))
+        self.assertAlmostEqual(r['magnitudes'][0],5)
+        self.assertAlmostEqual(r['magnitudes'][-1],2)
+
+    def test_spectrogram_and_invalid_interval(self):
+        t=np.arange(4096)/512
+        y=np.sin(2*np.pi*32*t)
+        r=analyze(t,y,dict(mode='spectrogram',nperseg=256))
+        self.assertEqual(len(r['matrix']),129)
+        self.assertLessEqual(np.size(r['matrix']),262144)
+        self.assertEqual(r['frequencies'][np.argmax(np.mean(r['matrix'],axis=1))],32)
+        t[10]+=.001
+        with self.assertRaises(ValueError):
+            analyze(t,y,dict(mode='fft'))
+        t=np.arange(4096)/512;y[1]=np.nan
+        with self.assertRaises(ValueError):
+            analyze(t,y,dict(mode='fft'))
+if __name__=='__main__':
+    unittest.main()
