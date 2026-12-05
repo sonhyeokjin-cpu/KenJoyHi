@@ -19,7 +19,6 @@ let isIrigTime = localStorage.getItem('wavelab-irig-time') === 'true';
 // Display-only switch: always OFF at startup; old positive-visibility preferences are ignored.
 let hideAllLogs = false;
 let sourceClockStart = null;
-let logIrigTime = false; // Independent popup display preference (session only).
 let timeSegments = [];
 let segmentRequestVersion = 0;
 const segmentColors = ['#808080','#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#14b8a6','#06b6d4','#0ea5e9','#2563eb','#6366f1','#8b5cf6','#d946ef','#ec4899'];
@@ -39,37 +38,75 @@ function formatIrigTime(value) {
     const pad = n => String(n).padStart(2, '0');
     return pad(Math.floor(ticks / 36000)) + ':' + pad(Math.floor(ticks / 600) % 60) + ':' + pad(Math.floor(ticks / 10) % 60) + '.' + ticks % 10;
 }
+// Use integer microseconds relative to the source start day, rather than
+// adding sub-second offsets to a large Unix epoch floating-point number.
+function logClockBaseTicks(clockStart) {
+    if (!Number.isFinite(clockStart)) return null;
+    const base = Math.round((clockStart - Math.floor(clockStart / 86400) * 86400) * 1e6);
+    return Number.isSafeInteger(base) ? base : null;
+}
 function formatLogTime(value, irig, clockStart) {
     if (value === '' || value == null || !Number.isFinite(Number(value))) return '—';
     const seconds = Number(value);
     if (!irig) return String(seconds) + ' s';
-    if (!Number.isFinite(clockStart)) return 'IRIG unavailable';
-    const totalTicks = Math.round((clockStart + seconds) * 10);
-    const dayOffset = Math.floor(totalTicks / 864000) - Math.floor(clockStart / 86400);
-    const ticks = ((totalTicks % 864000) + 864000) % 864000;
+    const base = logClockBaseTicks(clockStart);
+    if (base === null) return 'IRIG unavailable';
+    const total = base + Math.round(seconds * 1e6);
+    if (!Number.isSafeInteger(total)) return 'IRIG unavailable';
+    const day = 86400000000;
+    const dayOffset = Math.floor(total / day);
+    const ticks = ((total % day) + day) % day;
     const pad = n => String(n).padStart(2, '0');
-    const time = pad(Math.floor(ticks / 36000)) + ':' + pad(Math.floor(ticks / 600) % 60) + ':' + pad(Math.floor(ticks / 10) % 60) + '.' + ticks % 10;
+    const fraction = String(ticks % 1000000).padStart(6, '0');
+    const time = pad(Math.floor(ticks / 3600000000)) + ':' + pad(Math.floor(ticks / 60000000) % 60) + ':' + pad(Math.floor(ticks / 1000000) % 60) + '.' + fraction;
     return (dayOffset ? 'D' + (dayOffset > 0 ? '+' : '') + dayOffset + ' ' : '') + time;
+}
+function parseLogIrigTime(value, clockStart) {
+    const base = logClockBaseTicks(clockStart);
+    if (base === null) return null;
+    const match = /^(?:D([+-]\d+)\s+)?(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/i.exec(String(value).trim());
+    if (!match) return null;
+    const day = Number(match[1] || 0), hour = Number(match[2]), minute = Number(match[3]), second = Number(match[4]);
+    if (!Number.isSafeInteger(day) || hour > 23 || minute > 59 || second > 59) return null;
+    const fraction = Number((match[5] || '').padEnd(6, '0'));
+    const ticks = day * 86400000000 + (hour * 3600 + minute * 60 + second) * 1000000 + fraction;
+    const relative = ticks - base;
+    return Number.isSafeInteger(ticks) && Number.isSafeInteger(relative) ? relative / 1e6 : null;
+}
+function syncTimeLogBound(bound, fromIrig) {
+    const seconds = document.getElementById('segment-' + bound);
+    const irig = document.getElementById('log-irig-' + bound);
+    if (!seconds || !irig) return;
+    const available = logClockBaseTicks(sourceClockStart) !== null;
+    irig.disabled = !available;
+    irig.placeholder = available ? 'HH:MM:SS.ffffff' : 'IRIG unavailable';
+    if (fromIrig && available) {
+        const value = parseLogIrigTime(irig.value, sourceClockStart);
+        const invalid = value === null;
+        irig.setCustomValidity(invalid ? 'Enter HH:MM:SS[.ffffff] or D+1 HH:MM:SS[.ffffff].' : '');
+        irig.setAttribute('aria-invalid', String(invalid));
+        // Invalid or incomplete edits must never leave a stale savable value.
+        seconds.value = invalid ? '' : String(value);
+        return;
+    }
+    const display = formatLogTime(seconds.value, true, sourceClockStart);
+    irig.value = available && display !== '—' && display !== 'IRIG unavailable' ? display : '';
+    irig.setCustomValidity('');
+    irig.setAttribute('aria-invalid', 'false');
 }
 function updateTimeLogPopupTime() {
     const popup = document.getElementById('time-segment-popup');
     if (!popup) return;
-    const toggle = document.getElementById('log-irig-time-toggle');
-    toggle.checked = logIrigTime;
-    document.getElementById('log-time-format-status').textContent = !logIrigTime
-        ? 'Dataset-relative seconds'
-        : Number.isFinite(sourceClockStart) ? 'HH:MM:SS.s · source clock (UTC for epoch data)' : 'Source clock unavailable — use seconds';
-    for (const bound of ['start', 'end']) {
-        const output = document.getElementById('log-irig-' + bound);
-        output.hidden = !logIrigTime;
-        output.textContent = logIrigTime ? formatLogTime(document.getElementById('segment-' + bound).value, true, sourceClockStart) : '';
-    }
+    document.getElementById('log-time-format-status').textContent = logClockBaseTicks(sourceClockStart) !== null
+        ? 'HH:MM:SS.ffffff · source clock' : 'Source clock unavailable — use seconds';
+    for (const bound of ['start', 'end']) syncTimeLogBound(bound, false);
     popup.querySelectorAll('.segment-select-btn').forEach(button => {
-        const range = button.querySelector('.segment-log-range');
-        if (!range) return;
-        range.textContent = formatLogTime(button.dataset.start, logIrigTime, sourceClockStart) + '  –  ' + formatLogTime(button.dataset.end, logIrigTime, sourceClockStart);
-        range.title = formatLogTime(button.dataset.start, false, sourceClockStart) + ' – ' + formatLogTime(button.dataset.end, false, sourceClockStart);
-        if (logIrigTime && !Number.isFinite(sourceClockStart)) range.textContent = range.title + ' · IRIG unavailable';
+        const irig = button.querySelector('.segment-log-irig');
+        const range = button.querySelector('.segment-log-range:not(.segment-log-irig)');
+        if (!range || !irig) return;
+        range.textContent = formatLogTime(button.dataset.start, false, sourceClockStart) + '  –  ' + formatLogTime(button.dataset.end, false, sourceClockStart);
+        irig.textContent = logClockBaseTicks(sourceClockStart) === null ? 'IRIG unavailable' :
+            formatLogTime(button.dataset.start, true, sourceClockStart) + '  –  ' + formatLogTime(button.dataset.end, true, sourceClockStart);
     });
 }
 async function refreshTimeSegments() {
@@ -1486,16 +1523,12 @@ window.addEventListener('DOMContentLoaded', () => {
                         const nameInput = document.getElementById('segment-name');
                         const startInput = document.getElementById('segment-start');
                         const endInput = document.getElementById('segment-end');
-                        // 현재 선택된 차트의 X축(min/max) 값 입력 (초단위, 정수)
-                        let min = '';
-                        let max = '';
-                        if (selectedChart) {
-                            const chart = charts.find(c => c.id === selectedChart);
-                            if (chart && chart.plot && chart.plot.scales && chart.plot.scales.x) {
-                                min = chart.plot.scales.x.min;
-                                max = chart.plot.scales.x.max;
-                            }
-                        }
+                        // Prefer the selected chart; otherwise use a populated chart's current viewport.
+                        const active = charts.find(c => c.id === selectedChart && c.parameters?.length && Number.isFinite(c.plot?.scales?.x?.min) && Number.isFinite(c.plot?.scales?.x?.max) && c.plot.scales.x.min < c.plot.scales.x.max)
+                            || charts.find(c => c.parameters?.length && Number.isFinite(c.plot?.scales?.x?.min) && Number.isFinite(c.plot?.scales?.x?.max) && c.plot.scales.x.min < c.plot.scales.x.max);
+                        const range = active?.plot.scales.x || globalChartRange;
+                        const min = Number.isFinite(range?.min) ? range.min : '';
+                        const max = Number.isFinite(range?.max) ? range.max : '';
                         popup.querySelector('.segment-list')?.remove();
                         popup.querySelector('.popup-header h3').textContent='Set Log';
                         form.style.display='';
@@ -1512,6 +1545,11 @@ window.addEventListener('DOMContentLoaded', () => {
                         // 폼 제출 시 팝업 닫기(실제 저장 로직은 추후 구현)
                         form.onsubmit = (ev) => {
                             ev.preventDefault();
+                            if (!form.reportValidity() || startInput.value === '' || endInput.value === '' ||
+                                !validTimeRange(startInput.value, endInput.value)) {
+                                alert('Enter a valid time range: start must be earlier than end.');
+                                return;
+                            }
                             const scope=allChartsInput.checked?null:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id);
                             if(scope && !scope.length){alert('Select at least one populated chart, or enable All charts.');return;}
                             // 저장 API 호출
@@ -1560,7 +1598,7 @@ window.addEventListener('DOMContentLoaded', () => {
                             listDiv.className = 'segment-list';
                             listDiv.innerHTML = segments.map(seg =>
                                 `<div class="segment-item">
-                                    <button type="button" class="btn segment-select-btn" data-start="${Number(seg.start)}" data-end="${Number(seg.end)}"><span class="segment-log-name">${escapeHtml(seg.name)}</span><span class="segment-log-range"></span></button>
+                                    <button type="button" class="btn segment-select-btn" data-start="${Number(seg.start)}" data-end="${Number(seg.end)}"><span class="segment-log-name">${escapeHtml(seg.name)}</span><span class="segment-log-range segment-log-irig"></span><span class="segment-log-range"></span></button>
                                     <button type="button" class="btn segment-delete-btn" data-id="${Number(seg.id)}" data-name="${escapeHtml(seg.name)}" aria-label="Delete log">Delete</button>
                                 </div>`
                             ).join('');
@@ -3872,7 +3910,9 @@ async function updateGlobalTimeInfo() {
         // retained as source-clock values for the header display.
         globalChartRange = validTimeRange(data.data_start, data.data_end)
             || validTimeRange(data.start, data.end);
-        sourceClockStart = Number.isFinite(data.start) && data.data_time_basis === 'relative_seconds' ? data.start : null;
+        sourceClockStart = Number.isFinite(data.start) && Number.isFinite(data.end) &&
+            data.end >= data.start && !(data.start === 0 && data.end === 0 && data.data_end > data.data_start) &&
+            data.data_time_basis === 'relative_seconds' ? data.start : null;
         updateTimeLogPopupTime();
         redrawRelativeXAxis();
         refreshTimeSegments();
@@ -5551,16 +5591,11 @@ function setupToggleEventListeners() {
     }
 
     initSegmentPalette();
-    const logIrigToggle = document.getElementById('log-irig-time-toggle');
-    if (logIrigToggle) {
-        logIrigToggle.checked = logIrigTime;
-        logIrigToggle.addEventListener('change', () => {
-            logIrigTime = logIrigToggle.checked;
-            updateTimeLogPopupTime();
-        });
-        for (const bound of ['start','end']) document.getElementById('segment-' + bound).addEventListener('input', updateTimeLogPopupTime);
-        updateTimeLogPopupTime();
+    for (const bound of ['start','end']) {
+        document.getElementById('segment-' + bound)?.addEventListener('input', () => syncTimeLogBound(bound, false));
+        document.getElementById('log-irig-' + bound)?.addEventListener('input', () => syncTimeLogBound(bound, true));
     }
+    updateTimeLogPopupTime();
     const irigToggle = document.getElementById('irig-time-toggle');
     if (irigToggle) {
         irigToggle.checked = isIrigTime;

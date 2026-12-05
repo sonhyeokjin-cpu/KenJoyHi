@@ -6,11 +6,11 @@ function runControlTests(source, uplotSource) {
         return source.slice(i,e+2);
     };
     const uPlot=new Function(uplotSource+'\nreturn uPlot;')();
-    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','formatLogTime','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
+    const helpers=['safeSegmentColor','normalizeReferenceLines','referenceAutoRange','referenceScaleRange','refreshReferenceAutoScale','segmentVisibleOnChart','visibleTimeLogs','logClockBaseTicks','formatLogTime','parseLogIrigTime','syncTimeLogBound','databaseFileName','validTimeRange','makeReferenceDialogDraggable','isTextEditingTarget','setupSpreadsheetKeyboardNavigation'];
     const env=new Function('uPlot','document','window','innerWidth','innerHeight',
-        'const referenceLinePatterns={solid:[],dashed:[8,4],dotted:[2,4],dashdot:[],dashdotdot:[]}; let charts=[],isFixedScale=false,selectedCell=null,isEditing=false,configBusy=false,configData=[]; const configEditorVisible=()=>true; const startCellEditing=()=>{started++;};const clearSelection=()=>{};const selectCell=()=>{};const updateCellDisplay=()=>{};let started=0;\n'+
+        'const referenceLinePatterns={solid:[],dashed:[8,4],dotted:[2,4],dashdot:[],dashdotdot:[]}; let sourceClockStart=36000,charts=[],isFixedScale=false,selectedCell=null,isEditing=false,configBusy=false,configData=[]; const configEditorVisible=()=>true; const startCellEditing=()=>{started++;};const clearSelection=()=>{};const selectCell=()=>{};const updateCellDisplay=()=>{};let started=0;\n'+
         helpers.map(extract).join('\n')+
-        '\nreturn {'+helpers.join(',')+',setCharts(c){charts=c},setFixed(v){isFixedScale=v},setSelected(c){selectedCell=c},setEditing(v){isEditing=v},started(){return started}};');
+        '\nreturn {'+helpers.join(',')+',setClock(v){sourceClockStart=v},setCharts(c){charts=c},setFixed(v){isFixedScale=v},setSelected(c){selectedCell=c},setEditing(v){isEditing=v},started(){return started}};');
     let count=0;
     const check=(c,label)=>{if(!c)throw Error('FAIL '+label);count++;};
     const document={listeners:{},addEventListener(n,cb){this.listeners[n]=cb;}};
@@ -53,14 +53,35 @@ function runControlTests(source, uplotSource) {
     check(f.visibleTimeLogs(logs,chart,0,10,true).length===0,'ON hides all log annotations');
     check(logs.length===4&&f.visibleTimeLogs(logs,chart,0,10,false).length===2,'OFF restores same logs without mutating data');
     check(f.formatLogTime(12.345,false,0)==='12.345 s','raw seconds retain precision');
-    check(f.formatLogTime(12.345,true,36000)==='10:00:12.3','IRIG tenths display');
-    check(f.formatLogTime(0,true,86399.96)==='D+1 00:00:00.0','rounding over midnight');
-    check(f.formatLogTime(2.5,true,86399)==='D+1 00:00:01.5','midnight crossing');
-    check(f.formatLogTime(86402,true,0)==='D+1 00:00:02.0','full day crossing');
+    check(f.formatLogTime(12.345,true,36000)==='10:00:12.345000','IRIG microseconds');
+    check(f.formatLogTime(0,true,86399.9999996)==='D+1 00:00:00.000000','rounding over midnight');
+    check(f.formatLogTime(2.5,true,86399)==='D+1 00:00:01.500000','midnight crossing');
+    check(f.formatLogTime(86402,true,0)==='D+1 00:00:02.000000','full day crossing');
     check(f.formatLogTime(1,true,null)==='IRIG unavailable','missing clock not invented');
     check(f.formatLogTime('',true,0)==='—','empty input not converted to zero');
-    check(f.formatLogTime(0,true,0)==='00:00:00.0','zero time valid');
-    check(source.includes('let logIrigTime = false;'),'independent popup default');
+    check(f.formatLogTime(0,true,0)==='00:00:00.000000','zero time valid');
+    check(f.parseLogIrigTime('10:00:12.345678',36000)===12.345678,'reverse conversion');
+    check(f.parseLogIrigTime('D+1 00:00:01.5',86399)===2.5,'reverse midnight crossing');
+    check(f.parseLogIrigTime('D-1 23:59:59.9',0)===-.1,'previous day');
+    check(f.parseLogIrigTime('10:00:01',36000)===1,'optional fraction');
+    for(const bad of ['','10:00','24:00:00','10:60:00','10:00:60','10:00:01.1234567','D+1 10:00:xx'])check(f.parseLogIrigTime(bad,36000)===null,'reject '+bad);
+    check(f.parseLogIrigTime('10:00:00',null)===null,'no source time');
+    const epoch=1767225600.123456;
+    for(const value of [0, .000001, 12.345678, 86402.123456, -1.25])check(Math.abs(f.parseLogIrigTime(f.formatLogTime(value,true,epoch),epoch)-value)<1e-9,'epoch roundtrip '+value);
+    const fields={};
+    document.getElementById=id=>fields[id] ||= {value:'',disabled:false,setCustomValidity(v){this.error=v;},setAttribute(k,v){this[k]=v;}};
+    const sec=document.getElementById('segment-start'), irig=document.getElementById('log-irig-start');
+    sec.value='12.3456789'; f.syncTimeLogBound('start',false);
+    check(irig.value==='10:00:12.345679'&&sec.value==='12.3456789','seconds edit preserves exact input');
+    irig.value='10:00:20.123456';f.syncTimeLogBound('start',true);
+    check(sec.value==='20.123456'&&!irig.error,'IRIG edit updates seconds');
+    irig.value='10:0';f.syncTimeLogBound('start',true);
+    check(sec.value===''&&!!irig.error,'incomplete input cannot save stale range');
+    sec.value='3.25';f.syncTimeLogBound('start',false);
+    check(irig.value==='10:00:03.250000'&&!irig.error,'seconds edit recovers invalid IRIG');
+    f.setClock(null);f.syncTimeLogBound('start',false);
+    check(irig.disabled&&irig.value===''&&sec.value==='3.25','missing clock keeps seconds editable');
+    check(!source.includes('log-irig-time-toggle'),'remove popup toggle');
     check(source.includes('start: Number(startInput.value)')&&source.includes('const start = Number(btn.dataset.start)'),'save and move keep seconds');
     check(source.includes('let hideAllLogs = false;'),'default hide OFF');
     check(!source.includes('show-segments-toggle'),'remove conflicting legacy show toggle');
