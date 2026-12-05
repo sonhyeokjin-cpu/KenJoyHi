@@ -1071,6 +1071,8 @@
         #minMaxBtn.statistics-on .stats-switch::before { transform:translateX(11px); }
         #reference-line-dialog { border:1px solid #64748b; border-radius:8px; padding:20px; width:min(440px,90vw); color:#e2e8f0; background:#142235; }
         #reference-line-dialog::backdrop { background:rgba(15,23,42,.45); }
+        #reference-line-heading { cursor:move; touch-action:none; user-select:none; }
+        #reference-line-dialog { max-height:90vh; overflow:auto; }
         #reference-line-dialog form { display:grid; gap:10px; }
         #reference-line-dialog label { display:grid; gap:4px; font-size:12px; }
         #reference-line-dialog input:not([type=checkbox]), #reference-line-dialog select { min-width:0; width:100%; padding:7px; box-sizing:border-box; color:#e2e8f0; background:#24364b; border:1px solid #64748b; border-radius:4px; }
@@ -1565,7 +1567,7 @@
             }, 1650);
         }, { once: true });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261204-raw-samples-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261205-chart-config-v1') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -1685,9 +1687,11 @@
                     <div class="config-table-header">
                         <div class="config-table-title">
                             <h4>Parameter Configuration</h4>
-                            <p>Edit parameter settings and limits</p>
+                            <p>Double-click / Enter / F2 to edit. Arrow keys move cells when not editing; while editing, arrows move the text cursor. Tab commits and moves; Esc cancels.</p>
                         </div>
                         <div class="config-table-actions">
+                            <button id="config-back-options" class="action-btn action-btn-neutral">← Back to options</button>
+                            <button id="remove-config-row" class="action-btn action-btn-neutral">Remove selected row</button>
                             <button id="add-config-row" class="action-btn action-btn-neutral">
                                 <span class="action-btn-icon">➕</span>
                                 Add Row
@@ -2386,6 +2390,8 @@
                     <button type="button" id="segment-color-tile" class="segment-color-tile" aria-label="Choose segment color" aria-expanded="false" aria-controls="segment-palette"></button>
                     <div id="segment-palette" class="segment-palette" hidden></div>
                 </div>
+                <label style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" id="segment-all-charts" checked> Show on all charts</label>
+                <small>Unchecked: only the selected charts at save time.</small>
                 <button type="submit" class="btn primary">Save Segment</button>
             </form>
         </div>
@@ -2412,7 +2418,7 @@
         </div>
     </div>
     <dialog id="reference-line-dialog" aria-labelledby="reference-line-heading">
-        <h3 id="reference-line-heading">Set Line</h3>
+        <h3 id="reference-line-heading" title="Drag to move">Set Line <small aria-hidden="true" style="float:right;opacity:.65">↕</small></h3>
         <form id="reference-line-form">
             <label>Existing lines<select id="reference-line-select"></select></label>
             <div id="reference-line-list" aria-live="polite"></div>

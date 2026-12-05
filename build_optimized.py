@@ -46,6 +46,7 @@ REQUIRED_FILES = (
     "static/js/code-plot-templates.json",
     "static/css/code-plotting.css",
     "backend/code_plotting.py",
+    "backend/configuration.py",
     "requirements.txt",
     "docs/code_plotting.md",
     "docs/offline_build.md",
@@ -530,8 +531,8 @@ def main() -> int:
     if not check_requirements(args.require_monaco) or not check_python_dependencies():
         return 1
 
-    if os.name != 'nt' or sys.version_info[:2] != (3, 11) or sys.maxsize <= 2**32:
-        print('Build Windows EXE on Windows x64 with Python 3.11.')
+    if os.name != 'nt' or sys.version_info[:2] not in ((3, 11), (3, 12)) or sys.maxsize <= 2**32:
+        print('Build Windows EXE on Windows x64 with Python 3.11 or 3.12.')
         return 1
     try:
         clean_build()
