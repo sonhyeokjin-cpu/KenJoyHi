@@ -2,7 +2,7 @@
 async function runAiTests(source){
     let count=0;
     function check(value,label){if(!value)throw Error('FAIL: '+label);count++;}
-    async function scenario(segments,failAt=0,chartCount=1,scroll=false){
+    async function scenario(segments,failAt=0,chartCount=1,scroll=false,populated=null){
         const elements=new Map(),calls=[],ranges=[],captures=[];
         const $=id=>{
             if(!elements.has(id))elements.set(id,{value:'',textContent:'',disabled:false,clientWidth:800,clientHeight:500,
@@ -15,6 +15,7 @@ async function runAiTests(source){
             setScale(key,v){if(v.min!=null)this.scales[key]={...v};},redraw(){}},
             dataRange:{min:0,max:100},statisticsEnabled:false};
         const charts=[chart,...Array.from({length:chartCount-1},(_,i)=>({...chart,id:'chart-'+(i+2),parameters:['P'+(i+2)],plot:{...chart.plot,scales:{x:{min:2,max:8},y:{min:0,max:1}}}}))];
+        if(populated)charts.forEach((c,i)=>{if(!populated.includes(i))c.parameters=[];});
         $('plot-area').dataset={chartLayout:scroll?'scroll':'auto'};
         $('plot-area').scrollTop=380;
         for(const c of charts)$(c.id).getBoundingClientRect=()=>({width:260,height:160});
@@ -103,6 +104,15 @@ async function runAiTests(source){
     check(r.calls.length===1&&r.cloneCaptures.length===0,'Auto Grid existing single capture');
     r=await scenario([],2,25,true);
     check(r.calls.length===2&&r.report.includes('incomplete')&&!r.report.includes('Final integrated report'),'failed page cannot falsely complete report');
+    r=await scenario([],0,25,true,[9,14,24]);
+    check(r.calls.length===1&&r.cloneCaptures.length===1,'sparse off-screen charts use one isolated page');
+    check(r.cloneCaptures[0].ids.join(',')==='chart-10,chart-15,chart-25','only populated off-screen tiles captured');
+    check(r.cloneCaptures[0].height===170,'sparse page packs into one row');
+    const a=source.indexOf('    function pageSnapshot('),b=source.indexOf('    async function captureRange(',a);
+    const makePage=new Function(source.slice(a,b)+'\nreturn pageSnapshot;')();
+    const root={toolCount:23,fftCache:null};const p1=makePage(root,[],0,2),p2=makePage(root,[],1,2);
+    p1.toolCount++;p1.fftCache={key:'shared'};
+    check(root.toolCount===24&&p2.toolCount===24&&p2.fftCache.key==='shared','shared agent budget and FFT cache across pages');
     return count;
 }
 if(typeof module!=='undefined')module.exports=runAiTests;
