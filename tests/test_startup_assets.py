@@ -42,6 +42,10 @@ class StartupAssetsTests(unittest.TestCase):
                             self.assertEqual(total,90)
                         if "logo" in source:
                             self.assertEqual(image.convert("RGBA").getpixel((59,0))[3],0)
+                # An older cache must not select the wrong handwriting speed.
+                (root/assets.MANIFEST).write_text('{"version":1}', encoding="utf-8")
+                self.assertFalse(assets.startup_assets_available(root))
+                self.assertTrue(assets.ensure_startup_assets(root))
                 # Missing output must be regenerated, not treated as a valid cache.
                 (root/"startup-logo-hd.webp").unlink()
                 self.assertFalse(assets.startup_assets_available(root))

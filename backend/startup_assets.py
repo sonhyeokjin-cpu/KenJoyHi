@@ -21,9 +21,13 @@ HD_STATIC_FILES = tuple("static/images/" + name for _, name, _ in ASSETS)
 
 def startup_assets_available(images):
     images = Path(images)
-    return (images / MANIFEST).is_file() and all(
-        (images / target).is_file() for _, target, _ in ASSETS
-    )
+    try:
+        manifest = json.loads((images / MANIFEST).read_text(encoding="utf-8"))
+        return isinstance(manifest, dict) and manifest.get("version") == VERSION and all(
+            (images / target).is_file() for _, target, _ in ASSETS
+        )
+    except (OSError, ValueError):
+        return False
 
 def _signature(images):
     return {"version": VERSION, "sources": {
