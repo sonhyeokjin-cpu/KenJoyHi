@@ -1,0 +1,284 @@
+"""Local Diagnostics workbench: raw-channel jobs and independent fault records."""
+from contextlib import closing
+from pathlib import Path
+import hashlib
+import ipaddress
+import secrets
+import sqlite3
+import threading
+import traceback
+import numpy as np
+from flask import Blueprint, jsonify, request, render_template
+from . import diagnostics, rotor_analysis, fault_history
+from .storage import iter_connection_chunks, ChannelWriter, ensure_schema
+
+MAX_POINTS = 5_000_000  # explicit limit per channel, never silently downsample calculations
+MAX_RESULTS = 10000
+
+def register_diagnostics(app, db_path, workflow_lock, epoch):
+    bp = Blueprint('diagnostics', __name__)
+    token = secrets.token_urlsafe(32)
+    history_path = Path(db_path).parent / 'fault_history.db'
+    lock = threading.Lock()
+    state = {}
+    stop = threading.Event()
+
+    @bp.before_request
+    def guard():
+        try:
+            local = ipaddress.ip_address(request.remote_addr or '').is_loopback
+        except ValueError:
+            local = False
+        if not local or request.host not in ('127.0.0.1:9840','localhost:9840','[::1]:9840'):
+            return jsonify(error='Local WaveLab browser required'),403
+        if request.headers.get('Origin') not in (None,request.host_url.rstrip('/')) or request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
+            return jsonify(error='Cross-origin request denied'),403
+        if request.endpoint not in ('diagnostics.page','diagnostics.session') and not secrets.compare_digest(request.headers.get('X-WaveLab-Diagnostics-Token',''),token):
+            return jsonify(error='Invalid diagnostics session'),403
+
+    @bp.after_request
+    def no_cache(response):
+        response.headers['Cache-Control']='no-store'
+        return response
+
+    @bp.get('/diagnostics')
+    def page():
+        return render_template('diagnostics.html')
+
+    @bp.get('/api/diagnostics/session')
+    def session():
+        return jsonify(token=token)
+
+    def read_connection():
+        return sqlite3.connect(Path(db_path).resolve().as_uri()+'?mode=ro',uri=True)
+
+    def channels(conn):
+        return [x[0] for x in conn.execute('SELECT name FROM parameters ORDER BY name')]
+
+    @bp.get('/api/diagnostics/channels')
+    def names():
+        try:
+            with closing(read_connection()) as c:
+                return jsonify(channels=channels(c))
+        except Exception as e:
+            return jsonify(error=str(e)),400
+
+    def raw(conn,name,p):
+        if not isinstance(name,str) or not name:
+            raise ValueError('Select an input channel')
+        start = rotor_analysis.number(p,'start') if p.get('start') is not None else -np.inf
+        end = rotor_analysis.number(p,'end') if p.get('end') is not None else np.inf
+        if start>=end:
+            raise ValueError('Invalid time range')
+        chunks=[]; count=0; digest=hashlib.sha256()
+        # Hash the full channel independently of analysis range for repeatable occurrence identity.
+        for t,y in iter_connection_chunks(conn,name):
+            if stop.is_set():
+                raise InterruptedError('Cancelled')
+            digest.update(t.tobytes()); digest.update(y.tobytes())
+            lo=np.searchsorted(t,start); hi=np.searchsorted(t,end,side='right')
+            count+=hi-lo
+            if count>MAX_POINTS:
+                raise ValueError('Channel exceeds 5 million samples in selected range; narrow start/end')
+            if hi>lo:
+                chunks.append((t[lo:hi],y[lo:hi]))
+        if not chunks:
+            raise ValueError('No samples for '+name)
+        return np.concatenate([x[0] for x in chunks]),np.concatenate([x[1] for x in chunks]),digest.hexdigest()
+
+    def scan(conn,p):
+        available=channels(conn)
+        chosen=p.get('channels')
+        if not isinstance(chosen,list) or not chosen or any(x not in available for x in chosen):
+            raise ValueError('Select valid channels')
+        chosen=list(dict.fromkeys(chosen))
+        rows=[]; findings=[]; errors=[]; total=0
+        for i,name in enumerate(chosen):
+            if stop.is_set():
+                raise InterruptedError('Cancelled')
+            try:
+                t,y,digest=raw(conn,name,p)
+                if p['kind']=='event':
+                    f=diagnostics.detect_events(t,y,p)
+                    total+=len(f)
+                else:
+                    q=diagnostics.inspect_channel(t,y,p)
+                    f=q.pop('findings')
+                    total+=q['total_findings']
+                    rows.append(dict(channel=name,**q))
+                room=max(0,MAX_RESULTS-len(findings))
+                findings.extend(dict(channel=name,dataset=digest,**x) for x in f[:room])
+            except InterruptedError:
+                raise
+            except Exception as exc:
+                errors.append(dict(channel=name,error=str(exc)))
+            with lock:
+                state['progress']=int((i+1)*100/len(chosen))
+        return dict(quality=rows,findings=findings,errors=errors,total_findings=total,
+                    truncated=total>len(findings),version=diagnostics.VERSION)
+
+    def rotor(conn,p):
+        t,y,digest=raw(conn,p.get('blip'),p)
+        digital,edges,groups,rejected=rotor_analysis.detect_blips(t,y,p)
+        if len(edges)>500000:
+            raise ValueError('Too many blips; check threshold or narrow the time range')
+        mode=p.get('rotor_mode','preview')
+        prefix=str(p.get('prefix','')).strip()
+        if mode not in ('preview','save','blip'):
+            raise ValueError('Invalid rotor mode')
+        # Preview is display-only, raw arrays used for all calculations.
+        pivot=int(np.searchsorted(t,edges[0])) if len(edges) else 0
+        a=max(0,pivot-100); b=min(len(t),pivot+500)
+        if len(edges)>1:
+            b=min(len(t),max(b,int(np.searchsorted(t,edges[1]))+100))
+        idx=np.unique(np.r_[np.arange(a,b,max(1,(b-a)//1000)),np.flatnonzero(np.diff(np.nan_to_num(digital[a:b]))!=0)+a,np.flatnonzero(np.diff(np.nan_to_num(digital[a:b]))!=0)+a+1])
+        if len(idx)>10000:
+            idx=idx[:10000]
+        result=dict(blips=len(edges),rejected=rejected,preview=dict(time=t[idx].tolist(),
+            analog=[float(v) if np.isfinite(v) else None for v in y[idx]],
+            clean=[float(v) if np.isfinite(v) else None for v in digital[idx]]),
+            invalid=[],version=rotor_analysis.VERSION)
+        outputs={}
+        if p.get('load') and mode!='blip':
+            lt,ly,_=raw(conn,p['load'],p)
+            rt,metrics,invalid=rotor_analysis.revolution_metrics(lt,ly,edges,groups,p)
+            result.update(cycles=len(rt),valid_cycles=len(rt)-len(invalid),invalid=invalid[:500],invalid_count=len(invalid))
+            if len(rt):
+                result['sample_cycles']=[dict(time=float(rt[i]),**{k:float(v[i]) if np.isfinite(v[i]) else None for k,v in metrics.items()}) for i in range(min(10,len(rt)))]
+            if mode=='save':
+                if not len(rt) or len(rt)==len(invalid):
+                    raise ValueError('No valid complete revolutions; review threshold/RPM/load coverage')
+                outputs.update({prefix+'_'+k:(rt,v) for k,v in metrics.items()})
+        elif mode=='save':
+            raise ValueError('Select a load channel')
+        if mode in ('save','blip'):
+            if not prefix or len(prefix)>100 or not len(edges):
+                raise ValueError('A unique output prefix and at least one valid blip are required')
+            outputs[prefix+'_BLIP']=(t,digital)
+            # 1/rev timestamp output with 1 at each accepted interpolated edge.
+            outputs[prefix+'_BLIP_EDGE']=(edges,np.ones(len(edges)))
+            if stop.is_set():
+                raise InterruptedError('Cancelled')
+            with closing(sqlite3.connect(db_path)) as w:
+                ensure_schema(w)
+                with w:
+                    w.execute('BEGIN IMMEDIATE')
+                    writers={name:ChannelWriter(w,name,create_only=True) for name in outputs}
+                    for name,(ot,ov) in outputs.items():
+                        writers[name].append(ot,ov)
+                        writers[name].finish()
+                    w.execute('CREATE TABLE IF NOT EXISTS rotor_analysis_recipes (prefix TEXT PRIMARY KEY, settings TEXT NOT NULL)')
+                    import json
+                    w.execute('INSERT INTO rotor_analysis_recipes VALUES (?,?)',(prefix,json.dumps(p,allow_nan=False)))
+            result['created']=list(outputs)
+        return result
+
+    @bp.post('/api/diagnostics/run')
+    def run():
+        p=request.get_json(silent=True) or {}
+        if not isinstance(p,dict) or p.get('kind') not in ('scan','event','rotor'):
+            return jsonify(error='Invalid operation'),400
+        with lock:
+            if state.get('status')=='running':
+                return jsonify(error='A diagnostics job is already running'),409
+            if not workflow_lock.acquire(False):
+                return jsonify(error='Another dataset operation is running'),409
+            stop.clear()
+            state.clear()
+            state.update(id=secrets.token_hex(12),status='running',progress=0,epoch=epoch(),settings=p)
+            job_id=state['id']
+        def worker():
+            try:
+                with closing(read_connection()) as conn:
+                    result=rotor(conn,p) if p['kind']=='rotor' else scan(conn,p)
+                with lock:
+                    state.update(status='completed',progress=100,result=result)
+            except InterruptedError:
+                with lock:
+                    state.update(status='cancelled')
+            except Exception as exc:
+                app.logger.exception('Diagnostics job failed')
+                with lock:
+                    state.update(status='failed',error=str(exc))
+            finally:
+                workflow_lock.release()
+        try:
+            threading.Thread(target=worker,daemon=True,name='wavelab-diagnostics').start()
+        except Exception:
+            workflow_lock.release()
+            with lock:
+                state.update(status='failed',error='Cannot start worker')
+            raise
+        return jsonify(id=job_id),202
+
+    @bp.get('/api/diagnostics/job/<job_id>')
+    def job(job_id):
+        with lock:
+            if job_id!=state.get('id'):
+                return jsonify(error='Job expired'),404
+            return jsonify({k:v for k,v in state.items() if k!='settings'})
+
+    @bp.delete('/api/diagnostics/job/<job_id>')
+    def cancel(job_id):
+        with lock:
+            if job_id!=state.get('id') or state.get('status')!='running':
+                return jsonify(error='No active job'),404
+            stop.set()
+        return jsonify(success=True)
+
+    def finding(p):
+        with lock:
+            if state.get('status')!='completed' or p.get('job_id')!=state.get('id'):
+                raise ValueError('Run analysis again')
+            idx=p.get('index')
+            rows=state['result'].get('findings',[])
+            if type(idx) is not int or not 0<=idx<len(rows):
+                raise ValueError('Select a finding')
+            return dict(rows[idx]),dict(state['settings']),state['epoch']
+
+    @bp.post('/api/diagnostics/register')
+    def register():
+        try:
+            p=request.get_json(silent=True) or {}
+            f,settings,_=finding(p)
+            if f['type']=='Event':
+                raise ValueError('Events are not automatically faults')
+            return jsonify(fault_history.register(history_path,p,f,{**settings,'version':diagnostics.VERSION},f['dataset']))
+        except Exception as exc:
+            return jsonify(error=str(exc)),400
+
+    @bp.post('/api/diagnostics/time-log')
+    def time_log():
+        if not workflow_lock.acquire(False):
+            return jsonify(error='Dataset busy'),409
+        try:
+            from .db import save_time_segment
+            p=request.get_json(silent=True) or {}
+            f,_,e=finding(p)
+            if e!=epoch():
+                raise ValueError('Dataset changed; repeat the inspection')
+            padding=rotor_analysis.number(p,'padding',.1,0,3600)
+            a,b=f['start']-padding,f['end']+padding
+            if a>=b:
+                raise ValueError('Set positive padding for a single sample')
+            return jsonify(save_time_segment(f["channel"]+' '+f["type"],a,b,'#d28b31'))
+        except Exception as exc:
+            return jsonify(error=str(exc)),400
+        finally:
+            workflow_lock.release()
+
+    @bp.get('/api/diagnostics/history')
+    def history():
+        try:
+            return jsonify(cases=fault_history.history(history_path,request.args.get('aircraft') or None))
+        except Exception as exc:
+            return jsonify(error=str(exc)),400
+
+    @bp.post('/api/diagnostics/history')
+    def edit():
+        try:
+            return jsonify(fault_history.update(history_path,request.get_json(silent=True) or {}))
+        except Exception as exc:
+            return jsonify(error=str(exc)),400
+
+    app.register_blueprint(bp)

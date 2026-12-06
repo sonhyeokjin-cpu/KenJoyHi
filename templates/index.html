@@ -1213,6 +1213,7 @@
                 <div id="data-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">DATA</span>
                     <button id="quality-btn" class="btn">Data Quality</button>
+                    <button id="diagnostics-launch" class="btn" type="button" title="Raw data diagnostics, rotor functions and aircraft fault history">Diagnostics</button>
                     <button id="data-comparison-btn" class="btn" type="button">데이터 비교</button>
                     <button id="unit-convert-btn" class="btn disabled" disabled>단위환산</button>
                 </div>
@@ -2552,5 +2553,27 @@
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
     <script src="{{ url_for('static', filename='js/workspace.js', v='3') }}"></script>
+    <dialog id="diagnostics-dialog" style="width:min(1250px,95vw);height:90vh;padding:0;border:1px solid #b9cbdc;border-radius:12px;background:#f2f5f9;color:#29435e;box-shadow:0 18px 60px #10284055">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600"><span>WaveLab · Diagnostics</span><button id="diagnostics-close" class="btn" type="button">Close</button></div>
+        <iframe id="diagnostics-frame" title="WaveLab Diagnostics" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>
+    </dialog>
+    <script>
+    (() => {
+        const dialog=document.getElementById('diagnostics-dialog'), frame=document.getElementById('diagnostics-frame');
+        document.getElementById('diagnostics-launch').addEventListener('click',()=>{
+            if(!frame.getAttribute('src'))frame.src='/diagnostics';
+            dialog.showModal();
+        });
+        document.getElementById('diagnostics-close').addEventListener('click',()=>dialog.close());
+        window.addEventListener('message',async e=>{
+            if(e.origin!==location.origin || e.source!==frame.contentWindow || e.data?.type!=='wavelab-diagnostics-refresh')return;
+            try {
+                if(typeof invalidateChannelCache==='function')invalidateChannelCache();
+                if(typeof loadParameters==='function')await loadParameters();
+                if(typeof refreshTimeSegments==='function')await refreshTimeSegments();
+            } catch(error){console.warn('Diagnostics refresh:',error);}
+        });
+    })();
+    </script>
 </body>
 </html>
