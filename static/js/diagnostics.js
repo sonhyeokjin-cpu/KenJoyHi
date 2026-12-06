@@ -76,6 +76,8 @@ async function run(p){
                 draw(r.preview);
                 $('rotorSummary').textContent='Accepted blips: '+r.blips+' · valid cycles: '+(r.valid_cycles??'—')+' / '+(r.cycles??'—')+' · rejected: '+JSON.stringify(r.rejected)+' · invalid cycles: '+(r.invalid_count??0);
                 table($('rotorRows'),['Time','Mean','Alt Load','P-P','Max','Min','AC RMS','RPM'],(r.sample_cycles||[]).map(x=>['time','MEAN','ALT_LOAD','PEAK_TO_PEAK','MAX','MIN','AC_RMS','RPM'].map(k=>fmt(x[k]))));
+                if(r.invalid?.length)table($('rotorInvalid'),['Rejected cycle start','End','Reason'],r.invalid.map(x=>[fmt(x.start),fmt(x.end),x.reason]));
+                else $('rotorInvalid').replaceChildren();
                 if(p.rotor_mode==='preview')previewKey=key(p);
                 if(r.created){status('Created '+r.created.join(', '));notify();await refresh();}
                 else status('Preview completed');
@@ -132,7 +134,7 @@ function exportHistoryHtml(){
     const url=URL.createObjectURL(new Blob(['<!doctype html>\n'+doc.documentElement.outerHTML],{type:'text/html;charset=utf-8'}));
     const a=elem('a');a.href=url;a.download='aircraft-fault-history.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-on('exportHistoryHtml',exportHistoryHtml);
-on('historyRefresh',loadHistory);on('exportScan',()=>exportJSON('diagnostics-report.json',report));on('exportHistory',()=>exportJSON('aircraft-fault-history.json',history));
+on('exportHistoryHtml',async()=>{await loadHistory();exportHistoryHtml();});
+on('historyRefresh',loadHistory);on('exportScan',()=>exportJSON('diagnostics-report.json',report));on('exportHistory',async()=>{await loadHistory();exportJSON('aircraft-fault-history.json',history);});
 (async()=>{try{token=(await api('session')).token;await refresh();}catch(e){status(e.message);}})();
 })();
