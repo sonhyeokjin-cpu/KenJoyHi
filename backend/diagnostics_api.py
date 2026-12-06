@@ -21,6 +21,7 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
     history_path = Path(db_path).parent / 'fault_history.db'
     lock = threading.Lock()
     state = {}
+    validated_preview = {}
     stop = threading.Event()
 
     @bp.before_request
@@ -99,13 +100,23 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             try:
                 t,y,digest=raw(conn,name,p)
                 if p['kind']=='event':
-                    f=diagnostics.detect_events(t,y,p)
+                    other=None
+                    if p.get('other_channel'):
+                        ot,oy,_=raw(conn,p['other_channel'],p)
+                        age=rotor_analysis.number(p,'other_max_age',low=1e-9)
+                        other=diagnostics.align_discrete(t,ot,oy,age)
+                    f=diagnostics.detect_events(t,y,p,other)
                     total+=len(f)
                 else:
                     q=diagnostics.inspect_channel(t,y,p)
                     f=q.pop('findings')
                     total+=q['total_findings']
-                    rows.append(dict(channel=name,**q))
+                    tables={x[0] for x in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    dup=None
+                    if 'channel_meta' in tables and 'duplicate_count' in {x[1] for x in conn.execute('PRAGMA table_info(channel_meta)')}:
+                        row=conn.execute('SELECT m.duplicate_count FROM channel_meta m JOIN parameters p ON p.id=m.parameter_id WHERE p.name=?',(name,)).fetchone()
+                        dup=row[0] if row else None
+                    rows.append(dict(channel=name,source_duplicates=dup,**q))
                 room=max(0,MAX_RESULTS-len(findings))
                 findings.extend(dict(channel=name,dataset=digest,**x) for x in f[:room])
             except InterruptedError:
@@ -126,6 +137,10 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
         prefix=str(p.get('prefix','')).strip()
         if mode not in ('preview','save','blip'):
             raise ValueError('Invalid rotor mode')
+        signature={k:v for k,v in p.items() if k not in ('rotor_mode','prefix')}
+        if mode!='preview':
+            if validated_preview.get('epoch')!=epoch() or validated_preview.get('signature')!=signature or validated_preview.get('blip_hash')!=digest:
+                raise ValueError('Dataset or settings changed. Run Preview again before creating channels.')
         # Preview is display-only, raw arrays used for all calculations.
         pivot=int(np.searchsorted(t,edges[0])) if len(edges) else 0
         a=max(0,pivot-100); b=min(len(t),pivot+500)
@@ -136,11 +151,13 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             idx=idx[:10000]
         result=dict(blips=len(edges),rejected=rejected,preview=dict(time=t[idx].tolist(),
             analog=[float(v) if np.isfinite(v) else None for v in y[idx]],
-            clean=[float(v) if np.isfinite(v) else None for v in digital[idx]]),
+            clean=[float(v) if np.isfinite(v) else None for v in digital[idx]],trigger=p['trigger'],reset=p['reset']),
             invalid=[],version=rotor_analysis.VERSION)
         outputs={}
         if p.get('load') and mode!='blip':
-            lt,ly,_=raw(conn,p['load'],p)
+            lt,ly,load_hash=raw(conn,p['load'],p)
+            if mode=='save' and validated_preview.get('load_hash')!=load_hash:
+                raise ValueError('Load channel changed. Run Preview again.')
             rt,metrics,invalid=rotor_analysis.revolution_metrics(lt,ly,edges,groups,p)
             result.update(cycles=len(rt),valid_cycles=len(rt)-len(invalid),invalid=invalid[:500],invalid_count=len(invalid))
             if len(rt):
@@ -151,6 +168,9 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
                 outputs.update({prefix+'_'+k:(rt,v) for k,v in metrics.items()})
         elif mode=='save':
             raise ValueError('Select a load channel')
+        if mode=='preview':
+            validated_preview.clear()
+            validated_preview.update(epoch=epoch(),signature=signature,blip_hash=digest,load_hash=load_hash if p.get('load') else None)
         if mode in ('save','blip'):
             if not prefix or len(prefix)>100 or not len(edges):
                 raise ValueError('A unique output prefix and at least one valid blip are required')
@@ -185,6 +205,8 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
                 return jsonify(error='Another dataset operation is running'),409
             stop.clear()
             state.clear()
+            if p.get('kind')=='rotor' and p.get('rotor_mode','preview')=='preview':
+                validated_preview.clear()
             state.update(id=secrets.token_hex(12),status='running',progress=0,epoch=epoch(),settings=p)
             job_id=state['id']
         def worker():

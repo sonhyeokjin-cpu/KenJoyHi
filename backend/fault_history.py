@@ -62,7 +62,7 @@ def register(path,p,finding,settings,dataset):
             if row['status'] in ('Closed','Verified','Corrected'):
                 c.execute("UPDATE fault_case SET status='Reopened' WHERE id=?",(case_id,))
         c.execute('INSERT INTO occurrence(case_id,fingerprint,flight,dataset,start,end,evidence,created) VALUES(?,?,?,?,?,?,?,?)',
-            (case_id,fingerprint,flight,dataset,finding['start'],finding['end'],json.dumps(dict(finding=finding,settings=settings),allow_nan=False),now()))
+            (case_id,fingerprint,flight,dataset,finding['start'],finding['end'],json.dumps(dict(finding=finding,settings=settings,source_label=field(p,'source_label')),allow_nan=False),now()))
         c.execute('INSERT INTO case_audit(case_id,created,entry) VALUES(?,?,?)',(case_id,now(),'Occurrence registered: '+flight))
         return dict(case_id=case_id,duplicate=False)
 

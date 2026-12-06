@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 import numpy as np
 from backend.rotor_analysis import detect_blips, revolution_metrics
-from backend.diagnostics import inspect_channel, detect_events
+from backend.diagnostics import inspect_channel, detect_events, align_discrete
 from backend.fault_history import register, history, update
 
 
@@ -61,6 +61,23 @@ class DiagnosticTests(unittest.TestCase):
         t=np.r_[np.arange(5)*.1,2+np.arange(5)*.1]
         events=detect_events(t,np.ones(10),dict(operator='>=',threshold=1,duration=.2))
         self.assertEqual(len(events),2)
+
+
+    def test_two_conditions_and_expired_hold(self):
+        t=np.arange(11)*.1
+        y=np.ones_like(t)
+        other=align_discrete(t,np.array([0.,.2,.9,1.]),np.array([1.,1.,1.,1.]),.15)
+        p=dict(operator='>=',threshold=1,other_operator='>=',other_threshold=1,logic='AND')
+        events=detect_events(t,y,p,other)
+        self.assertEqual(len(events),2)
+        self.assertLess(events[0]['end'],.5)
+
+    def test_drift_and_noise_candidates(self):
+        t=np.arange(1000)*.01
+        y=np.zeros_like(t);y[400:]+=10;y[600:]+=np.where(np.arange(400)%2,3,-3)
+        q=inspect_channel(t,y,dict(baseline_window=2,drift_limit=5,noise_limit=2,step_threshold=5))
+        kinds={f['type'] for f in q['findings']}
+        self.assertTrue({'Drift','Excessive Noise','Step Change'}<=kinds)
 
 
 class HistoryTests(unittest.TestCase):
