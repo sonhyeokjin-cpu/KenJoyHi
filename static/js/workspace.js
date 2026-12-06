@@ -1,0 +1,341 @@
+/* WaveLab reusable workspace library. Metadata only; no automatic code execution. */
+(() => {
+'use strict';
+const KEY='wavelab-analysis-workspaces-v1',LIMIT=30,MAX_BYTES=1024*1024;
+const $=id=>document.getElementById(id);
+const oneOf=(v,values,fallback)=>values.includes(v)?v:fallback;
+const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const text=(v,max)=>typeof v==='string'?v.slice(0,max):'';
+const num=(v,min,max,fallback)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max?v:fallback;
+const bool=(v,fallback=false)=>typeof v==='boolean'?v:fallback;
+function exactName(v){
+ if(typeof v!=='string'||!v.trim()||v.length>1024)throw Error('Invalid channel label.');
+ return v;
+}
+function safeRange(v){
+ return plain(v)&&Number.isFinite(v.min)&&Number.isFinite(v.max)&&v.min<v.max?{min:v.min,max:v.max}:null;
+}
+function sanitizeRecipe(r){
+ if(!plain(r))throw Error('Invalid calculation recipe.');
+ const output=exactName(r.output);
+ if(r.kind==='derived'){
+  if(typeof r.code!=='string'||!r.code.trim()||r.code.length>24000)throw Error('Invalid or oversized Derived formula.');
+  return {kind:'derived',output,code:r.code,alignment:oneOf(r.alignment,['linear','nearest','hold-last'],'linear')};
+ }
+ if(r.kind!=='filter')throw Error('Unsupported calculation recipe.');
+ const parameter=exactName(r.parameter),type=oneOf(r.filter_type,['lpf','bpf','ma','rms'],null),p=r.params;
+ if(!type||!plain(p)||parameter===output)throw Error('Invalid filter recipe.');
+ const positive=v=>typeof v==='number'&&Number.isFinite(v)&&v>0;
+ const integer=(v,max)=>Number.isInteger(v)&&v>=1&&v<=max;
+ let params;
+ if(type==='lpf'||type==='bpf'){
+  if(!integer(p.order,20))throw Error('Invalid filter order.');
+  if(type==='lpf'){if(!positive(p.cutoff_freq))throw Error('Invalid cutoff frequency.');params={cutoff_freq:p.cutoff_freq,order:p.order};}
+  else{if(!positive(p.low_freq)||!positive(p.high_freq)||p.low_freq>=p.high_freq)throw Error('Invalid passband.');params={low_freq:p.low_freq,high_freq:p.high_freq,order:p.order};}
+ }else{
+  if(!integer(p.window_size,1000000))throw Error('Invalid filter window.');
+  params={window_size:p.window_size};
+ }
+ // Enforce output identity BEFORE execution. Python uses the same naming
+ // convention for integer or ordinary decimal values serialized by the UI.
+ const expected=type==='lpf'?parameter+'_LPF_'+params.cutoff_freq+'Hz_'+params.order+'order':
+  type==='bpf'?parameter+'_BPF_'+params.low_freq+'_'+params.high_freq+'Hz_'+params.order+'order':
+  parameter+'_'+type.toUpperCase()+'_'+params.window_size+'window';
+ if(output!==expected)throw Error('Filter output label does not match its parameters.');
+ return {kind:'filter',output,parameter,filter_type:type,params};
+}
+function sanitizeFrequency(v){
+ v=plain(v)?v:{};
+ return {mode:oneOf(v.mode,['fft','psd','spectrogram'],'fft'),window:oneOf(v.window,['hann','hamming','boxcar'],'hann'),
+ remove_dc:bool(v.remove_dc,true),nperseg:oneOf(v.nperseg,[128,256,512,1024,2048,4096,8192],1024),
+ log:bool(v.log),rpm:num(v.rpm,0,1e9,null),orders:Number.isInteger(v.orders)?num(v.orders,1,20,8):8};
+}
+function sanitizeOptions(v){
+ v=plain(v)?v:{};
+ return {layout:oneOf(v.layout,['auto','scroll'],'auto'),alignment:oneOf(v.alignment,['linear','nearest','hold-last'],'linear'),
+ fixed:bool(v.fixed),relative:bool(v.relative),irig:bool(v.irig),hideLogs:bool(v.hideLogs),description:bool(v.description),
+ statistics:bool(v.statistics),alpha:num(v.alpha,0,100,0),frequency:sanitizeFrequency(v.frequency),
+ ai:plain(v.ai)?{instructions:text(v.ai.instructions,12000),prompt:text(v.ai.prompt,8000),agent:bool(v.ai.agent,true)}:null};
+}
+function sanitizeTemplate(raw){
+ if(!plain(raw)||raw.format!=='wavelab-workspace'||raw.version!==1)throw Error('Unsupported workspace format/version.');
+ const name=text(raw.name,100).trim();
+ if(!name)throw Error('Enter a workspace name.');
+ if(!Array.isArray(raw.charts)||raw.charts.length<1||raw.charts.length>25)throw Error('Workspace must have 1–25 chart tiles.');
+ const charts=raw.charts.map(c=>{
+  if(!plain(c)||!Array.isArray(c.parameters)||c.parameters.length>3)throw Error('Invalid chart tile.');
+  const parameters=c.parameters.map(exactName);
+  if(new Set(parameters).size!==parameters.length)throw Error('Duplicate channel in a chart.');
+  if(c.referenceLines!==undefined&&(!Array.isArray(c.referenceLines)||c.referenceLines.length>100))throw Error('Too many reference lines.');
+  const lines=(c.referenceLines||[]).map(l=>{
+   if(!plain(l)||!Number.isFinite(l.value))throw Error('Invalid reference line.');
+   return {name:text(l.name,200),value:l.value,type:oneOf(l.type,['solid','dashed','dotted','dashdot','dashdotdot'],'dashed'),
+      color:typeof l.color==='string'&&/^#[0-9a-f]{6}$/i.test(l.color)?l.color:'#808080',showLabel:bool(l.showLabel,true),labelAlign:oneOf(l.labelAlign,['left','center','right'],'right')};
+  });
+  const p=c.statsPosition;
+  return {parameters,manualYScale:safeRange(c.manualYScale),fixedY:safeRange(c.fixedY),referenceLines:lines,
+      statsPosition:plain(p)&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:Math.max(0,Math.min(1,p.x)),y:Math.max(0,Math.min(1,p.y))}:null};
+ });
+ if(!charts.some(c=>c.parameters.length))throw Error('A workspace needs at least one assigned channel.');
+ if(raw.recipes!==undefined&&(!Array.isArray(raw.recipes)||raw.recipes.length>50))throw Error('Workspace recipe limit is 50.');
+ const recipes=(raw.recipes||[]).map(sanitizeRecipe);
+ if(new Set(recipes.map(r=>r.output)).size!==recipes.length)throw Error('Duplicate recipe output.');
+ const item={format:'wavelab-workspace',version:1,name,description:text(raw.description,500),charts,options:sanitizeOptions(raw.options),recipes};
+ if(JSON.stringify(item).length>MAX_BYTES/2)throw Error('Workspace metadata exceeds the size limit.');
+ return item;
+}
+function missingLabels(template,available){
+ const set=new Set(available);
+ return [...new Set(template.charts.flatMap(c=>c.parameters))].filter(p=>!set.has(p));
+}
+function buildChartState(template,available,range,makeId){
+ const set=new Set(available);
+ return {items:template.charts.map(c=>{const id=makeId(),parameters=c.parameters.filter(p=>set.has(p)),complete=parameters.length===c.parameters.length;
+     return {id,parameters,x:range,y:complete?c.fixedY:null,manualYScale:complete?c.manualYScale:null,
+     initialScale:range,referenceLines:complete?c.referenceLines:[],segmentScopeKey:id,statsPosition:c.statsPosition,statisticsEnabled:template.options.statistics};}),selectedChart:null,selectedCharts:[]};
+}
+function readLibrary(storage){
+ const raw=storage.getItem(KEY);
+ if(!raw)return [];
+ if(raw.length>MAX_BYTES)throw Error('Workspace library exceeds its storage limit.');
+ const list=JSON.parse(raw);
+ if(!Array.isArray(list)||list.length>LIMIT)throw Error('Invalid workspace library.');
+ const ids=new Set();
+ return list.map(entry=>{
+  if(!plain(entry)||typeof entry.id!=='string'||!entry.id||ids.has(entry.id))throw Error('Invalid workspace library ID.');
+  ids.add(entry.id);
+  return {id:entry.id,updated:text(entry.updated,64),template:sanitizeTemplate(entry.template)};
+ });
+}
+function writeLibrary(storage,list){
+ if(list.length>LIMIT)throw Error('Workspace library limit is '+LIMIT+'. Export and remove an old template.');
+ const serialized=JSON.stringify(list);
+ if(serialized.length>MAX_BYTES)throw Error('Workspace storage limit reached. Export and remove an old template.');
+ storage.setItem(KEY,serialized);
+}
+const recipes=new Map();
+function recordRecipe(raw){
+ try{const r=sanitizeRecipe(raw);recipes.delete(r.output);recipes.set(r.output,r);if(recipes.size>50)recipes.delete(recipes.keys().next().value);}
+ catch(error){console.warn('Workspace recipe not recorded:',error.message);}
+}
+function clearRecipes(){recipes.clear();}
+function forgetRecipe(name){recipes.delete(name);}
+function captureOptions(includeAI){
+ const frequency=window.WaveLabExtendedAnalysis?.frequencyPreferences();
+ const ai=includeAI?{instructions:$('ai-instructions').value||localStorage.getItem('wavelab-ai-instructions')||'',prompt:$('ai-prompt').value,agent:$('ai-agent-enabled').checked}:null;
+ return sanitizeOptions({layout:chartLayoutMode,alignment:alignmentPolicy,fixed:isFixedScale,relative:isRelativeX,irig:isIrigTime,
+     hideLogs:hideAllLogs,description:isShowDescription,statistics:globalStatisticsEnabled,alpha:lineAlphaPercent,frequency,ai});
+}
+function snapshotState(){return {charts:captureUndoCharts(),options:captureOptions(true)};}
+function setOptions(options){
+ chartLayoutMode=options.layout;alignmentPolicy=options.alignment;isFixedScale=options.fixed;isRelativeX=options.relative;isIrigTime=options.irig;
+ hideAllLogs=options.hideLogs;isShowDescription=options.description;globalStatisticsEnabled=options.statistics;lineAlphaPercent=options.alpha;
+ for(const [id,value] of [['chart-layout-mode',chartLayoutMode],['alignment-policy',alignmentPolicy],['line-alpha-slider',lineAlphaPercent]])$(id).value=String(value);
+ for(const [id,value] of [['fixed-scale-toggle',isFixedScale],['relative-x-toggle',isRelativeX],['irig-time-toggle',isIrigTime],['hide-all-logs-toggle',hideAllLogs],['show-description-toggle',isShowDescription]])$(id).checked=value;
+ $('line-alpha-value').textContent=Math.round(lineAlphaPercent)+'%';
+ try{for(const [key,value] of [['wavelab-chart-layout',chartLayoutMode],['wavelab-alignment-policy',alignmentPolicy],['wavelab-relative-x',isRelativeX],['wavelab-irig-time',isIrigTime]])localStorage.setItem(key,String(value));}
+ catch(error){console.warn('Workspace display preferences could not persist:',error.message);}
+ window.WaveLabExtendedAnalysis?.setFrequencyPreferences(options.frequency);
+ if(options.ai){$('ai-instructions').value=options.ai.instructions;$('ai-prompt').value=options.ai.prompt;$('ai-agent-enabled').checked=options.ai.agent;}
+ // Never set endpoint, credentials, trust flags or run the AI.
+}
+async function restoreState(state){
+ setOptions(state.options);
+ await loadParameters(); // refresh description labels before chart requests
+ // Re-read/re-align current chart data if a restored chart's channels match
+ // but the alignment policy has changed.
+ for(const c of charts)c.renderedParameters=[];
+ await restoreUndoCharts(state.charts);
+ for(const c of charts){
+  const item=state.charts.items.find(x=>x.id===c.id);
+  if(c.parameters.length&&item?.x&&!c.renderedParameters.length)await updateChartData(c.id,c.parameters,item.x.min,item.x.max,true);
+ }
+ applyFixedScaleToAllCharts();
+ for(const c of charts){
+  const item=state.charts.items.find(x=>x.id===c.id);
+  if(item?.manualYScale)c.plot.setScale('y',item.manualYScale);
+  else if(isFixedScale&&item?.y)c.plot.setScale('y',item.y);
+ }
+ applyLineTransparencyToAllCharts();redrawRelativeXAxis();updateAllChartTitles();updateStatisticsToggle();applyParameterFilter();
+}
+let library=[],selected=null,busy=false,loadError=false;
+const dialog=$('workspace-library');
+function el(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n;}
+function status(value,error=false){$('ws-status').textContent=value;$('ws-status').classList.toggle('ws-error',error);}
+function entry(){return library.find(e=>e.id===selected);}
+function setBusy(value){
+ busy=value;dialog.setAttribute('aria-busy',String(value));
+ dialog.querySelectorAll('button,input').forEach(n=>n.disabled=value);
+ if(!value){$('ws-save').disabled=loadError||!charts.some(c=>c.parameters.length);$('ws-update').disabled=loadError||!entry()||!charts.some(c=>c.parameters.length);$('ws-import').disabled=loadError;}
+}
+function commit(next){
+ writeLibrary(localStorage,next);library=next;
+}
+function captureTemplate(){
+ return sanitizeTemplate({format:'wavelab-workspace',version:1,name:$('ws-name').value,description:$('ws-description').value,
+  charts:charts.map(c=>({parameters:c.parameters.slice(),manualYScale:c.manualYScale,fixedY:isFixedScale?undoScale(c.plot?.scales?.y):null,
+  referenceLines:c.referenceLines||[],statsPosition:c.statsPosition})),
+  options:captureOptions($('ws-save-ai').checked),recipes:$('ws-save-recipes').checked?[...recipes.values()].filter(r=>parameters.includes(r.output)):[]});
+}
+function newId(){return globalThis.crypto?.randomUUID?.()||'ws-'+Date.now()+'-'+Math.random().toString(36).slice(2);}
+function select(id){
+ selected=id;const item=entry();
+ if(item){$('ws-name').value=item.template.name;$('ws-description').value=item.template.description;}
+ render();
+}
+function action(label,fn,primary=false){
+ const b=el('button',primary?'ws-primary':'',label);b.type='button';b.disabled=busy;
+ b.onclick=()=>{try{const result=fn();if(result?.catch)result.catch(e=>status(e.message,true));}catch(e){status(e.message,true);}};
+ return b;
+}
+function previewGrid(t){
+ const g=el('div','ws-mini-grid'),n=t.charts.length;
+ g.style.gridTemplateColumns='repeat('+(n<=4?2:t.options.layout==='scroll'||n<=9?3:n<=20?4:5)+',minmax(0,1fr))';
+ for(const [i,c] of t.charts.entries()){
+  const card=el('div','ws-mini-tile'),number=el('span','ws-tile-number',String(i+1).padStart(2,'0'));
+  card.append(number,el('strong','',c.parameters[0]||'Empty tile'));
+  if(c.parameters.length>1)card.append(el('small','',c.parameters.slice(1).join(' · ')));
+  // Deliberately no fabricated waveforms: this previews metadata, not flight data.
+  g.append(card);
+ }
+ return g;
+}
+function render(){
+ const query=$('ws-search').value.toLowerCase(),list=$('ws-list'),preview=$('ws-preview');
+ list.replaceChildren();$('ws-count').textContent=library.length+' / '+LIMIT;
+ $('ws-current').textContent=charts.length+' tiles · '+new Set(charts.flatMap(c=>c.parameters)).size+' unique channels · '+recipes.size+' session recipes';
+ const visible=library.filter(e=>(e.template.name+' '+e.template.description).toLowerCase().includes(query));
+ for(const e of visible){
+  const b=action('',()=>select(e.id));b.className='ws-list-card';b.setAttribute('aria-current',String(e.id===selected));
+  b.append(el('span','ws-list-icon','▦'),el('span','ws-list-copy'));
+  b.lastChild.append(el('strong','',e.template.name),el('small','',e.template.charts.length+' tiles · '+(e.template.options.layout==='scroll'?'3×3 Scroll':'Auto Grid')));
+  const row=el('div');row.setAttribute('role','listitem');row.append(b);list.append(row);
+ }
+ if(!visible.length)list.append(el('p','ws-empty',library.length?'No matching workspaces.':'Save your first workspace from the current charts.'));
+ preview.replaceChildren();const item=entry();
+ $('ws-save').disabled=busy||loadError||!charts.some(c=>c.parameters.length);
+ $('ws-update').disabled=busy||loadError||!item||!charts.some(c=>c.parameters.length);
+ if(!item){preview.append(el('h3','','Workspace preview'),el('p','ws-empty','Select a saved template to see its chart layout and channel availability.'));return;}
+ const t=item.template,missing=missingLabels(t,parameters),used=new Set(t.charts.flatMap(c=>c.parameters));
+ const heading=el('div','ws-preview-head'),copy=el('div');copy.append(el('span','ws-eyebrow','SELECTED WORKSPACE'),el('h3','',t.name),el('p','',t.description||'No description'));
+ const tools=el('div','ws-actions');
+ const exportBtn=action('Export',()=>download(t)),deleteBtn=action('Delete',()=>{if(confirm('Delete workspace "'+t.name+'"? The database will not change.')){commit(library.filter(x=>x.id!==item.id));selected=null;render();status('Workspace deleted.');}});
+ deleteBtn.classList.add('ws-danger');deleteBtn.disabled=busy||loadError;tools.append(exportBtn,deleteBtn);
+ heading.append(copy,tools);preview.append(heading);
+ const metrics=el('div','ws-metrics');
+ for(const [value,label] of [[t.charts.length,'Chart tiles'],[used.size,'Unique channels'],[missing.length,'Missing channels']]){
+  const tile=el('div');tile.append(el('strong','',String(value)),el('small','',label));metrics.append(tile);
+ }
+ preview.append(metrics,previewGrid(t));
+ const opts=el('p','ws-meta',(t.options.layout==='scroll'?'3×3 Scroll':'Auto Grid')+' · '+t.options.alignment+' · '+t.options.frequency.mode.toUpperCase()+' / '+t.options.frequency.window+' · '+(t.options.ai?'AI instructions included':'No AI text'));
+ preview.append(opts);
+ if(missing.length){const warning=el('div','ws-missing');warning.append(el('strong','','Channels not in this dataset'),el('p','',missing.join(' · ')),el('p','','Incomplete tiles omit saved fixed/manual Y bounds and reference lines.'));preview.append(warning);}
+ if(t.recipes.length){
+  const details=el('details','ws-recipes');details.append(el('summary','',t.recipes.length+' saved calculation recipes — review before running'));
+  for(const r of t.recipes){
+   const box=el('div','ws-recipe');box.append(el('strong','',r.output),el('pre','',r.kind==='derived'?r.code:r.parameter+' · '+r.filter_type.toUpperCase()+' · '+JSON.stringify(r.params)));
+   const generate=action(parameters.includes(r.output)?'Already available':'Generate channel',()=>generateRecipe(r));
+   generate.disabled=busy||parameters.includes(r.output)||!parameters.length;box.append(generate);details.append(box);
+  }
+  preview.append(details);
+ }
+ const footer=el('div','ws-actions'),apply=action(missing.length?'Apply available channels':'Apply workspace',()=>applyTemplate(t),true);
+ apply.disabled=busy||!parameters.length||missing.length===used.size;footer.append(apply);preview.append(footer);
+}
+function saveCurrent(update){
+ if(busy||loadError||undoBlocked())return;
+ try{
+  const template=captureTemplate(),old=update?entry():null;
+  if(update&&!old)throw Error('Select a workspace first.');
+  if(old&&!confirm('Replace "'+old.template.name+'" with the current workspace settings?'))return;
+  const item={id:old?.id||newId(),updated:new Date().toISOString(),template};
+  commit([item,...library.filter(e=>e.id!==item.id)]);selected=item.id;render();status('Workspace saved. No data samples were copied.');
+ }catch(error){status(error.message,true);}
+}
+function download(t){
+ const blob=new Blob([JSON.stringify(t,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a');
+ a.href=url;a.download=(t.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')||'workspace')+'.wlworkspace.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function importFile(file){
+ if(!file)return;
+ if(file.size>MAX_BYTES)throw Error('Workspace file is too large.');
+ const template=sanitizeTemplate(JSON.parse(await file.text()));
+ const item={id:newId(),updated:new Date().toISOString(),template};
+ commit([item,...library]);select(item.id);status('Imported for review. No settings applied and no calculations executed.');
+}
+async function generateRecipe(r){
+ if(busy||undoBlocked())throw Error('Wait for the current analysis.');
+ if(parameters.includes(r.output))throw Error('Output already exists; no overwrite allowed.');
+ if(r.kind==='filter'&&!parameters.includes(r.parameter))throw Error('Missing input: '+r.parameter);
+ if(!confirm('Generate "'+r.output+'"?\n'+(r.kind==='derived'?'Review the displayed Python formula first. Only execute trusted recipes.':'Apply the saved filter to current original samples.')+'\nThe new channel can be undone; existing channels are not overwritten.'))return;
+ const epoch=beginUndoWork();setBusy(true);
+ try{
+  const result=await runBackgroundJob(r.kind,r.kind==='derived'?{name:r.output,code:r.code,infer_parameters:true,alignment:r.alignment,track_undo:true}:
+   {parameter:r.parameter,filter_type:r.filter_type,params:r.params,track_undo:true});
+  if(!result?.undo_token)throw Error('Generation did not return a valid Undo receipt.');
+  rememberDatabaseUndo('Workspace: '+result.parameter,result,null,epoch);
+  if(result.parameter!==r.output)throw Error('Generated label differs; Undo is available.');
+  recordRecipe(r);await loadParameters();status('Generated '+r.output+'. Apply the workspace when ready.');
+ }catch(error){status(error.message,true);}
+ finally{endUndoWork();setBusy(false);render();}
+}
+async function applyTemplate(t){
+ if(busy||undoBlocked())throw Error('Wait for the current analysis.');
+ const missing=missingLabels(t,parameters),used=new Set(t.charts.flatMap(c=>c.parameters));
+ if(!parameters.length||missing.length===used.size)throw Error('No matching channels in the current dataset.');
+ if(!confirm('Apply "'+t.name+'" to the current dataset?\n'+(missing.length?missing.length+' missing channel(s) will be omitted from their tiles.\n':'')+'Current chart layout will be replaced. Existing Time Logs and DB samples are kept. Ctrl+Z restores the previous workspace.'))return;
+ const before=snapshotState(),epoch=beginUndoWork();setBusy(true);
+ try{
+  isRestoringLayout=true;
+  const range=await getGlobalChartRange();
+  if(!range)throw Error('Unable to determine current dataset time range.');
+  if(!document.querySelector('[data-tab="plot"].active'))document.querySelector('[data-tab="plot"]').click();
+  const next=buildChartState(t,parameters,range,()=> 'chart-'+Date.now()+'-'+(++chartIdSequence));
+  await restoreState({charts:next,options:t.options});
+  plotArea.scrollTop=0;
+  isRestoringLayout=false;
+  pushUndo({kind:'workspace',label:'Apply workspace '+t.name,before},epoch);
+  status('Workspace applied. '+missing.length+' missing channels omitted.');
+  dialog.close();showNotification('Workspace applied: '+t.name);
+ }catch(error){
+  try{await restoreState(before);}catch(rollback){status(error.message+' · Restore failed: '+rollback.message,true);return;}
+  status('Workspace not applied: '+error.message,true);
+ }finally{isRestoringLayout=false;endUndoWork();setBusy(false);render();}
+}
+function open(){
+ if(undoBlocked()){showNotification('Finish the current analysis first.','error');return;}
+ if(dialog.open)return;
+ loadError=false;
+ try{library=readLibrary(localStorage);}catch(error){library=[];loadError=true;status('Cannot read workspace library: '+error.message+' (stored entries were not changed).',true);}
+ if(!library.some(e=>e.id===selected))selected=library[0]?.id||null;
+ if(!loadError)status('Select or save an analysis workspace.');
+ $('ws-search').value='';
+ if(entry()){$('ws-name').value=entry().template.name;$('ws-description').value=entry().template.description;}
+ setBusy(false);render();dialog.showModal();
+}
+$('workspace-library-btn').onclick=$('workspace-library-side').onclick=open;
+$('ws-close').onclick=()=>{if(!busy)dialog.close();};
+dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+// Keep Plot keyboard shortcuts out of the native modal (especially Delete/Arrow).
+dialog.addEventListener('keydown',e=>e.stopPropagation());
+$('ws-search').oninput=render;$('ws-save').onclick=()=>saveCurrent(false);$('ws-update').onclick=()=>saveCurrent(true);
+$('ws-import').onclick=()=>$('ws-file').click();
+$('ws-file').onchange=async e=>{
+ const file=e.target.files[0];if(!file||busy||loadError){e.target.value='';return;}
+ setBusy(true);
+ try{await importFile(file);}catch(error){status(error.message,true);}
+ finally{e.target.value='';setBusy(false);render();}
+};
+window.WaveLabWorkspace={open,recordRecipe,clearRecipes,forgetRecipe,restoreState,isApplying:()=>busy&&isRestoringLayout};
+// Optional distraction-free chart view; no animation on canvas size.
+const focusButton=$('wl-sidebar-toggle'),shell=document.querySelector('.app-container');
+focusButton.onclick=()=>{
+ const collapsed=shell.classList.toggle('wl-sidebar-collapsed');
+ focusButton.setAttribute('aria-pressed',String(collapsed));focusButton.title=collapsed?'Show sidebar':'Hide sidebar';
+ updateGridLayout();
+};
+for(const tab of document.querySelectorAll('.sidebar-tabs .tab')){
+ tab.setAttribute('tabindex','0');tab.setAttribute('role','button');
+ tab.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();tab.click();}});
+}
+})();
