@@ -6,6 +6,7 @@ re-imported because the old format did not record a dtype.
 """
 from contextlib import closing, contextmanager
 import sqlite3
+import json
 import numpy as np
 
 CHUNK_POINTS = 250_000
@@ -36,6 +37,9 @@ def ensure_schema(conn):
             ON channel_chunks(parameter_id, start, end);
         CREATE TABLE IF NOT EXISTS undo_created_channels (
             token TEXT PRIMARY KEY, parameter_id INTEGER UNIQUE NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS channel_recipes (
+            parameter_id INTEGER PRIMARY KEY, recipe TEXT NOT NULL
         );
     ''')
     columns = {row[1] for row in conn.execute('PRAGMA table_info(channel_meta)')}
@@ -75,6 +79,7 @@ class ChannelWriter:
         conn.execute('INSERT OR IGNORE INTO parameters(name) VALUES (?)', (name,))
         self.pid = conn.execute('SELECT id FROM parameters WHERE name=?', (name,)).fetchone()[0]
         conn.execute('DELETE FROM undo_created_channels WHERE parameter_id=?', (self.pid,))
+        conn.execute('DELETE FROM channel_recipes WHERE parameter_id=?', (self.pid,))
         for table in ('channel_chunks', 'channel_meta', 'timeseries'):
             conn.execute(f'DELETE FROM {table} WHERE parameter_id=?', (self.pid,))
         self.count = 0
@@ -138,7 +143,7 @@ class ChannelWriter:
 
 
 @contextmanager
-def channel_writer(path, name, undo_token=None):
+def channel_writer(path, name, undo_token=None, recipe=None):
     conn = sqlite3.connect(path)
     try:
         ensure_schema(conn)
@@ -146,6 +151,9 @@ def channel_writer(path, name, undo_token=None):
         writer = ChannelWriter(conn, name, create_only=undo_token is not None)
         yield writer
         writer.finish()
+        if recipe is not None:
+            conn.execute('INSERT INTO channel_recipes(parameter_id,recipe) VALUES (?,?)',
+                         (writer.pid,json.dumps(recipe,ensure_ascii=False,allow_nan=False)))
         if undo_token is not None:
             conn.execute('INSERT INTO undo_created_channels(token,parameter_id) VALUES (?,?)', (undo_token,writer.pid))
             conn.execute('DELETE FROM undo_created_channels WHERE rowid NOT IN (SELECT rowid FROM undo_created_channels ORDER BY rowid DESC LIMIT 100)')
@@ -185,6 +193,15 @@ def channel_writers(path, names):
         raise
     finally:
         conn.close()
+
+
+def all_recipes(path):
+    """Only recipes whose corresponding channel still exists; old DBs return none."""
+    with closing(sqlite3.connect(path)) as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_recipes'").fetchone():
+            return []
+        rows=conn.execute('SELECT r.recipe FROM channel_recipes r JOIN parameters p ON p.id=r.parameter_id ORDER BY p.id').fetchall()
+        return [json.loads(row[0]) for row in rows]
 
 
 def metadata(path, name):

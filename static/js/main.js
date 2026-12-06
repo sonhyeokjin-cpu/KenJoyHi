@@ -4187,7 +4187,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
                 if (data) {
                     rememberDatabaseUndo('New Derived '+data.parameter,data,null,epoch);
-                    globalThis.WaveLabWorkspace?.recordRecipe({kind:'derived',output:data.parameter,code,alignment:alignmentPolicy});
+                    globalThis.WaveLabWorkspace?.recordRecipe({kind:'derived',output:data.parameter,code,inputs:data.inputs,alignment:alignmentPolicy});
                     alert('파생 파라미터가 생성되었습니다.');
                     document.getElementById('derived-panel').classList.remove('visible');
                     document.getElementById('derived-panel').style.width = '600px'; // 패널 너비 복원

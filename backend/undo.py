@@ -24,6 +24,8 @@ def undo_database_action(path, token):
                     pid,name=row
                     for table in ('channel_chunks','channel_meta','timeseries'):
                         conn.execute(f'DELETE FROM {table} WHERE parameter_id=?',(pid,))
+                    if 'channel_recipes' in tables:
+                        conn.execute('DELETE FROM channel_recipes WHERE parameter_id=?',(pid,))
                     conn.execute('DELETE FROM parameters WHERE id=?',(pid,))
                     conn.execute('DELETE FROM undo_created_channels WHERE token=?',(token,))
                     return dict(kind='created_channel',parameter=name)

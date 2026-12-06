@@ -55,16 +55,17 @@ def align_values(reference_time, source_time, source_values, policy='linear', ma
     return result
 
 
-def save_analysis_channel(payload, name, time, values):
-    """Tracked creations never overwrite a pre-existing channel."""
-    if payload.get('track_undo') is not True:
+def save_analysis_channel(payload, name, time, values, recipe=None):
+    """Persist recipe provenance with the samples in the same transaction."""
+    tracked = payload.get('track_undo') is True
+    if not tracked and recipe is None:
         save_timeseries_data(name, time, values, 0)
         return {}
     import secrets
-    token = secrets.token_urlsafe(32)
-    with channel_writer(DB_PATH, name, undo_token=token) as writer:
+    token = secrets.token_urlsafe(32) if tracked else None
+    with channel_writer(DB_PATH, name, undo_token=token, recipe=recipe) as writer:
         writer.append(time, values)
-    return {'undo_token': token}
+    return {'undo_token': token} if token else {}
 
 
 def filter_channel(payload):
@@ -95,7 +96,8 @@ def filter_channel(payload):
     else:
         raise ValueError(f'Unknown filter type: {filter_type}')
     info = get_filter_info(filter_type, {**params, 'time_data': time.tolist()})
-    receipt = save_analysis_channel(payload, name, time, np.asarray(filtered, dtype=np.float64))
+    recipe = dict(kind='filter',output=name,parameter=parameter,filter_type=filter_type,params=params)
+    receipt = save_analysis_channel(payload, name, time, np.asarray(filtered, dtype=np.float64), recipe)
     return {**receipt, 'parameter': name, 'filter_info': {'type': filter_type,
             'parameters': params, **info}, 'refresh_parameters': True}
 
@@ -123,9 +125,12 @@ def derived_channel(payload):
             values_by_name[parameter] = align_values(reference_time, time, values,
                                                      policy, max_gap)
     result = execute_derived_parameter(code, values_by_name)
-    receipt = save_analysis_channel(payload, name, reference_time, result)
+    recipe = dict(kind='derived',output=name,code=code,inputs=list(parameters),alignment=policy)
+    if max_gap is not None:
+        recipe['max_gap']=float(max_gap)
+    receipt = save_analysis_channel(payload, name, reference_time, result, recipe)
     return {**receipt, 'message': 'Derived parameter created successfully', 'parameter': name,
-            'alignment': policy}
+            'alignment': policy, 'inputs': list(parameters)}
 
 
 UNIT_DEFINITIONS = {

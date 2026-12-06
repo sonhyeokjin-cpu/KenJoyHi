@@ -8,7 +8,7 @@ from contextlib import closing
 import secrets
 import numpy as np
 from backend import db, analysis
-from backend.storage import channel_writer, read_arrays
+from backend.storage import channel_writer, read_arrays, all_recipes
 from backend.undo import undo_database_action
 
 class WorkspaceUndoTests(unittest.TestCase):
@@ -54,10 +54,28 @@ class WorkspaceUndoTests(unittest.TestCase):
             undo_database_action(self.path,token)
         np.testing.assert_array_equal(read_arrays(self.path,'NEW-X')[1],self.y*3)
 
+    def test_recipe_provenance_reopen_and_chain(self):
+        first=analysis.derived_channel(dict(name='D1',code='result = ch("RAW-X")*2',
+                      infer_parameters=True,alignment='nearest',track_undo=True))
+        second=analysis.derived_channel(dict(name='D2',code='result = ch("D1")+1',
+                      parameters=['D1'],alignment='hold-last',track_undo=True))
+        self.assertEqual(first['inputs'],['RAW-X'])
+        self.assertEqual(second['inputs'],['D1'])
+        saved=all_recipes(self.path)
+        self.assertEqual([r['output'] for r in saved],['D1','D2'])
+        self.assertEqual(saved[0]['alignment'],'nearest')
+        self.assertEqual(saved[1]['inputs'],['D1'])
+        np.testing.assert_array_equal(read_arrays(self.path,'D2')[1],self.y*2+1)
+        undo_database_action(self.path,second['undo_token'])
+        self.assertEqual([r['output'] for r in all_recipes(self.path)],['D1'])
+        self.write('D1',self.y*3)
+        self.assertEqual(all_recipes(self.path),[])
+
     def test_filter_undo(self):
         result=analysis.filter_channel(dict(parameter='RAW-X',filter_type='lpf',
                     params=dict(cutoff_freq=10,order=2),track_undo=True))
         self.assertIn(result['parameter'],self.names())
+        self.assertEqual(all_recipes(self.path)[0]['kind'],'filter')
         undo_database_action(self.path,result['undo_token'])
         self.assertEqual(self.names(),{'RAW-X'})
 

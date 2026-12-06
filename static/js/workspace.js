@@ -1,4 +1,4 @@
-/* WaveLab reusable workspace library. Metadata only; no automatic code execution. */
+/* WaveLab reusable workspace library. Explicitly confirmed recipe replay; metadata only. */
 (() => {
 'use strict';
 const KEY='wavelab-analysis-workspaces-v1',LIMIT=30,MAX_BYTES=1024*1024;
@@ -20,7 +20,17 @@ function sanitizeRecipe(r){
  const output=exactName(r.output);
  if(r.kind==='derived'){
   if(typeof r.code!=='string'||!r.code.trim()||r.code.length>24000)throw Error('Invalid or oversized Derived formula.');
-  return {kind:'derived',output,code:r.code,alignment:oneOf(r.alignment,['linear','nearest','hold-last'],'linear')};
+  const recipe={kind:'derived',output,code:r.code,alignment:oneOf(r.alignment,['linear','nearest','hold-last'],'linear')};
+  if(r.inputs!==undefined){
+   if(!Array.isArray(r.inputs)||!r.inputs.length||r.inputs.length>1000)throw Error('Invalid Derived inputs.');
+   recipe.inputs=r.inputs.map(exactName);
+   if(new Set(recipe.inputs).size!==recipe.inputs.length||recipe.inputs.includes(output))throw Error('Invalid Derived dependency.');
+  }
+  if(r.max_gap!==undefined&&r.max_gap!==null){
+   if(typeof r.max_gap!=='number'||!Number.isFinite(r.max_gap)||r.max_gap<=0)throw Error('Invalid Derived maximum gap.');
+   recipe.max_gap=r.max_gap;
+  }
+  return recipe;
  }
  if(r.kind!=='filter')throw Error('Unsupported calculation recipe.');
  const parameter=exactName(r.parameter),type=oneOf(r.filter_type,['lpf','bpf','ma','rms'],null),p=r.params;
@@ -80,9 +90,46 @@ function sanitizeTemplate(raw){
  if(raw.recipes!==undefined&&(!Array.isArray(raw.recipes)||raw.recipes.length>50))throw Error('Workspace recipe limit is 50.');
  const recipes=(raw.recipes||[]).map(sanitizeRecipe);
  if(new Set(recipes.map(r=>r.output)).size!==recipes.length)throw Error('Duplicate recipe output.');
- const item={format:'wavelab-workspace',version:1,name,description:text(raw.description,500),charts,options:sanitizeOptions(raw.options),recipes};
+ const item={format:'wavelab-workspace',version:1,name,description:text(raw.description,500),charts,options:sanitizeOptions(raw.options),recipes,autoRecipes:bool(raw.autoRecipes)};
  if(JSON.stringify(item).length>MAX_BYTES/2)throw Error('Workspace metadata exceeds the size limit.');
  return item;
+}
+function recipeInputs(r){
+ if(r.kind==='filter')return [r.parameter];
+ if(!Array.isArray(r.inputs)||!r.inputs.length)throw Error('입력 채널 정보가 없는 기존 수식입니다: '+r.output+' · 기존 수동 생성 기능을 사용하세요.');
+ return r.inputs;
+}
+// Only Derived outputs and their transitive prerequisites are auto-replayed.
+function planRecipes(template,available){
+ const present=new Set(available),catalog=new Map(template.recipes.map(r=>[r.output,r])),visiting=new Set(),plan=[];
+ function visit(name){
+  if(present.has(name))return;
+  if(visiting.has(name))throw Error('순환 파생 수식: '+name);
+  const recipe=catalog.get(name);
+  if(!recipe)throw Error('필수 입력 채널이 없습니다: '+name);
+  visiting.add(name);
+  for(const input of recipeInputs(recipe))visit(input);
+  visiting.delete(name);plan.push(recipe);present.add(name);
+ }
+ if(template.autoRecipes)for(const r of template.recipes)if(r.kind==='derived')visit(r.output);
+ return plan;
+}
+function selectSavedRecipes(catalog,available,includeDerived,includeFilters){
+ const names=new Set(available),byName=new Map(catalog.filter(r=>names.has(r.output)).map(r=>[r.output,r])),chosen=new Map();
+ function add(r){
+  if(chosen.has(r.output))return;
+  chosen.set(r.output,r);
+  if(includeDerived)for(const input of r.kind==='filter'?[r.parameter]:(r.inputs||[])){
+   const dependency=byName.get(input);if(dependency)add(dependency);
+  }
+ }
+ for(const r of byName.values())if((includeDerived&&r.kind==='derived')||(includeFilters&&r.kind==='filter'))add(r);
+ if(chosen.size>50)throw Error('Workspace 계산 수식은 최대 50개까지 저장할 수 있습니다.');
+ return [...chosen.values()];
+}
+function recipePayload(r){
+ return r.kind==='derived'?{name:r.output,code:r.code,...(r.inputs?{parameters:r.inputs}:{infer_parameters:true}),alignment:r.alignment,...(r.max_gap!==undefined?{max_gap:r.max_gap}:{}),track_undo:true}:
+  {parameter:r.parameter,filter_type:r.filter_type,params:r.params,track_undo:true};
 }
 function missingLabels(template,available){
  const set=new Set(available);
@@ -117,6 +164,15 @@ const recipes=new Map();
 function recordRecipe(raw){
  try{const r=sanitizeRecipe(raw);recipes.delete(r.output);recipes.set(r.output,r);if(recipes.size>50)recipes.delete(recipes.keys().next().value);}
  catch(error){console.warn('Workspace recipe not recorded:',error.message);}
+}
+async function refreshRecipes(){
+ const response=await fetch('/api/workspace/recipes',{cache:'no-store'});
+ const result=await response.json();
+ if(!response.ok||!Array.isArray(result.recipes))throw Error(result.error||'파생 수식 조회 실패');
+ // The persisted catalog is authoritative across restarts and DB restore.
+ const valid=result.recipes.map(sanitizeRecipe);
+ recipes.clear();
+ for(const r of valid)recipes.set(r.output,r);
 }
 function clearRecipes(){recipes.clear();}
 function forgetRecipe(name){recipes.delete(name);}
@@ -171,11 +227,11 @@ function setBusy(value){
 function commit(next){
  writeLibrary(localStorage,next);library=next;
 }
-function captureTemplate(){
+function captureTemplate(savedRecipes=[],autoRecipes=false){
  return sanitizeTemplate({format:'wavelab-workspace',version:1,name:$('ws-name').value,description:$('ws-description').value,
   charts:charts.map(c=>({parameters:c.parameters.slice(),yAxisFormat:c.yAxisFormat,manualYScale:c.manualYScale,fixedY:isFixedScale?undoScale(c.plot?.scales?.y):null,
   referenceLines:c.referenceLines||[],statsPosition:c.statsPosition})),
-  options:captureOptions($('ws-save-ai').checked),recipes:$('ws-save-recipes').checked?[...recipes.values()].filter(r=>parameters.includes(r.output)):[]});
+  options:captureOptions($('ws-save-ai').checked),recipes:savedRecipes,autoRecipes});
 }
 function newId(){return globalThis.crypto?.randomUUID?.()||'ws-'+Date.now()+'-'+Math.random().toString(36).slice(2);}
 function select(id){
@@ -217,6 +273,8 @@ function render(){
  $('ws-update').disabled=busy||loadError||!item||!charts.some(c=>c.parameters.length);
  if(!item){preview.append(el('h3','','Workspace preview'),el('p','ws-empty','Select a saved template to see its chart layout and channel availability.'));return;}
  const t=item.template,missing=missingLabels(t,parameters),used=new Set(t.charts.flatMap(c=>c.parameters));
+ let plan=[],planError='';try{plan=planRecipes(t,parameters);}catch(e){planError=e.message;}
+ const projected=[...parameters,...plan.map(r=>r.output)],remaining=missingLabels(t,projected);
  const heading=el('div','ws-preview-head'),copy=el('div');copy.append(el('span','ws-eyebrow','SELECTED WORKSPACE'),el('h3','',t.name),el('p','',t.description||'No description'));
  const tools=el('div','ws-actions');
  const exportBtn=action('Export',()=>download(t)),deleteBtn=action('Delete',()=>{if(confirm('Delete workspace "'+t.name+'"? The database will not change.')){commit(library.filter(x=>x.id!==item.id));selected=null;render();status('Workspace deleted.');}});
@@ -229,9 +287,11 @@ function render(){
  preview.append(metrics,previewGrid(t));
  const opts=el('p','ws-meta',(t.options.layout==='scroll'?'3×3 Scroll':'Auto Grid')+' · '+t.options.alignment+' · '+t.options.frequency.mode.toUpperCase()+' / '+t.options.frequency.window+' · '+(t.options.ai?'AI instructions included':'No AI text'));
  preview.append(opts);
- if(missing.length){const warning=el('div','ws-missing');warning.append(el('strong','','Channels not in this dataset'),el('p','',missing.join(' · ')),el('p','','Incomplete tiles omit saved fixed/manual Y bounds and reference lines.'));preview.append(warning);}
+ if(plan.length)preview.append(el('p','ws-meta','적용 시 자동 생성: '+plan.map(r=>r.output).join(' → ')));
+ if(planError)preview.append(el('p','ws-missing',planError));
+ if(remaining.length){const warning=el('div','ws-missing');warning.append(el('strong','','현재 데이터에 없는 채널'),el('p','',remaining.join(' · ')),el('p','','누락 채널의 차트는 저장된 Y축 범위와 기준선을 적용하지 않습니다.'));preview.append(warning);}
  if(t.recipes.length){
-  const details=el('details','ws-recipes');details.append(el('summary','',t.recipes.length+' saved calculation recipes — review before running'));
+  const details=el('details','ws-recipes');details.append(el('summary','',t.recipes.length+'개 저장 수식 · 실행 전 확인'+(t.autoRecipes?' · Derived 자동 생성':' · 수동 생성')));
   for(const r of t.recipes){
    const box=el('div','ws-recipe');box.append(el('strong','',r.output),el('pre','',r.kind==='derived'?r.code:r.parameter+' · '+r.filter_type.toUpperCase()+' · '+JSON.stringify(r.params)));
    const generate=action(parameters.includes(r.output)?'Already available':'Generate channel',()=>generateRecipe(r));
@@ -239,18 +299,26 @@ function render(){
   }
   preview.append(details);
  }
- const footer=el('div','ws-actions'),apply=action(missing.length?'Apply available channels':'Apply workspace',()=>applyTemplate(t),true);
- apply.disabled=busy||!parameters.length||missing.length===used.size;footer.append(apply);preview.append(footer);
+ const footer=el('div','ws-actions'),apply=action(plan.length?'파생 생성 및 Workspace 적용':remaining.length?'가능한 채널 적용':'Apply workspace',()=>applyTemplate(t),true);
+ apply.disabled=busy||!parameters.length||!!planError||remaining.length===used.size;footer.append(apply);preview.append(footer);
 }
-function saveCurrent(update){
+async function saveCurrent(update){
  if(busy||loadError||undoBlocked())return;
+ setBusy(true);
  try{
-  const template=captureTemplate(),old=update?entry():null;
+  const old=update?entry():null;
   if(update&&!old)throw Error('Select a workspace first.');
   if(old&&!confirm('Replace "'+old.template.name+'" with the current workspace settings?'))return;
+  await refreshRecipes();
+  const derived=[...recipes.values()].filter(r=>r.kind==='derived'&&parameters.includes(r.output));
+  const includeDerived=derived.length>0&&confirm('현재 DB에 생성 수식이 있는 Derived 파라미터 '+derived.length+'개가 있습니다.\n'+derived.map(r=>r.output).join('\n')+'\n\n생성 수식과 입력 채널을 Workspace에 함께 저장할까요?\n확인: 템플릿 적용 시 필요한 파생 채널도 재생성\n취소: 파생 수식 제외, 화면 구성만 저장 (선택한 Filter 수식은 유지)');
+  const saved=selectSavedRecipes([...recipes.values()],parameters,includeDerived,$('ws-save-recipes').checked);
+  const template=captureTemplate(saved,includeDerived);
   const item={id:old?.id||newId(),updated:new Date().toISOString(),template};
-  commit([item,...library.filter(e=>e.id!==item.id)]);selected=item.id;render();status('Workspace saved. No data samples were copied.');
+  commit([item,...library.filter(e=>e.id!==item.id)]);selected=item.id;
+  status(includeDerived?'Workspace 저장 완료 · 파생 수식 '+derived.length+'개 포함':'Workspace 저장 완료 · 파생 수식 제외');
  }catch(error){status(error.message,true);}
+ finally{setBusy(false);render();}
 }
 function download(t){
  const blob=new Blob([JSON.stringify(t,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a');
@@ -263,6 +331,18 @@ async function importFile(file){
  const item={id:newId(),updated:new Date().toISOString(),template};
  commit([item,...library]);select(item.id);status('Imported for review. No settings applied and no calculations executed.');
 }
+async function executeRecipe(r,epoch){
+ if(parameters.includes(r.output))return false;
+ if(r.kind==='filter'||r.inputs)for(const input of recipeInputs(r))if(!parameters.includes(input))throw Error('필수 입력 채널이 없습니다: '+input);
+ const result=await runBackgroundJob(r.kind,recipePayload(r));
+ if(!result?.undo_token)throw Error('Generation did not return a valid Undo receipt.');
+ rememberDatabaseUndo('Workspace: '+result.parameter,result,null,epoch);
+ if(result.parameter!==r.output)throw Error('Generated label differs; Undo is available.');
+ recordRecipe(r.kind==='derived'?{...r,inputs:result.inputs||r.inputs}:r);
+ await loadParameters();
+ if(!parameters.includes(r.output))throw Error('생성된 채널을 확인할 수 없습니다: '+r.output);
+ return true;
+}
 async function generateRecipe(r){
  if(busy||undoBlocked())throw Error('Wait for the current analysis.');
  if(parameters.includes(r.output))throw Error('Output already exists; no overwrite allowed.');
@@ -270,23 +350,30 @@ async function generateRecipe(r){
  if(!confirm('Generate "'+r.output+'"?\n'+(r.kind==='derived'?'Review the displayed Python formula first. Only execute trusted recipes.':'Apply the saved filter to current original samples.')+'\nThe new channel can be undone; existing channels are not overwritten.'))return;
  const epoch=beginUndoWork();setBusy(true);
  try{
-  const result=await runBackgroundJob(r.kind,r.kind==='derived'?{name:r.output,code:r.code,infer_parameters:true,alignment:r.alignment,track_undo:true}:
-   {parameter:r.parameter,filter_type:r.filter_type,params:r.params,track_undo:true});
-  if(!result?.undo_token)throw Error('Generation did not return a valid Undo receipt.');
-  rememberDatabaseUndo('Workspace: '+result.parameter,result,null,epoch);
-  if(result.parameter!==r.output)throw Error('Generated label differs; Undo is available.');
-  recordRecipe(r);await loadParameters();status('Generated '+r.output+'. Apply the workspace when ready.');
+  await executeRecipe(r,epoch);status('Generated '+r.output+'. Apply the workspace when ready.');
  }catch(error){status(error.message,true);}
  finally{endUndoWork();setBusy(false);render();}
 }
 async function applyTemplate(t){
  if(busy||undoBlocked())throw Error('Wait for the current analysis.');
- const missing=missingLabels(t,parameters),used=new Set(t.charts.flatMap(c=>c.parameters));
+ const plan=planRecipes(t,parameters),used=new Set(t.charts.flatMap(c=>c.parameters));
+ const missing=missingLabels(t,[...parameters,...plan.map(r=>r.output)]);
  if(!parameters.length||missing.length===used.size)throw Error('No matching channels in the current dataset.');
- if(!confirm('Apply "'+t.name+'" to the current dataset?\n'+(missing.length?missing.length+' missing channel(s) will be omitted from their tiles.\n':'')+'Current chart layout will be replaced. Existing Time Logs and DB samples are kept. Ctrl+Z restores the previous workspace.'))return;
+ const existing=t.autoRecipes?t.recipes.filter(r=>r.kind==='derived'&&parameters.includes(r.output)).map(r=>r.output):[];
+ if(!confirm('Apply "'+t.name+'" to the current dataset?\n'+
+  (plan.length?'다음 수식을 현재 DB에서 실행합니다 (신뢰하는 수식만 실행하세요):\n'+plan.map(r=>r.output+(r.kind==='derived'?'\n'+r.code:'' )).join('\n')+'\n':'')+
+  (existing.length?'동일 이름의 기존 채널은 재사용하며 덮어쓰지 않습니다: '+existing.join(', ')+'\n':'')+
+  (missing.length?missing.length+' missing channel(s) will be omitted from their tiles.\n':'')+
+  'Current chart layout will be replaced. Existing Time Logs and DB samples are kept. Ctrl+Z restores the previous workspace; generated channels can be undone separately.'))return;
  const before=snapshotState(),epoch=beginUndoWork();setBusy(true);
+ let generated=0,layoutStarted=false;
  try{
-  isRestoringLayout=true;
+  for(const [i,r] of plan.entries()){
+   status('파생 파라미터 생성 중 ('+(i+1)+'/'+plan.length+'): '+r.output);
+   if(await executeRecipe(r,epoch))generated++;
+  }
+  const finalMissing=missingLabels(t,parameters);
+  layoutStarted=true;isRestoringLayout=true;
   const range=await getGlobalChartRange();
   if(!range)throw Error('Unable to determine current dataset time range.');
   if(!document.querySelector('[data-tab="plot"].active'))document.querySelector('[data-tab="plot"]').click();
@@ -295,11 +382,11 @@ async function applyTemplate(t){
   plotArea.scrollTop=0;
   isRestoringLayout=false;
   pushUndo({kind:'workspace',label:'Apply workspace '+t.name,before},epoch);
-  status('Workspace applied. '+missing.length+' missing channels omitted.');
+  status('Workspace 적용 완료 · 생성 '+generated+'개 · 누락 '+finalMissing.length+'개');
   dialog.close();showNotification('Workspace applied: '+t.name);
  }catch(error){
-  try{await restoreState(before);}catch(rollback){status(error.message+' · Restore failed: '+rollback.message,true);return;}
-  status('Workspace not applied: '+error.message,true);
+  if(layoutStarted)try{await restoreState(before);}catch(rollback){status(error.message+' · Restore failed: '+rollback.message,true);return;}
+  status('Workspace not applied: '+error.message+(generated?' · 이미 생성한 '+generated+'개 채널은 유지되며 Ctrl+Z로 개별 취소할 수 있습니다.':''),true);
  }finally{isRestoringLayout=false;endUndoWork();setBusy(false);render();}
 }
 function open(){

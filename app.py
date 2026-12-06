@@ -776,6 +776,25 @@ def get_statistics():
         return jsonify({'error': str(e)}), 400
 
 
+@app.get('/api/workspace/recipes')
+def workspace_recipes():
+    """Return stored calculation provenance, never sample data or undo receipts."""
+    from backend.storage import all_recipes
+    # Same-origin local UI only; imported recipe text is not executed by this route.
+    if request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
+        return jsonify(error='Cross-origin request denied'),403
+    if not _dataset_workflow_lock.acquire(blocking=False):
+        return jsonify(error='Another database operation is in progress.'),409
+    try:
+        response=jsonify(recipes=all_recipes(DB_PATH))
+        response.headers['Cache-Control']='no-store'
+        return response
+    except Exception as exc:
+        return jsonify(error=str(exc)),400
+    finally:
+        _dataset_workflow_lock.release()
+
+
 @app.route('/api/channel_quality')
 def get_channel_quality():
     """Lightweight upload/data-quality summary for every stored channel."""
