@@ -1209,11 +1209,12 @@
                             <a href="#" data-filter="rms">RMS</a>
                         </div>
                     </div>
+                    <button id="rotor-launch" class="btn" type="button" title="픽업 신호 전처리 및 회전별 하중 계산">Rotor / Helicopter</button>
                 </div>
                 <div id="data-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">DATA</span>
                     <button id="quality-btn" class="btn">Data Quality</button>
-                    <button id="diagnostics-launch" class="btn" type="button" title="Raw data diagnostics, rotor functions and aircraft fault history">Diagnostics</button>
+                    <button id="diagnostics-launch" class="btn" type="button" title="계측 이상 탐지, 이벤트 찾기 및 호기별 오류 이력">Diagnostics</button>
                     <button id="data-comparison-btn" class="btn" type="button">데이터 비교</button>
                     <button id="unit-convert-btn" class="btn disabled" disabled>단위환산</button>
                 </div>
@@ -2554,19 +2555,27 @@
     </dialog>
     <script src="{{ url_for('static', filename='js/workspace.js', v='3') }}"></script>
     <dialog id="diagnostics-dialog" style="width:min(1250px,95vw);height:90vh;padding:0;border:1px solid #b9cbdc;border-radius:12px;background:#f2f5f9;color:#29435e;box-shadow:0 18px 60px #10284055">
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600"><span>WaveLab · Diagnostics</span><button id="diagnostics-close" class="btn" type="button">Close</button></div>
-        <iframe id="diagnostics-frame" title="WaveLab Diagnostics" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600"><span id="diagnostics-dialog-title">WaveLab · 계측 진단</span><button id="diagnostics-close" class="btn" type="button">닫기</button></div>
+        <iframe id="diagnostics-frame" title="WaveLab 계측 진단" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>
+        <iframe id="rotor-frame" title="WaveLab Rotor / Helicopter" style="display:none;width:100%;height:calc(100% - 54px);border:0"></iframe>
     </dialog>
     <script>
     (() => {
-        const dialog=document.getElementById('diagnostics-dialog'), frame=document.getElementById('diagnostics-frame');
-        document.getElementById('diagnostics-launch').addEventListener('click',()=>{
-            if(!frame.getAttribute('src'))frame.src='/diagnostics';
+        const dialog=document.getElementById('diagnostics-dialog'), diagnosticsFrame=document.getElementById('diagnostics-frame'), rotorFrame=document.getElementById('rotor-frame');
+        function openAnalysis(path,title){
+            const frame=path==='/rotor'?rotorFrame:diagnosticsFrame;
+            for(const candidate of [diagnosticsFrame,rotorFrame])candidate.style.display=candidate===frame?'block':'none';
+            if(!frame.getAttribute('src'))frame.src=path;
+            else frame.contentWindow.postMessage({type:'wavelab-analysis-refresh-channels'},location.origin);
+            document.getElementById('diagnostics-dialog-title').textContent=title;
+            frame.title=title;
             dialog.showModal();
-        });
+        }
+        document.getElementById('diagnostics-launch').addEventListener('click',()=>openAnalysis('/diagnostics','WaveLab · 계측 진단'));
+        document.getElementById('rotor-launch').addEventListener('click',()=>openAnalysis('/rotor','WaveLab · Rotor / Helicopter'));
         document.getElementById('diagnostics-close').addEventListener('click',()=>dialog.close());
         window.addEventListener('message',async e=>{
-            if(e.origin!==location.origin || e.source!==frame.contentWindow || e.data?.type!=='wavelab-diagnostics-refresh')return;
+            if(e.origin!==location.origin || ![diagnosticsFrame.contentWindow,rotorFrame.contentWindow].includes(e.source) || e.data?.type!=='wavelab-diagnostics-refresh')return;
             try {
                 if(typeof invalidateChannelCache==='function')invalidateChannelCache();
                 if(typeof loadParameters==='function')await loadParameters();

@@ -24,7 +24,7 @@ class DiagnosticsApiTests(unittest.TestCase):
         with channel_writers(self.db,['pickup','load']) as writers:
             writers['pickup'].append(t,y)
             writers['load'].append(t,100+20*np.sin(2*np.pi*5*t))
-        app=Flask(__name__)
+        app=Flask(__name__,template_folder=str(Path(__file__).resolve().parents[1]/'templates'))
         app.testing=True
         register_diagnostics(app,self.db,self.lock,lambda:self.epoch)
         self.client=app.test_client()
@@ -71,6 +71,33 @@ class DiagnosticsApiTests(unittest.TestCase):
         self.assertEqual(state['status'],'failed')
         self.assertIn('Preview',state['error'])
         self.assertNotIn('R_BLIP',self.request('GET','channels').get_json()['channels'])
+
+    def test_separate_diagnostics_and_rotor_pages(self):
+        diag=self.client.get('/diagnostics',base_url=self.base)
+        rotor=self.client.get('/rotor',base_url=self.base)
+        self.assertEqual(diag.status_code,200)
+        self.assertEqual(rotor.status_code,200)
+        d=diag.get_data(as_text=True)
+        r=rotor.get_data(as_text=True)
+        self.assertIn('이상 탐지',d)
+        self.assertIn('오류 이력',d)
+        self.assertNotIn('id="blip"',d)
+        self.assertIn('id="blip"',r)
+        self.assertIn('data-mode="rotor"',r)
+        self.assertNotIn('id="scanChannels"',r)
+
+    def test_all_saved_channels_can_be_pickup(self):
+        # Filter/derived outputs use the same channel writer and parameters catalog.
+        t,y=read_arrays(self.db,'pickup')
+        with channel_writers(self.db,['pickup_LPF','pickup_derived']) as writers:
+            writers['pickup_LPF'].append(t,y)
+            writers['pickup_derived'].append(t,y)
+        names=self.request('GET','channels').get_json()['channels']
+        for name in ['pickup_LPF','pickup_derived']:
+            self.assertIn(name,names)
+            state=self.run_job({**self.p,'blip':name})
+            self.assertEqual(state['status'],'completed',state)
+            self.assertEqual(state['result']['blips'],5)
 
     def test_token_required(self):
         response=self.client.get('/api/diagnostics/channels',base_url=self.base)

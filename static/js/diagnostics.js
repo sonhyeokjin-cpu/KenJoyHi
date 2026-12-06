@@ -1,8 +1,21 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id);
-let token, job=null, active=false, report=null, history=[], previewKey=null, tab='scan';
-const status=m=>{$('status').textContent=m;};
+const rotorMode=document.body.dataset.mode==='rotor';
+let token, job=null, active=false, report=null, history=[], previewKey=null, tab=rotorMode?'rotor':'scan';
+const types={'Flatline':'신호 고착','Spike':'순간 이상','Dropout':'데이터 끊김','Missing':'결측값','Time Jitter':'시간 불안정','Range Low':'하한 미만','Range High':'상한 초과','Saturation':'포화','Drift':'평균 이동','Excessive Noise':'잡음 증가','Step Change':'급변','Bit Chattering':'상태 떨림','Event':'이벤트'};
+const states={Open:'미해결',Investigating:'조사 중',Corrected:'조치 완료',Verified:'검증 완료',Closed:'종결',Reopened:'재발'};
+const fields={status:'처리 상태',hardware:'계측 장비 정보',suspected:'추정 원인',confirmed:'확인된 원인',action:'조치 내용',verification:'검증 결과'};
+const reasons={blip_gap:'픽업 데이터 끊김',rpm_range:'RPM 범위 초과',period_deviation:'회전주기 편차 초과',load_coverage:'하중 데이터 범위 부족',load_quality:'하중 데이터 품질 부족'};
+const details={'Non-finite samples':'유효하지 않은 샘플','Gap between adjacent acquired timestamps':'샘플 사이 시간 간격이 너무 큼','Sample interval outside tolerance':'샘플 간격 허용오차 초과','Low adjacent variation; inspect operating state':'변화량 부족 · 운용 상태 확인','Robust isolated-extremum candidate':'주변 값 대비 순간 이상','Isolated level transition candidate':'신호 수준 급변','Window mean deviates from first valid reference window':'기준 구간 대비 평균 이동','Adjacent-difference RMS/sqrt(2) exceeds configured limit':'샘플 간 변화량 RMS 기준 초과','User engineering limit exceeded':'설정 신호 범위 벗어남','rail_low':'ADC 하한 포화','rail_high':'ADC 상한 포화','Transition count exceeds limit':'상태 전환 횟수 초과'};
+const errors={'Invalid diagnostics session':'진단 세션이 만료되었습니다. 창을 다시 여세요.','Another dataset operation is running':'다른 데이터 작업이 진행 중입니다.','A diagnostics job is already running':'다른 검사가 진행 중입니다.','Dataset changed; repeat the inspection':'데이터가 바뀌었습니다. 다시 검사하세요.','Dataset or settings changed. Run Preview again before creating channels.':'데이터 또는 설정이 바뀌었습니다. 미리보기를 다시 실행하세요.','Load channel changed. Run Preview again.':'하중 채널이 바뀌었습니다. 미리보기를 다시 실행하세요.','Select an input channel':'입력 채널을 선택하세요.','Select valid channels':'검사 채널을 선택하세요.','Trigger must be beyond reset in the selected polarity':'극성에 맞게 검출·복귀 기준값을 설정하세요.','Maximum RPM must exceed minimum RPM':'최대 RPM은 최소 RPM보다 커야 합니다.','No valid complete revolutions; review threshold/RPM/load coverage':'유효한 회전이 없습니다. 기준값, RPM 및 하중 범위를 확인하세요.','Job expired':'검사 결과가 만료되었습니다. 다시 검사하세요.','Run analysis again':'다시 검사하세요.','Verification evidence is required':'검증 결과를 입력하세요.','At least two strictly increasing finite timestamps are required':'유효한 증가 시각이 2개 이상 필요합니다.','Channel exceeds 5 million samples in selected range; narrow start/end':'500만 샘플을 초과했습니다. 검사 구간을 좁히세요.','cancelled':'취소됨','failed':'검사 실패'};
+const fieldLabels={trigger:'검출 기준값',reset:'복귀 기준값',threshold:'기준값',other_threshold:'두 번째 기준값',start:'시작 시각',end:'종료 시각',aircraft:'호기',flight:'시험 차수',rpm_min:'최소 RPM',rpm_max:'최대 RPM',min_width:'최소 펄스폭',max_width:'최대 펄스폭',min_spacing:'최소 펄스 간격'};
+const tr=(map,v)=>map[v]??v;
+function errorText(v){v=String(v);if(errors[v])return errors[v];let m=v.match(/^(.+) is required$/);if(m)return tr(fieldLabels,m[1])+' 입력이 필요합니다.';m=v.match(/^Invalid (.+)$/);if(m&&fieldLabels[m[1]])return fieldLabels[m[1]]+'을(를) 확인하세요.';return v;}
+function evidenceText(v){try{const e=typeof v==='string'?JSON.parse(v):v;const f=e.finding||{};return [tr(types,f.type),tr(details,f.detail),e.source_label?'원본: '+e.source_label:'',f.dataset?'데이터 식별값: '+f.dataset:'',e.settings?.version?'검사 버전: '+e.settings.version:''].filter(Boolean).join(' · ')||String(v);}catch{return String(v);}}
+function auditText(v){if(v.startsWith('Occurrence registered: '))return '발생 이력 등록: '+v.slice('Occurrence registered: '.length);try{const a=JSON.parse(v);return '상태 변경: '+tr(states,a.previous?.status||'')+' → '+tr(states,a.status||'');}catch{return v;}}
+
+const status=m=>{$('status').textContent=errorText(m);};
 async function api(path,method='GET',body) {
     const res=await fetch('/api/diagnostics/'+path,{method,headers:{'X-WaveLab-Diagnostics-Token':token||'',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
     const data=await res.json();
@@ -16,15 +29,19 @@ function notify(){if(window.parent!==window)window.parent.postMessage({type:'wav
 function show(name){
     tab=name;for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;
     for(const b of document.querySelectorAll('[data-tab]'))b.classList.toggle('active',b.dataset.tab===name);
-    $('range').hidden=name==='history';$('results').hidden=!report||!['scan','event'].includes(name);
+    $('range').hidden=name==='history';$('results').hidden=!report||report.kind!==name;
     if(name==='history')loadHistory().catch(e=>status(e.message));
 }
 async function refresh(){
     const data=await api('channels');
     for(const id of ['scanChannels','eventChannel','blip','load','otherChannel']){
-        const select=$(id),prev=Array.from(select.selectedOptions).map(x=>x.value);select.replaceChildren();
-        if(id==='load'||id==='otherChannel'){const opt=elem('option',id==='load'?'— Blip only —':'— Single condition —');opt.value='';select.append(opt);}
-        for(const ch of data.channels){const opt=elem('option',ch);opt.value=ch;opt.selected=prev.includes(ch);select.append(opt);}
+        const select=$(id);if(!select)continue;
+        const prev=Array.from(select.selectedOptions).map(x=>x.value);select.replaceChildren();
+        if(id==='load'||id==='otherChannel'){const opt=elem('option',id==='load'?'— Blip만 생성 —':'— 단일 조건 —');opt.value='';select.append(opt);}
+        for(const ch of data.channels){const opt=elem('option',ch);opt.value=ch;select.append(opt);}
+        if(select.multiple)for(const o of select.options)o.selected=prev.includes(o.value);
+        else if(prev.length&&Array.from(select.options).some(o=>o.value===prev[0]))select.value=prev[0];
+        else if(select.options.length)select.selectedIndex=0;
     }
 }
 function table(target, headers, rows){
@@ -35,15 +52,16 @@ function table(target, headers, rows){
 }
 function fmt(x){return typeof x==='number'?Number(x.toPrecision(8)):x;}
 function exportJSON(name,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=elem('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function selected(){const el=document.querySelector('input[name="finding"]:checked');if(!el||!report)throw Error('Select a finding');return {job_id:report.id,index:Number(el.value)};}
-function renderReport(r){
-    report={id:job,...r};
-    $('summary').textContent=r.total_findings+' candidates; '+r.findings.length+' displayed'+(r.truncated?' (truncated)':'')+'; '+r.errors.length+' channel errors.';
-    table($('quality'),['Channel','Samples','Hz','Expected Hz','Rate error %','Missing','Source duplicates','Gaps','Estimated missing','Jitter RMS (s)','dt p05 / p95 (s)','Start','End'],r.quality.map(q=>[q.channel,q.count,fmt(q.sampling_hz),q.expected_hz,fmt(q.rate_error_pct),q.missing,q.source_duplicates,q.gaps,q.estimated_missing,fmt(q.jitter_rms_s),fmt(q.interval_p05)+' / '+fmt(q.interval_p95),fmt(q.start),fmt(q.end)]));
-    const rows=r.findings.map((f,i)=>{const input=elem('input');input.type='radio';input.name='finding';input.value=i;input.setAttribute('aria-label','Select '+f.channel+' '+f.type);return [input,f.channel,f.type,fmt(f.start),fmt(f.end),f.detail];});
-    for(const e of r.errors)rows.push(['',e.channel,'Inspection error','','',e.error]);
-    table($('findings'),['','Channel','Type','Start (s)','End (s)','Evidence'],rows);
-    $('results').hidden=!['scan','event'].includes(tab);
+function selected(){const el=document.querySelector('input[name="finding"]:checked');if(!el||!report)throw Error('검출 결과를 선택하세요.');return {job_id:report.id,index:Number(el.value)};}
+function renderReport(r,kind){
+    report={id:job,kind,...r};
+    $('summary').textContent='검출 '+r.total_findings+'건 · 표시 '+r.findings.length+'건'+(r.truncated?' (일부 생략)':'')+' · 검사 실패 '+r.errors.length+'개 채널';
+    $('register').disabled=kind==='event';
+    table($('quality'),['채널','샘플 수','실측 Hz','설정 Hz','샘플링 오차 (%)','결측값','중복 시각','끊김 횟수','추정 누락','시간 편차 RMS (초)','시간 간격 5/95백분위 (초)','시작','종료'],r.quality.map(q=>[q.channel,q.count,fmt(q.sampling_hz),q.expected_hz,fmt(q.rate_error_pct),q.missing,q.source_duplicates,q.gaps,q.estimated_missing,fmt(q.jitter_rms_s),fmt(q.interval_p05)+' / '+fmt(q.interval_p95),fmt(q.start),fmt(q.end)]));
+    const rows=r.findings.map((f,i)=>{const input=elem('input');input.type='radio';input.name='finding';input.value=i;input.setAttribute('aria-label','선택 '+f.channel+' '+tr(types,f.type));return [input,f.channel,tr(types,f.type),fmt(f.start),fmt(f.end),tr(details,f.detail)];});
+    for(const e of r.errors)rows.push(['',e.channel,'검사 실패','','',errorText(e.error)]);
+    table($('findings'),['','채널','검출 유형','시작 (초)','종료 (초)','검출 근거'],rows);
+    $('results').hidden=tab!==kind;
 }
 function draw(data){
     const canvas=$('preview');canvas.hidden=false;const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
@@ -51,10 +69,10 @@ function draw(data){
     const finite=y.filter(Number.isFinite);if(!finite.length)return;
     let lo=Math.min(...finite,data.trigger,data.reset),hi=Math.max(...finite,data.trigger,data.reset);if(lo===hi){lo-=1;hi+=1;}
     const x=i=>65+(t[i]-t[0])/Math.max(t.at(-1)-t[0],1e-9)*(w-85);
-    ctx.font='13px Segoe UI';ctx.fillStyle='#29435e';ctx.fillText('Analog pickup',10,16);ctx.fillText('Clean 0/1',10,177);ctx.fillText('DB time (s) '+fmt(t[0])+' → '+fmt(t.at(-1)),65,252);
+    ctx.font='13px Segoe UI';ctx.fillStyle='#29435e';ctx.fillText('픽업 신호',10,16);ctx.fillText('Blip (0/1)',10,177);ctx.fillText('시각 (초) '+fmt(t[0])+' → '+fmt(t.at(-1)),65,252);
     const plot=(v,scale,color,step)=>{ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();let prev=null;for(let i=0;i<v.length;i++){if(v[i]===null||!Number.isFinite(v[i])){prev=null;continue;}const yy=scale(v[i]);if(prev===null)ctx.moveTo(x(i),yy);else{if(step)ctx.lineTo(x(i),prev);ctx.lineTo(x(i),yy);}prev=yy;}ctx.stroke();};
     const scale=v=>145-(v-lo)/(hi-lo)*115;
-    for(const [label,value,color] of [['Trigger',data.trigger,'#c74e4e'],['Reset',data.reset,'#c48a31']]){
+    for(const [label,value,color] of [['검출',data.trigger,'#c74e4e'],['복귀',data.reset,'#c48a31']]){
         ctx.strokeStyle=color;ctx.fillStyle=color;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(65,scale(value));ctx.lineTo(w-20,scale(value));ctx.stroke();ctx.setLineDash([]);ctx.fillText(label+' '+fmt(value),70,Math.max(14,scale(value)-3));
     }
     plot(y,scale,'#246ca6',false);plot(d,v=>230-v*40,'#169b72',true);
@@ -62,8 +80,8 @@ function draw(data){
 function rotorPayload(mode){return {kind:'rotor',rotor_mode:mode,...range(),blip:$('blip').value,load:$('load').value,polarity:$('polarity').value,prefix:$('prefix').value,...numeric(['trigger','reset','min_width','max_width','min_spacing','blip_gap_factor','rpm_min','rpm_max','period_change','load_gap_factor','min_samples'])};}
 function key(p){return JSON.stringify({...p,rotor_mode:'preview',prefix:''});}
 async function run(p){
-    if(active)throw Error('A job is running');
-    active=true; report=null; $('results').hidden=true; $('cancel').disabled=false;$('progress').value=0;status('Running...');
+    if(active)throw Error('이미 검사가 진행 중입니다.');
+    active=true; report=null; if($('results'))$('results').hidden=true; $('cancel').disabled=false;$('progress').value=0;status('검사 중…');
     try{
         const q=await api('run','POST',p);job=q.id;
         for(;;){
@@ -74,14 +92,14 @@ async function run(p){
             const r=j.result;
             if(p.kind==='rotor'){
                 draw(r.preview);
-                $('rotorSummary').textContent='Accepted blips: '+r.blips+' · valid cycles: '+(r.valid_cycles??'—')+' / '+(r.cycles??'—')+' · rejected: '+JSON.stringify(r.rejected)+' · invalid cycles: '+(r.invalid_count??0);
-                table($('rotorRows'),['Time','Mean','Alt Load','P-P','Max','Min','AC RMS','RPM'],(r.sample_cycles||[]).map(x=>['time','MEAN','ALT_LOAD','PEAK_TO_PEAK','MAX','MIN','AC_RMS','RPM'].map(k=>fmt(x[k]))));
-                if(r.invalid?.length)table($('rotorInvalid'),['Rejected cycle start','End','Reason'],r.invalid.map(x=>[fmt(x.start),fmt(x.end),x.reason]));
+                $('rotorSummary').textContent='검출 Blip '+r.blips+'개 · 유효 회전 '+(r.valid_cycles??'—')+' / '+(r.cycles??'—')+' · 제외: 펄스폭 '+(r.rejected.width??0)+', 간격 '+(r.rejected.spacing??0)+', 미완료 '+(r.rejected.incomplete??0)+', 끊김 '+(r.rejected.gaps??0)+' · 제외 회전 '+(r.invalid_count??0);
+                table($('rotorRows'),['시각','평균','동하중','피크투피크','최대','최소','AC RMS','RPM'],(r.sample_cycles||[]).map(x=>['time','MEAN','ALT_LOAD','PEAK_TO_PEAK','MAX','MIN','AC_RMS','RPM'].map(k=>fmt(x[k]))));
+                if(r.invalid?.length)table($('rotorInvalid'),['제외 회전 시작','종료','사유'],r.invalid.map(x=>[fmt(x.start),fmt(x.end),tr(reasons,x.reason)]));
                 else $('rotorInvalid').replaceChildren();
                 if(p.rotor_mode==='preview')previewKey=key(p);
-                if(r.created){status('Created '+r.created.join(', '));notify();await refresh();}
-                else status('Preview completed');
-            }else{renderReport(r);status('Inspection completed');}
+                if(r.created){status('채널 생성 완료: '+r.created.join(', '));notify();await refresh();}
+                else status('미리보기 완료');
+            }else{renderReport(r,p.kind);status('검사 완료');}
             break;
         }
     }finally{active=false;$('cancel').disabled=true;}
@@ -91,50 +109,53 @@ async function loadHistory(){
     history=(await api('history?aircraft='+encodeURIComponent(ac))).cases;
     const root=$('historyRows');root.replaceChildren();
     for(const c of history){
-        const d=elem('details'),s=elem('summary','#'+c.id+' · '+c.aircraft+' · '+c.channel+' · '+c.kind+' · '+c.status+' · '+c.occurrences.length+' occurrence(s)');d.append(s);
+        const d=elem('details'),s=elem('summary','#'+c.id+' · '+c.aircraft+' · '+c.channel+' · '+tr(types,c.kind)+' · '+tr(states,c.status)+' · 발생 '+c.occurrences.length+'건');d.append(s);
         const fields=elem('div');fields.className='fields';const controls={};
         for(const k of ['status','hardware','suspected','confirmed','action','verification']){
-            const label=elem('label',k),input=elem(k==='status'?'select':'textarea');
-            if(k==='status')for(const val of ['Open','Investigating','Corrected','Verified','Closed','Reopened']){const o=elem('option',val);o.value=val;input.append(o);}
+            const label=elem('label',tr(fields,k)),input=elem(k==='status'?'select':'textarea');
+            if(k==='status')for(const val of ['Open','Investigating','Corrected','Verified','Closed','Reopened']){const o=elem('option',tr(states,val));o.value=val;input.append(o);}
             input.value=c[k];label.append(input);fields.append(label);controls[k]=input;
         }
-        d.append(fields);const save=elem('button','Save case update');save.onclick=async()=>{try{await api('history','POST',{id:c.id,aircraft:c.aircraft,...Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value]))});await loadHistory();status('Case updated');}catch(e){status(e.message);}};d.append(save);
-        const occurrences=elem('div');table(occurrences,['Flight','Start','End','Recorded (UTC)','Evidence'],c.occurrences.map(o=>[o.flight,fmt(o.start),fmt(o.end),o.created,o.evidence]));d.append(occurrences);
-        const audit=elem('pre',c.audit.map(a=>a.created+' '+a.entry).join('\n'));d.append(audit);root.append(d);
+        d.append(fields);const save=elem('button','변경사항 저장');save.onclick=async()=>{try{await api('history','POST',{id:c.id,aircraft:c.aircraft,...Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value]))});await loadHistory();status('오류 이력 수정 완료');}catch(e){status(e.message);}};d.append(save);
+        const occurrences=elem('div');table(occurrences,['시험 차수','시작','종료','등록 시각 (UTC)','근거'],c.occurrences.map(o=>[o.flight,fmt(o.start),fmt(o.end),o.created,evidenceText(o.evidence)]));d.append(occurrences);
+        const audit=elem('pre',c.audit.map(a=>a.created+' '+auditText(a.entry)).join('\n'));d.append(audit);root.append(d);
     }
-    if(!history.length)root.append(elem('p','No cases found'));
+    if(!history.length)root.append(elem('p','등록된 오류가 없습니다.'));
 }
-function on(id,fn){$(id).addEventListener('click',async()=>{try{await fn();}catch(e){status(e.message);}});}
+function on(id,fn){$(id)?.addEventListener('click',async()=>{try{await fn();}catch(e){status(e.message);}});}
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>show(b.dataset.tab);
 on('refresh',refresh);on('selectAll',()=>{for(const o of $('scanChannels').options)o.selected=true;});
 on('scanRun',()=>run({kind:'scan',channels:Array.from($('scanChannels').selectedOptions).map(o=>o.value),signal_type:$('signal_type').value,...range(),...numeric(['expected_hz','gap_factor','jitter_pct','flat_seconds','flat_tolerance','spike_sigma','spike_floor','step_threshold','baseline_window','drift_limit','noise_limit','lower','upper','rail_low','rail_high','rail_tolerance','rail_seconds','discrete_threshold','chatter_window','chatter_count'])}));
 on('eventRun',()=>run({kind:'event',channels:[$('eventChannel').value],operator:$('operator').value,...range(),...numeric(['threshold','duration']),gap_factor:Number($('eventGap').value),other_channel:$('otherChannel').value,logic:$('logic').value,other_operator:$('other_operator').value,...numeric(['other_threshold','other_max_age'])}));
 on('previewRun',()=>{previewKey=null;return run(rotorPayload('preview'));});
-for(const [id,mode] of [['blipSave','blip'],['rotorSave','save']])on(id,()=>{const p=rotorPayload(mode);if(key(p)!==previewKey)throw Error('Run Preview again before saving');return run(p);});
-on('cancel',async()=>{if(job){await api('job/'+job,'DELETE');status('Cancellation requested (between raw chunks / channels)');}});
-on('log',async()=>{await api('time-log','POST',{...selected(),padding:Number($('padding').value)});notify();status('Time Log created');});
-on('register',async()=>{const x=await api('register','POST',{...selected(),aircraft:$('aircraft').value,flight:$('flight').value,hardware:$('hardware').value,source_label:$('source_label').value,...numeric(['case_id'])});status(x.duplicate?'Already registered in case #'+x.case_id:'Registered case #'+x.case_id);$('historyAircraft').value=$('aircraft').value;});
+for(const [id,mode] of [['blipSave','blip'],['rotorSave','save']])on(id,()=>{const p=rotorPayload(mode);if(key(p)!==previewKey)throw Error('저장 전 미리보기를 다시 실행하세요.');return run(p);});
+on('cancel',async()=>{if(job){await api('job/'+job,'DELETE');status('취소 요청됨 · 현재 처리 구간이 끝나면 중단합니다.');}});
+on('log',async()=>{await api('time-log','POST',{...selected(),padding:Number($('padding').value)});notify();status('Time Log 등록 완료');});
+on('register',async()=>{const x=await api('register','POST',{...selected(),aircraft:$('aircraft').value,flight:$('flight').value,hardware:$('hardware').value,source_label:$('source_label').value,...numeric(['case_id'])});status(x.duplicate?'이미 등록된 오류 #'+x.case_id:'오류 등록 완료 #'+x.case_id);$('historyAircraft').value=$('aircraft').value;});
 function exportHistoryHtml(){
-    const doc=document.implementation.createHTMLDocument('WaveLab Aircraft Fault History');
+    const doc=document.implementation.createHTMLDocument('WaveLab 호기별 오류 이력');
     doc.documentElement.lang='ko';
     const meta=doc.createElement('meta');meta.setAttribute('charset','utf-8');doc.head.prepend(meta);
     const style=doc.createElement('style');style.textContent='body{font:14px Segoe UI,Arial,sans-serif;color:#243c55;margin:40px}h1{border-bottom:3px solid #246ca6;padding-bottom:12px}h2{font-size:18px;margin-top:28px}dt{font-weight:bold;margin-top:8px}dd{margin:0;white-space:pre-wrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{border:1px solid #ccd9e6;padding:16px;margin:14px 0} @media print{section{break-inside:avoid}}';doc.head.append(style);
     const add=(parent,tag,value)=>{const e=doc.createElement(tag);e.textContent=String(value??'');parent.append(e);return e;};
-    add(doc.body,'h1','WaveLab · Aircraft Fault History');
-    add(doc.body,'p','Aircraft: '+($('historyAircraft').value.trim()||'All')+' · '+new Date().toISOString()+' · '+history.length+' case(s)');
+    add(doc.body,'h1','WaveLab · 호기별 오류 이력');
+    add(doc.body,'p','호기: '+($('historyAircraft').value.trim()||'전체')+' · '+new Date().toISOString()+' · '+history.length+'건');
     for(const c of history){
         const sec=doc.createElement('section');doc.body.append(sec);
-        add(sec,'h2','#'+c.id+' · '+c.aircraft+' · '+c.channel+' · '+c.kind+' · '+c.status);
+        add(sec,'h2','#'+c.id+' · '+c.aircraft+' · '+c.channel+' · '+tr(types,c.kind)+' · '+tr(states,c.status));
         const dl=doc.createElement('dl');sec.append(dl);
-        for(const k of ['hardware','suspected','confirmed','action','verification']){add(dl,'dt',k);add(dl,'dd',c[k]||'—');}
-        add(sec,'h3','Occurrences: '+c.occurrences.length);
-        for(const o of c.occurrences){add(sec,'p',o.flight+' · '+o.start+' → '+o.end+' s · '+o.created);add(sec,'pre',o.evidence);}
-        add(sec,'h3','Audit history');add(sec,'pre',c.audit.map(a=>a.created+' '+a.entry).join('\n'));
+        for(const k of ['hardware','suspected','confirmed','action','verification']){add(dl,'dt',tr(fields,k));add(dl,'dd',c[k]||'—');}
+        add(sec,'h3','발생 횟수: '+c.occurrences.length);
+        for(const o of c.occurrences){add(sec,'p',o.flight+' · '+o.start+' → '+o.end+' s · '+o.created);add(sec,'pre',evidenceText(o.evidence));}
+        add(sec,'h3','변경 이력');add(sec,'pre',c.audit.map(a=>a.created+' '+auditText(a.entry)).join('\n'));
     }
     const url=URL.createObjectURL(new Blob(['<!doctype html>\n'+doc.documentElement.outerHTML],{type:'text/html;charset=utf-8'}));
     const a=elem('a');a.href=url;a.download='aircraft-fault-history.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 on('exportHistoryHtml',async()=>{await loadHistory();exportHistoryHtml();});
 on('historyRefresh',loadHistory);on('exportScan',()=>exportJSON('diagnostics-report.json',report));on('exportHistory',async()=>{await loadHistory();exportJSON('aircraft-fault-history.json',history);});
+window.addEventListener('message',e=>{
+    if(e.origin===location.origin&&e.source===window.parent&&e.data?.type==='wavelab-analysis-refresh-channels'&&token&&!active)refresh().catch(e=>status(e.message));
+});
 (async()=>{try{token=(await api('session')).token;await refresh();}catch(e){status(e.message);}})();
 })();

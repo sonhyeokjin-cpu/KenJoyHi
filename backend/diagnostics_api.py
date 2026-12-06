@@ -34,7 +34,7 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             return jsonify(error='Local WaveLab browser required'),403
         if request.headers.get('Origin') not in (None,request.host_url.rstrip('/')) or request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
             return jsonify(error='Cross-origin request denied'),403
-        if request.endpoint not in ('diagnostics.page','diagnostics.session') and not secrets.compare_digest(request.headers.get('X-WaveLab-Diagnostics-Token',''),token):
+        if request.endpoint not in ('diagnostics.page','diagnostics.rotor_page','diagnostics.session') and not secrets.compare_digest(request.headers.get('X-WaveLab-Diagnostics-Token',''),token):
             return jsonify(error='Invalid diagnostics session'),403
 
     @bp.after_request
@@ -44,7 +44,11 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
 
     @bp.get('/diagnostics')
     def page():
-        return render_template('diagnostics.html')
+        return render_template('diagnostics.html', rotor_mode=False)
+
+    @bp.get('/rotor')
+    def rotor_page():
+        return render_template('diagnostics.html', rotor_mode=True)
 
     @bp.get('/api/diagnostics/session')
     def session():
