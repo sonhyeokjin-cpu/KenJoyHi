@@ -1054,9 +1054,9 @@
             #alignment-toolbar-group { margin-left:auto; flex:0 0 auto; border-right:0; padding-right:0; }
         #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='4') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='dbbinding3') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ai-analysis.css', v='2') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css', v='2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css', v='3') }}">
 </head>
 <body>
     <!-- WaveLab startup sequence -->
@@ -1306,9 +1306,13 @@
                 </dialog>
                 <dialog id="cp-db-dialog" class="cp-dialog">
                     <h3>WaveLab Database Channels</h3>
-                    <p>독립 원본 시간축 또는 명시적 기준 파라미터를 사용합니다. Ctrl/Shift로 복수 선택할 수 있습니다.</p>
+                    <p>현재 플롯에 필요한 DB 채널을 선택한 뒤 Apply to plot을 누르세요. Ctrl/Shift로 복수 선택하고 아래 역할 순서를 조정할 수 있습니다.</p>
                     <div class="cp-toolbar"><button id="cp-db-refresh">Refresh</button><input id="cp-db-search" placeholder="Search parameters"></div>
                     <select id="cp-db-list" multiple size="8" aria-label="DB parameters"></select>
+                    <section class="cp-db-binding" aria-label="Plot channel mapping">
+                        <strong>Plot input mapping</strong><p id="cp-db-binding-info" role="status"></p>
+                        <div id="cp-db-roles"></div>
+                    </section>
                     <div class="cp-options">
                         <label>Start (s)<input id="cp-db-start" type="number" step="any" placeholder="Full range"></label>
                         <label>End (s)<input id="cp-db-end" type="number" step="any" placeholder="Full range"></label>
@@ -1317,7 +1321,8 @@
                         <label>Max gap (s)<input id="cp-db-gap" type="number" min="0" step="any" placeholder="None"></label>
                     </div>
                     <p class="cp-notice">Max gap은 기존 분석 정책과 동일한 가장 가까운 유효 샘플까지의 거리입니다. 범위 밖은 NaN이며, 보간 시 결측 샘플은 제외됩니다.</p>
-                    <div class="cp-toolbar"><button id="cp-db-raw">Insert independent arrays</button><button id="cp-db-align">Insert aligned arrays</button><button data-cp-close="cp-db-dialog">Close</button></div>
+                    <div class="cp-toolbar"><button id="cp-db-apply" type="button" disabled>Apply to plot</button><button data-cp-close="cp-db-dialog">Close</button></div>
+                    <details class="cp-db-manual"><summary>Advanced · manual array insertion</summary><div class="cp-toolbar"><button id="cp-db-raw">Insert independent arrays</button><button id="cp-db-align">Insert aligned arrays</button></div><p>수동 삽입은 기존 코드의 변수와 직접 연결해야 합니다.</p></details>
                 </dialog>
                 <div id="cp-tools-message" role="status" class="cp-notice"></div>
             </section>
@@ -1664,7 +1669,7 @@
                 <div class="form-group">
                     <label for="bit-parameter-name">New Parameter Name:</label>
                     <input type="text" id="bit-parameter-name" placeholder="Enter parameter name" style="width:100%;">
-                    <small style="color:#888;font-size:0.9em;">Default: [Selected Parameter]_bit[LSB]_[MSB]</small>
+                    <small class="bit-field-help">Default: [Selected Parameter]_bit[LSB]_[MSB]</small>
                 </div>
                 <div class="form-actions">
                     <button id="cancel-bit-extractor-btn" class="btn secondary">Cancel</button>
@@ -2476,8 +2481,8 @@
             <div class="line-dialog-actions"><button type="button" id="reference-line-delete">Delete</button><button type="submit" style="background:#0369a1">Save / Update</button><button type="button" onclick="this.closest('dialog').close()">Close</button></div>
         </form>
     </dialog>
-    <script src="{{ url_for('static', filename='js/code-plot-tools.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/code-plotting.js', v='3') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plot-tools.js', v='3') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plotting.js', v='4') }}"></script>
     <script src="{{ url_for('static', filename='js/code-plot-agent.js', v='2') }}"></script>
     <dialog id="ai-setup-dialog" class="wl-ai-dialog" aria-labelledby="ai-setup-title">
         <form id="ai-setup-form">

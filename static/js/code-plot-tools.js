@@ -83,7 +83,78 @@
         if(!found)return null;
         return code.slice(0,found.index)+'\n'+addition+'\n\n'+code.slice(found.index);
     }
-    window.WaveLabPlotTools={parsePaste,makeTable,arrayCode,insertBefore,setup(ctx){
+
+    const DB_BEGIN='# >>> WAVELAB DB PLOT INPUT', DB_END='# <<< WAVELAB DB PLOT INPUT';
+    function bindingRole(spec,index){
+        return spec.roles.length===1 && spec.max>1 ? spec.roles[0]+' '+(index+1) : spec.roles[index]||'Extra channel';
+    }
+    function buildDBBinding(template,selected,settings){
+        const spec=template?.db;
+        if(!spec)throw Error('Select a built-in plot template for automatic binding.');
+        if(selected.length<spec.min||selected.length>spec.max||new Set(selected).size!==selected.length)throw Error('Select '+spec.min+(spec.max===spec.min?'':'–'+spec.max)+' unique channels for this plot.');
+        const {start,end,gap,reference,method}=settings;
+        const scalar=v=>v==='None'||(typeof v==='string'&&v.trim()&&Number.isFinite(Number(v)));
+        if(!scalar(start)||!scalar(end)||!scalar(gap)||start!=='None'&&end!=='None'&&Number(start)>Number(end)||gap!=='None'&&Number(gap)<=0)throw Error('Invalid time range / max gap.');
+        const number=v=>v==='None'?'None':String(Number(v));
+        const lines=[DB_BEGIN,'# Generated DB data binding — editable Python; runs only with Run Plot.',
+            'import numpy as np','DB_BOUND = True','DB_NAMES = '+JSON.stringify(selected),
+            'DB_START = '+number(start),'DB_END = '+number(end),
+            'def db_finite(values, name):',
+            '    values = np.asarray(values, dtype=float)',
+            '    values = values[np.isfinite(values)]',
+            '    if not len(values): raise ValueError("No finite samples: " + name)',
+            '    return values'];
+        if(['fft','psd','spectrogram','bode'].includes(template.id))lines.push(
+            'def db_uniform_fs(t, values):',
+            '    if len(t) != len(values) or len(t) < 4 or not np.all(np.isfinite(t)) or not np.all(np.isfinite(values)):',
+            '        raise ValueError("Spectrum requires at least 4 finite, contiguous samples; select a valid range.")',
+            '    if len(t) > 262144: raise ValueError("Spectrum limit: 262144 samples. Select a shorter range.")',
+            '    dt = np.diff(t)',
+            '    step = np.median(dt)',
+            '    if step <= 0 or np.any(dt <= 0) or np.max(np.abs(dt-step)) > .01*step:',
+            '        raise ValueError("Nonuniform timestamps (>1% interval deviation); resample explicitly before spectral analysis.")',
+            '    fs = 1.0/step',
+            '    print("DB sampling: Fs=%.9g Hz, N=%d" % (fs, len(t)))',
+            '    return fs');
+        if(spec.mode==='raw'){
+            lines.push('db_series = [wl.channel(n, start=DB_START, end=DB_END) for n in DB_NAMES]',
+                'for n, (tt, vv) in zip(DB_NAMES, db_series):',
+                '    if not np.any(np.isfinite(vv)): raise ValueError("No finite samples: " + n)');
+        }else{
+            if(!selected.includes(reference)||!['linear','nearest','hold-last'].includes(method))throw Error('Select an explicit reference and alignment method.');
+            lines.push('DB_REFERENCE = '+pyString(reference),'DB_METHOD = '+pyString(method),'DB_MAX_GAP = '+number(gap),
+                'db_t, *db_values = wl.align(DB_NAMES, reference=DB_REFERENCE, method=DB_METHOD, max_gap=DB_MAX_GAP, start=DB_START, end=DB_END)',
+                'db_values = [np.asarray(v, dtype=float) for v in db_values]');
+            if(spec.mode!=='aligned-strict')lines.push(
+                'db_valid = np.isfinite(db_t) & np.logical_and.reduce([np.isfinite(v) for v in db_values])',
+                'if not np.any(db_valid): raise ValueError("No common finite aligned samples; check range/reference/max gap.")',
+                'print("Common valid samples: %d / %d" % (np.count_nonzero(db_valid), len(db_t)))',
+                'db_t = db_t[db_valid]',
+                'db_values = [v[db_valid] for v in db_values]');
+        }
+        if(template.id.startsWith('plotly-'))lines.push(spec.mode==='raw'?
+            'if sum(len(v) for _, v in db_series) > 100000: raise ValueError("Interactive plot limit: 100000 samples. Select a shorter range.")':
+            'if len(db_t)*len(db_values) > 100000: raise ValueError("Interactive plot limit: 100000 aligned values. Select a shorter range.")');
+        lines.push(spec.code.trimEnd(),DB_END);
+        return lines.join('\n');
+    }
+    function applyDBBinding(code,template,selected,settings){
+        const addition=buildDBBinding(template,selected,settings);
+        if(!/^# \[3\] PLOTTING.*$/m.test(code)||!/^DB_BOUND = False\b/m.test(code))throw Error('The built-in template markers are missing. Reload the template or insert arrays manually.');
+        const b=code.indexOf(DB_BEGIN),e=code.indexOf(DB_END);
+        if((b<0)!==(e<0)||b>=0&&(e<b||code.indexOf(DB_BEGIN,b+DB_BEGIN.length)>=0||code.indexOf(DB_END,e+DB_END.length)>=0))throw Error('Invalid or duplicate DB input block; review the script manually.');
+        if(b>=0)code=code.slice(0,b)+code.slice(e+DB_END.length).replace(/^\r?\n/,'');
+        for(const [key,value] of Object.entries(template.db.options||{})){
+            const v=value.replace(/\{(\d+)\}/g,(_,i)=>selected[Number(i)]||'');
+            const re=new RegExp('^'+key+'\\s*=\\s*"(?:[^"\\\\]|\\\\.)*"[ \\t]*(?:#.*)?$','gm');
+            if([...code.matchAll(re)].length===1)code=code.replace(re,()=>key+' = '+pyString(v));
+        }
+        const next=insertBefore(code,addition,'data');
+        if(next===null||new TextEncoder().encode(next).length>MAX_CODE)throw Error('Invalid or oversized Python script.');
+        return next;
+    }
+
+    window.WaveLabPlotTools={parsePaste,makeTable,arrayCode,insertBefore,buildDBBinding,applyDBBinding,bindingRole,setup(ctx){
         const $=id=>document.getElementById(id);
         let table=makeTable([['0','0'],['1','1']],false);
         let channels=[],chosen=new Set();
@@ -203,7 +274,33 @@
             const ref=$('cp-db-reference'),old=ref.value;ref.replaceChildren();
             for(const name of chosen)ref.add(new Option(name,name));
             if(chosen.has(old))ref.value=old;
+            renderBinding();
         }
+        function renderBinding(){
+            const t=ctx.getTemplate?.(),spec=t?.db,selected=[...chosen],roles=$('cp-db-roles');
+            $('cp-db-binding-info').textContent=spec?t.name+' · '+spec.description+' · '+spec.min+(spec.max===spec.min?'':'–'+spec.max)+' channel(s)':'Custom script · use manual array insertion.';
+            $('cp-db-apply').disabled=!spec||selected.length<spec.min||selected.length>spec.max;
+            roles.replaceChildren();
+            selected.forEach((name,i)=>{
+                const row=document.createElement('div');row.className='cp-db-role';
+                const role=document.createElement('strong');role.textContent=spec?bindingRole(spec,i):'p'+(i+1);
+                const value=document.createElement('span');value.textContent=name;value.title=name;
+                const up=document.createElement('button'),down=document.createElement('button');
+                for(const [btn,delta,label] of [[up,-1,'↑'],[down,1,'↓']]){
+                    btn.type='button';btn.textContent=label;btn.disabled=i+delta<0||i+delta>=selected.length;
+                    btn.setAttribute('aria-label','Move '+name+(delta<0?' up':' down'));
+                    btn.onclick=()=>{const order=[...chosen];[order[i],order[i+delta]]=[order[i+delta],order[i]];chosen=new Set(order);renderReference();};
+                }
+                row.append(role,value,up,down);roles.append(row);
+            });
+        }
+        $('cp-db-apply').onclick=safe(()=>{
+            const t=ctx.getTemplate?.(),old=ctx.getCode(),selected=[...chosen];
+            const next=applyDBBinding(old,t,selected,{...range(),reference:$('cp-db-reference').value,method:$('cp-db-method').value});
+            if(old.includes(DB_BEGIN)&&!confirm('Replace the existing managed DB input block? Custom edits inside that block will be replaced.'))return;
+            ctx.setCode(next);ctx.syncOptions();$('cp-use-db').checked=true;$('cp-trusted').checked=false;
+            close('cp-db-dialog');report(t.name+'에 DB 채널을 연결했습니다. 코드와 단위를 검토한 후 Run Plot을 누르세요.');
+        });
         function renderChannels(){
             const q=$('cp-db-search').value.toLowerCase(),list=$('cp-db-list');list.replaceChildren();
             for(const name of channels.filter(n=>n.toLowerCase().includes(q))){
@@ -241,7 +338,7 @@
             }else{
                 code='# Independent time/value arrays (no interpolation)\n'+selected.map((n,i)=>'t'+(i+1)+', p'+(i+1)+' = wl.channel('+pyString(n)+', start='+start+', end='+end+')').join('\n');
             }
-            insert(code,'data');$('cp-use-db').checked=true;close('cp-db-dialog');report('DB 읽기 코드를 삽입했습니다. 플로팅에 t/p 변수를 사용하세요.');
+            insert(code,'data');$('cp-use-db').checked=true;$('cp-trusted').checked=false;close('cp-db-dialog');report('수동 배열을 삽입했습니다. 플로팅에 t/p 변수를 직접 연결하세요.');
         }
         $('cp-db-raw').onclick=safe(()=>dbInsert(false));
         $('cp-db-align').onclick=safe(()=>dbInsert(true));

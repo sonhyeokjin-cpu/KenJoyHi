@@ -62,7 +62,7 @@
         $('cp-editor-title').textContent = 'PYTHON SCRIPT / ' + template.name;
         syncOptions();
         renderGallery();
-        notice(template.description + '\n[1] DATA INPUT / [2] PLOT OPTIONS를 수정한 다음 실행하세요.');
+        notice(template.description + '\n예시 데이터를 실행하거나 DB Channels → Apply to plot으로 실제 채널을 연결하세요.');
     }
     function renderGallery() {
         const query = $('code-template-search').value.toLowerCase().trim();
@@ -239,7 +239,7 @@
         }
     };
     window.WaveLabPlotTools.setup({
-        getCode,setCode,notice,syncOptions,api,
+        getCode,setCode,notice,syncOptions,api,getTemplate:()=>selected,
         insertAtCursor(text){
             if(editor){
                 const selection=editor.getSelection();
@@ -262,7 +262,7 @@
             syncOptions();renderGallery();return true;
         }
     });
-    fetch('/static/js/code-plot-templates.json?v=2',{cache:'no-store'}).then(r=>{
+    fetch('/static/js/code-plot-templates.json?v=3',{cache:'no-store'}).then(r=>{
         if(!r.ok)throw Error('Template download failed');return r.json();
     }).then(data=>{
         templates=data;
