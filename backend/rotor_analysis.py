@@ -1,7 +1,7 @@
 """Rotor-synchronous load reduction from an analog once-per-revolution pickup."""
 import numpy as np
 
-VERSION = '1.0'
+VERSION = '1.1'
 
 
 def number(p, key, default=None, low=None, high=None):
@@ -12,6 +12,15 @@ def number(p, key, default=None, low=None, high=None):
     if not np.isfinite(v) or (low is not None and v < low) or (high is not None and v > high):
         raise ValueError(f'Invalid {key}')
     return v
+
+
+def provided(p, key):
+    v = p.get(key)
+    return v is not None and not (isinstance(v, str) and not v.strip())
+
+
+def optional(p, key, low=None, high=None):
+    return number(p, key, low=low, high=high) if provided(p,key) else None
 
 
 def axis(t, y):
@@ -27,18 +36,22 @@ def detect_blips(t, y, p):
     Edge timestamp is linearly interpolated; digital samples retain original time.
     """
     t, y = axis(t, y)
-    polarity = p.get('polarity', 'negative')
+    polarity = p.get('polarity')
     if polarity not in ('positive', 'negative'):
         raise ValueError('Invalid polarity')
     sign = -1 if polarity == 'negative' else 1
     hi = sign * number(p, 'trigger')
-    lo = sign * number(p, 'reset')
-    if hi <= lo:
+    reset = optional(p,'reset')
+    lo = hi if reset is None else sign * reset
+    if reset is not None and hi <= lo:
         raise ValueError('Trigger must be beyond reset in the selected polarity')
-    min_width = number(p, 'min_width', .001, 0)
-    max_width = number(p, 'max_width', .1, min_width)
-    min_spacing = number(p, 'min_spacing', .03, 0)
-    max_gap = number(p, 'blip_gap_factor', 3, 1) * float(np.median(np.diff(t)))
+    min_width = optional(p,'min_width',0)
+    max_width = optional(p,'max_width',0)
+    if min_width is not None and max_width is not None and max_width < min_width:
+        raise ValueError('Maximum pulse width must not be below minimum pulse width')
+    min_spacing = optional(p,'min_spacing',0)
+    gap_factor = optional(p,'blip_gap_factor',1)
+    max_gap = np.inf if gap_factor is None else gap_factor * float(np.median(np.diff(t)))
     z = sign * y
     digital = np.where(np.isfinite(z), 0., np.nan)
     pulses, segments = [], []
@@ -46,7 +59,12 @@ def detect_blips(t, y, p):
     # Vectorized transition candidates; no per-sample Python scan.
     valid = np.isfinite(z)
     gaps = np.r_[True, (~valid[:-1]) | (~valid[1:]) | (np.diff(t) > max_gap)]
-    events = np.flatnonzero(gaps | (valid & np.r_[False, ((z[:-1] < hi) & (z[1:] >= hi)) | ((z[:-1] > lo) & (z[1:] <= lo))]))
+    # With no reset input, use a single threshold (strict return below it).
+    # Equality plateaus must not cause duplicate edges.
+    inactive = z < lo if reset is None else z <= lo
+    rise = (z[:-1] < hi) & (z[1:] >= hi)
+    fall = (~inactive[:-1]) & inactive[1:]
+    events = np.flatnonzero(gaps | (valid & np.r_[False, rise | fall]))
     armed = False
     start = None
     group = 0
@@ -61,17 +79,17 @@ def detect_blips(t, y, p):
             if i:
                 rejected['gaps'] += 1
             start = None
-            armed = bool(valid[i] and z[i] <= lo)
+            armed = bool(valid[i] and inactive[i])
             group += 1
             last = -np.inf
             continue
-        if z[i] <= lo:
+        if inactive[i]:
             if start is not None:
                 j, edge = start
                 width = crossing(i, lo)-edge
-                if not min_width <= width <= max_width:
+                if (min_width is not None and width < min_width) or (max_width is not None and width > max_width):
                     rejected['width'] += 1
-                elif edge-last < min_spacing:
+                elif min_spacing is not None and edge-last < min_spacing:
                     rejected['spacing'] += 1
                 else:
                     digital[j:i] = 1.
@@ -91,15 +109,21 @@ def detect_blips(t, y, p):
 def revolution_metrics(t, y, edges, groups, p):
     """Complete 1/rev cycles only. No extrapolation across missing load samples."""
     t, y = axis(t, y)
-    rpm_min = number(p, 'rpm_min', 60, .001)
-    rpm_max = number(p, 'rpm_max', 1200, rpm_min)
-    if rpm_max <= rpm_min:
+    rpm_min = optional(p,'rpm_min',.001)
+    rpm_max = optional(p,'rpm_max',.001)
+    if rpm_min is not None and rpm_max is not None and rpm_max < rpm_min:
         raise ValueError('Maximum RPM must exceed minimum RPM')
-    gap = number(p, 'load_gap_factor', 3, 1)*float(np.median(np.diff(t)))
-    min_samples = int(number(p, 'min_samples', 8, 3, 100000))
-    change = number(p, 'period_change', .35, 0, 1)
+    low_period = 0 if rpm_max is None else 60/rpm_max
+    high_period = np.inf if rpm_min is None else 60/rpm_min
+    factor = optional(p,'load_gap_factor',1)
+    gap = np.inf if factor is None else factor*float(np.median(np.diff(t)))
+    min_samples = optional(p,'min_samples',1,100000)
+    if min_samples is not None and not min_samples.is_integer():
+        raise ValueError('Invalid min_samples')
+    change = optional(p,'period_change',0,1)
     dt = np.diff(edges)
-    reference = np.median(dt[(dt >= 60/rpm_max) & (dt <= 60/rpm_min) & (groups[:-1] == groups[1:])]) if np.any((dt >= 60/rpm_max) & (dt <= 60/rpm_min) & (groups[:-1] == groups[1:])) else np.nan
+    valid_periods = (dt > 0)&(dt >= low_period)&(dt <= high_period)&(groups[:-1] == groups[1:])
+    reference = np.median(dt[valid_periods]) if np.any(valid_periods) else np.nan
     names = ('MEAN', 'ALT_LOAD', 'PEAK_TO_PEAK', 'MAX', 'MIN', 'AC_RMS', 'RPM')
     result = {k: [] for k in names}
     times, invalid = [], []
@@ -109,7 +133,7 @@ def revolution_metrics(t, y, edges, groups, p):
         reason = None
         if groups[k] != groups[k+1]:
             reason = 'blip_gap'
-        elif not 60/rpm_max <= period <= 60/rpm_min:
+        elif period <= 0 or not low_period <= period <= high_period:
             reason = 'rpm_range'
         elif change and np.isfinite(reference) and abs(period-reference) > change*reference:
             reason = 'period_deviation'
@@ -121,7 +145,9 @@ def revolution_metrics(t, y, edges, groups, p):
             else:
                 tt, yy = t[l:r+1], y[l:r+1]
                 inside = (tt>a)&(tt<b)
-                if np.count_nonzero((tt>=a)&(tt<b)) < min_samples or not np.isfinite(yy).all() or np.any(np.diff(tt)>gap):
+                # At least one acquired sample in the cycle is required for meaningful load reduction.
+                required = 1 if min_samples is None else min_samples
+                if np.count_nonzero((tt>=a)&(tt<b)) < required or not np.isfinite(yy).all() or np.any(np.diff(tt)>gap):
                     reason = 'load_quality'
         times.append(float(b))
         if reason:

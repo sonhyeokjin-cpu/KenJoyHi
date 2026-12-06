@@ -14,7 +14,7 @@ class RotorTests(unittest.TestCase):
         for start in [.2,.4,.6,.8,1.,1.2,1.4,1.6,1.8]:
             y[(t>=start)&(t<start+.01)]-=150
         y[310]=-150  # isolated sub-width spike
-        d,e,g,r=detect_blips(t,y,dict(trigger=-100,reset=-50,min_width=.004,max_width=.03))
+        d,e,g,r=detect_blips(t,y,dict(polarity='negative',trigger=-100,reset=-50,min_width=.004,max_width=.03))
         self.assertEqual(len(e),9)
         self.assertGreaterEqual(r['width'],1)
         self.assertTrue(np.all(np.isin(d,[0,1])))
@@ -44,22 +44,73 @@ class RotorTests(unittest.TestCase):
         y=np.zeros_like(t)
         y[:10]=-200
         y[200:210]=-200
-        _,e,_,_=detect_blips(t,y,dict(trigger=-100,reset=-50))
+        _,e,_,_=detect_blips(t,y,dict(polarity='negative',trigger=-100,reset=-50))
         self.assertEqual(len(e),1)
 
 
+    def test_threshold_only_does_not_filter_pulse_width_or_spacing(self):
+        t=np.arange(0,1,.001)
+        y=np.zeros_like(t)
+        y[100:101]=-200
+        y[110:111]=-200
+        y[300:500]=-200
+        _,e,_,r=detect_blips(t,y,dict(polarity='negative',trigger=-100))
+        self.assertEqual(len(e),3)
+        self.assertEqual(r['width'],0)
+        self.assertEqual(r['spacing'],0)
+        _,e,_,r=detect_blips(t,y,dict(polarity='negative',trigger=-100,min_width=.005))
+        self.assertEqual(len(e),1)
+        self.assertEqual(r['width'],2)
+
+    def test_single_threshold_equality_plateau(self):
+        t=np.arange(8,dtype=float)
+        y=np.array([0.,3.,3.,5.,3.,0.,3.,0.])
+        _,e,_,_=detect_blips(t,y,dict(polarity='positive',trigger=3))
+        np.testing.assert_array_equal(e,[1.,6.])
+
+    def test_optional_rpm_checks(self):
+        t=np.arange(0,3,.01)
+        y=np.sin(t)
+        edges=np.array([.1,1.5,2.])
+        groups=np.ones(3)
+        _,m,bad=revolution_metrics(t,y,edges,groups,{})
+        self.assertEqual(bad,[])
+        self.assertTrue(np.isfinite(m['MEAN']).all())
+        _,m,bad=revolution_metrics(t,y,edges,groups,dict(rpm_min=60))
+        self.assertEqual(len(bad),1)
+        self.assertTrue(np.isnan(m['MEAN'][0]))
+
+
 class DiagnosticTests(unittest.TestCase):
+    def test_blank_conditions_produce_no_findings(self):
+        t=np.r_[np.arange(100)*.01,2+np.arange(100)*.01]
+        y=np.zeros(len(t));y[20]=20;y[130]=np.nan
+        q=inspect_channel(t,y,{})
+        self.assertEqual(q['total_findings'],0)
+        self.assertEqual(q['missing'],1)
+        self.assertIsNone(q['gaps'])
+        q=inspect_channel(t,y,dict(gap_factor='',flat_seconds=None,upper=0))
+        self.assertEqual({f['type'] for f in q['findings']},{'Range High'})
+        q=inspect_channel(t,y,dict(detect_missing=True))
+        self.assertEqual({f['type'] for f in q['findings']},{'Missing'})
+
+    def test_blank_event_gap_does_not_split(self):
+        t=np.array([0.,.1,1.,1.1])
+        events=detect_events(t,np.ones(4),dict(operator='>=',threshold=1))
+        self.assertEqual(len(events),1)
+        self.assertEqual(len(detect_events(t,np.ones(4),dict(operator='>=',threshold=1,gap_factor=3))),2)
+
     def test_flatline_spike_gap(self):
         t=np.r_[np.arange(100)*.01,2+np.arange(100)*.01]
         y=np.zeros(len(t));y[20]=20;y[130]=np.nan
-        q=inspect_channel(t,y,dict(flat_seconds=.2,spike_floor=1))
+        q=inspect_channel(t,y,dict(flat_seconds=.2,spike_floor=1,gap_factor=3,detect_missing=True))
         kinds={f['type'] for f in q['findings']}
         self.assertTrue({'Flatline','Spike','Dropout','Missing'}<=kinds)
         self.assertEqual(q['gaps'],1)
 
     def test_events_do_not_bridge_gaps(self):
         t=np.r_[np.arange(5)*.1,2+np.arange(5)*.1]
-        events=detect_events(t,np.ones(10),dict(operator='>=',threshold=1,duration=.2))
+        events=detect_events(t,np.ones(10),dict(operator='>=',threshold=1,duration=.2,gap_factor=3))
         self.assertEqual(len(events),2)
 
 

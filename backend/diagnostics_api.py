@@ -71,8 +71,10 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
     def raw(conn,name,p):
         if not isinstance(name,str) or not name:
             raise ValueError('Select an input channel')
-        start = rotor_analysis.number(p,'start') if p.get('start') is not None else -np.inf
-        end = rotor_analysis.number(p,'end') if p.get('end') is not None else np.inf
+        start = rotor_analysis.optional(p,'start')
+        end = rotor_analysis.optional(p,'end')
+        start = -np.inf if start is None else start
+        end = np.inf if end is None else end
         if start>=end:
             raise ValueError('Invalid time range')
         chunks=[]; count=0; digest=hashlib.sha256()
@@ -107,7 +109,7 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
                     other=None
                     if p.get('other_channel'):
                         ot,oy,_=raw(conn,p['other_channel'],p)
-                        age=rotor_analysis.number(p,'other_max_age',low=1e-9)
+                        age=rotor_analysis.optional(p,'other_max_age',low=0)
                         other=diagnostics.align_discrete(t,ot,oy,age)
                     f=diagnostics.detect_events(t,y,p,other)
                     total+=len(f)
@@ -155,7 +157,7 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             idx=idx[:10000]
         result=dict(blips=len(edges),rejected=rejected,preview=dict(time=t[idx].tolist(),
             analog=[float(v) if np.isfinite(v) else None for v in y[idx]],
-            clean=[float(v) if np.isfinite(v) else None for v in digital[idx]],trigger=p['trigger'],reset=p['reset']),
+            clean=[float(v) if np.isfinite(v) else None for v in digital[idx]],trigger=rotor_analysis.number(p,'trigger'),reset=rotor_analysis.optional(p,'reset')),
             invalid=[],version=rotor_analysis.VERSION)
         outputs={}
         if p.get('load') and mode!='blip':
@@ -202,6 +204,14 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
         p=request.get_json(silent=True) or {}
         if not isinstance(p,dict) or p.get('kind') not in ('scan','event','rotor'):
             return jsonify(error='Invalid operation'),400
+        # Empty and null numeric fields have identical semantics to omission.
+        p={k:v for k,v in p.items() if rotor_analysis.provided(p,k)}
+        if p['kind']=='event':
+            if not p.get('operator') or not rotor_analysis.provided(p,'threshold'):
+                return jsonify(error='Select the first comparison and enter its threshold'),400
+            second=any(rotor_analysis.provided(p,k) for k in ('other_channel','logic','other_operator','other_threshold','other_max_age'))
+            if second and not all(rotor_analysis.provided(p,k) for k in ('other_channel','logic','other_operator','other_threshold')):
+                return jsonify(error='Complete the second channel, logic, comparison and threshold or clear them'),400
         with lock:
             if state.get('status')=='running':
                 return jsonify(error='A diagnostics job is already running'),409
@@ -283,7 +293,8 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             f,_,e=finding(p)
             if e!=epoch():
                 raise ValueError('Dataset changed; repeat the inspection')
-            padding=rotor_analysis.number(p,'padding',.1,0,3600)
+            padding=rotor_analysis.optional(p,'padding',0,3600)
+            padding=0 if padding is None else padding
             a,b=f['start']-padding,f['end']+padding
             if a>=b:
                 raise ValueError('Set positive padding for a single sample')

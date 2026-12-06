@@ -8,8 +8,8 @@ const states={Open:'미해결',Investigating:'조사 중',Corrected:'조치 완�
 const fields={status:'처리 상태',hardware:'계측 장비 정보',suspected:'추정 원인',confirmed:'확인된 원인',action:'조치 내용',verification:'검증 결과'};
 const reasons={blip_gap:'픽업 데이터 끊김',rpm_range:'RPM 범위 초과',period_deviation:'회전주기 편차 초과',load_coverage:'하중 데이터 범위 부족',load_quality:'하중 데이터 품질 부족'};
 const details={'Non-finite samples':'유효하지 않은 샘플','Gap between adjacent acquired timestamps':'샘플 사이 시간 간격이 너무 큼','Sample interval outside tolerance':'샘플 간격 허용오차 초과','Low adjacent variation; inspect operating state':'변화량 부족 · 운용 상태 확인','Robust isolated-extremum candidate':'주변 값 대비 순간 이상','Isolated level transition candidate':'신호 수준 급변','Window mean deviates from first valid reference window':'기준 구간 대비 평균 이동','Adjacent-difference RMS/sqrt(2) exceeds configured limit':'샘플 간 변화량 RMS 기준 초과','User engineering limit exceeded':'설정 신호 범위 벗어남','rail_low':'ADC 하한 포화','rail_high':'ADC 상한 포화','Transition count exceeds limit':'상태 전환 횟수 초과'};
-const errors={'Invalid diagnostics session':'진단 세션이 만료되었습니다. 창을 다시 여세요.','Another dataset operation is running':'다른 데이터 작업이 진행 중입니다.','A diagnostics job is already running':'다른 검사가 진행 중입니다.','Dataset changed; repeat the inspection':'데이터가 바뀌었습니다. 다시 검사하세요.','Dataset or settings changed. Run Preview again before creating channels.':'데이터 또는 설정이 바뀌었습니다. 미리보기를 다시 실행하세요.','Load channel changed. Run Preview again.':'하중 채널이 바뀌었습니다. 미리보기를 다시 실행하세요.','Select an input channel':'입력 채널을 선택하세요.','Select valid channels':'검사 채널을 선택하세요.','Trigger must be beyond reset in the selected polarity':'극성에 맞게 검출·복귀 기준값을 설정하세요.','Maximum RPM must exceed minimum RPM':'최대 RPM은 최소 RPM보다 커야 합니다.','No valid complete revolutions; review threshold/RPM/load coverage':'유효한 회전이 없습니다. 기준값, RPM 및 하중 범위를 확인하세요.','Job expired':'검사 결과가 만료되었습니다. 다시 검사하세요.','Run analysis again':'다시 검사하세요.','Verification evidence is required':'검증 결과를 입력하세요.','At least two strictly increasing finite timestamps are required':'유효한 증가 시각이 2개 이상 필요합니다.','Channel exceeds 5 million samples in selected range; narrow start/end':'500만 샘플을 초과했습니다. 검사 구간을 좁히세요.','cancelled':'취소됨','failed':'검사 실패'};
-const fieldLabels={trigger:'검출 기준값',reset:'복귀 기준값',threshold:'기준값',other_threshold:'두 번째 기준값',start:'시작 시각',end:'종료 시각',aircraft:'호기',flight:'시험 차수',rpm_min:'최소 RPM',rpm_max:'최대 RPM',min_width:'최소 펄스폭',max_width:'최대 펄스폭',min_spacing:'최소 펄스 간격'};
+const errors={'Invalid polarity':'펄스 극성을 선택하세요.','Select the first comparison and enter its threshold':'첫 번째 비교 조건과 기준값을 입력하세요.','Complete the second channel, logic, comparison and threshold or clear them':'두 번째 채널·조건 조합·비교 방식·기준값을 모두 입력하거나 비워 주세요.','Maximum pulse width must not be below minimum pulse width':'최대 펄스폭은 최소 펄스폭 이상이어야 합니다.','Signal lower limit exceeds upper limit':'신호 하한은 상한 이하여야 합니다.','Set positive padding for a single sample':'한 샘플 구간을 Time Log로 저장하려면 구간 여유를 입력하세요.','Invalid diagnostics session':'진단 세션이 만료되었습니다. 창을 다시 여세요.','Another dataset operation is running':'다른 데이터 작업이 진행 중입니다.','A diagnostics job is already running':'다른 검사가 진행 중입니다.','Dataset changed; repeat the inspection':'데이터가 바뀌었습니다. 다시 검사하세요.','Dataset or settings changed. Run Preview again before creating channels.':'데이터 또는 설정이 바뀌었습니다. 미리보기를 다시 실행하세요.','Load channel changed. Run Preview again.':'하중 채널이 바뀌었습니다. 미리보기를 다시 실행하세요.','Select an input channel':'입력 채널을 선택하세요.','Select valid channels':'검사 채널을 선택하세요.','Trigger must be beyond reset in the selected polarity':'극성에 맞게 검출·복귀 기준값을 설정하세요.','Maximum RPM must exceed minimum RPM':'최대 RPM은 최소 RPM보다 커야 합니다.','No valid complete revolutions; review threshold/RPM/load coverage':'유효한 회전이 없습니다. 기준값, RPM 및 하중 범위를 확인하세요.','Job expired':'검사 결과가 만료되었습니다. 다시 검사하세요.','Run analysis again':'다시 검사하세요.','Verification evidence is required':'검증 결과를 입력하세요.','At least two strictly increasing finite timestamps are required':'유효한 증가 시각이 2개 이상 필요합니다.','Channel exceeds 5 million samples in selected range; narrow start/end':'500만 샘플을 초과했습니다. 검사 구간을 좁히세요.','cancelled':'취소됨','failed':'검사 실패'};
+const fieldLabels={baseline_window:'기준 구간 길이',discrete_threshold:'상태 전환 기준값',chatter_window:'상태 떨림 검사 구간',chatter_count:'상태 전환 횟수',flat_seconds:'고착 지속시간',flat_tolerance:'고착 변화 허용값',gap_factor:'누락 판정 배수',jitter_pct:'시간 간격 허용오차',eventGap:'누락 판정 배수',load_gap_factor:'하중 누락 판정 배수',blip_gap_factor:'픽업 누락 판정 배수',trigger:'검출 기준값',reset:'복귀 기준값',threshold:'기준값',other_threshold:'두 번째 기준값',start:'시작 시각',end:'종료 시각',aircraft:'호기',flight:'시험 차수',rpm_min:'최소 RPM',rpm_max:'최대 RPM',min_width:'최소 펄스폭',max_width:'최대 펄스폭',min_spacing:'최소 펄스 간격'};
 const tr=(map,v)=>map[v]??v;
 function errorText(v){v=String(v);if(errors[v])return errors[v];let m=v.match(/^(.+) is required$/);if(m)return tr(fieldLabels,m[1])+' 입력이 필요합니다.';m=v.match(/^Invalid (.+)$/);if(m&&fieldLabels[m[1]])return fieldLabels[m[1]]+'을(를) 확인하세요.';return v;}
 function evidenceText(v){try{const e=typeof v==='string'?JSON.parse(v):v;const f=e.finding||{};return [tr(types,f.type),tr(details,f.detail),e.source_label?'원본: '+e.source_label:'',f.dataset?'데이터 식별값: '+f.dataset:'',e.settings?.version?'검사 버전: '+e.settings.version:''].filter(Boolean).join(' · ')||String(v);}catch{return String(v);}}
@@ -23,7 +23,7 @@ async function api(path,method='GET',body) {
     return data;
 }
 function elem(tag,txt){const e=document.createElement(tag);if(txt!==undefined)e.textContent=String(txt);return e;}
-function numeric(ids){const p={};for(const k of ids){const v=$(k).value.trim();if(v){const n=Number(v);if(!Number.isFinite(n))throw Error('Invalid '+k);p[k]=n;}}return p;}
+function numeric(ids){const p={};for(const k of ids){const el=$(k);if(!el)continue;if(el.validity.badInput)throw Error('Invalid '+k);const v=el.value.trim();if(v!==''){const n=Number(v);if(!Number.isFinite(n))throw Error('Invalid '+k);p[k]=n;}}return p;}
 function range(){return numeric(['start','end']);}
 function notify(){if(window.parent!==window)window.parent.postMessage({type:'wavelab-diagnostics-refresh'},location.origin);}
 function show(name){
@@ -37,7 +37,7 @@ async function refresh(){
     for(const id of ['scanChannels','eventChannel','blip','load','otherChannel']){
         const select=$(id);if(!select)continue;
         const prev=Array.from(select.selectedOptions).map(x=>x.value);select.replaceChildren();
-        if(id==='load'||id==='otherChannel'){const opt=elem('option',id==='load'?'— Blip만 생성 —':'— 단일 조건 —');opt.value='';select.append(opt);}
+        if(!select.multiple){const opt=elem('option',id==='load'?'— Blip만 생성 —':id==='otherChannel'?'— 단일 조건 —':'— 채널 선택 —');opt.value='';select.append(opt);}
         for(const ch of data.channels){const opt=elem('option',ch);opt.value=ch;select.append(opt);}
         if(select.multiple)for(const o of select.options)o.selected=prev.includes(o.value);
         else if(prev.length&&Array.from(select.options).some(o=>o.value===prev[0]))select.value=prev[0];
@@ -67,17 +67,17 @@ function draw(data){
     const canvas=$('preview');canvas.hidden=false;const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
     const t=data.time,y=data.analog,d=data.clean;if(!t.length)return;
     const finite=y.filter(Number.isFinite);if(!finite.length)return;
-    let lo=Math.min(...finite,data.trigger,data.reset),hi=Math.max(...finite,data.trigger,data.reset);if(lo===hi){lo-=1;hi+=1;}
+    const limits=[data.trigger,data.reset].filter(Number.isFinite);let lo=Math.min(...finite,...limits),hi=Math.max(...finite,...limits);if(lo===hi){lo-=1;hi+=1;}
     const x=i=>65+(t[i]-t[0])/Math.max(t.at(-1)-t[0],1e-9)*(w-85);
     ctx.font='13px Segoe UI';ctx.fillStyle='#29435e';ctx.fillText('픽업 신호',10,16);ctx.fillText('Blip (0/1)',10,177);ctx.fillText('시각 (초) '+fmt(t[0])+' → '+fmt(t.at(-1)),65,252);
     const plot=(v,scale,color,step)=>{ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();let prev=null;for(let i=0;i<v.length;i++){if(v[i]===null||!Number.isFinite(v[i])){prev=null;continue;}const yy=scale(v[i]);if(prev===null)ctx.moveTo(x(i),yy);else{if(step)ctx.lineTo(x(i),prev);ctx.lineTo(x(i),yy);}prev=yy;}ctx.stroke();};
     const scale=v=>145-(v-lo)/(hi-lo)*115;
-    for(const [label,value,color] of [['검출',data.trigger,'#c74e4e'],['복귀',data.reset,'#c48a31']]){
+    for(const [label,value,color] of [['검출',data.trigger,'#c74e4e'],['복귀',data.reset,'#c48a31']]){if(!Number.isFinite(value))continue;
         ctx.strokeStyle=color;ctx.fillStyle=color;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(65,scale(value));ctx.lineTo(w-20,scale(value));ctx.stroke();ctx.setLineDash([]);ctx.fillText(label+' '+fmt(value),70,Math.max(14,scale(value)-3));
     }
     plot(y,scale,'#246ca6',false);plot(d,v=>230-v*40,'#169b72',true);
 }
-function rotorPayload(mode){return {kind:'rotor',rotor_mode:mode,...range(),blip:$('blip').value,load:$('load').value,polarity:$('polarity').value,prefix:$('prefix').value,...numeric(['trigger','reset','min_width','max_width','min_spacing','blip_gap_factor','rpm_min','rpm_max','period_change','load_gap_factor','min_samples'])};}
+function rotorPayload(mode){return {kind:'rotor',rotor_mode:mode,...range(),blip:$('blip').value,load:$('load').value,polarity:$('polarity').value,prefix:$('prefix').value,...numeric(['trigger','reset','min_width','max_width','min_spacing','blip_gap_factor','rpm_min','rpm_max','load_gap_factor'])};}
 function key(p){return JSON.stringify({...p,rotor_mode:'preview',prefix:''});}
 async function run(p){
     if(active)throw Error('이미 검사가 진행 중입니다.');
@@ -125,12 +125,12 @@ async function loadHistory(){
 function on(id,fn){$(id)?.addEventListener('click',async()=>{try{await fn();}catch(e){status(e.message);}});}
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>show(b.dataset.tab);
 on('refresh',refresh);on('selectAll',()=>{for(const o of $('scanChannels').options)o.selected=true;});
-on('scanRun',()=>run({kind:'scan',channels:Array.from($('scanChannels').selectedOptions).map(o=>o.value),signal_type:$('signal_type').value,...range(),...numeric(['expected_hz','gap_factor','jitter_pct','flat_seconds','flat_tolerance','spike_sigma','spike_floor','step_threshold','baseline_window','drift_limit','noise_limit','lower','upper','rail_low','rail_high','rail_tolerance','rail_seconds','discrete_threshold','chatter_window','chatter_count'])}));
-on('eventRun',()=>run({kind:'event',channels:[$('eventChannel').value],operator:$('operator').value,...range(),...numeric(['threshold','duration']),gap_factor:Number($('eventGap').value),other_channel:$('otherChannel').value,logic:$('logic').value,other_operator:$('other_operator').value,...numeric(['other_threshold','other_max_age'])}));
+on('scanRun',()=>run({kind:'scan',channels:Array.from($('scanChannels').selectedOptions).map(o=>o.value),detect_missing:$('detect_missing').checked,...range(),...numeric(['expected_hz','gap_factor','jitter_pct','flat_seconds','flat_tolerance','spike_sigma','spike_floor','step_threshold','baseline_window','drift_limit','noise_limit','lower','upper','rail_low','rail_high','rail_tolerance','rail_seconds','discrete_threshold','chatter_window','chatter_count'])}));
+on('eventRun',()=>run({kind:'event',channels:[$('eventChannel').value],operator:$('operator').value,...range(),...numeric(['threshold','duration']),...($('eventGap').value.trim()!==''?{gap_factor:numeric(['eventGap']).eventGap}:{}),other_channel:$('otherChannel').value,logic:$('logic').value,other_operator:$('other_operator').value,...numeric(['other_threshold','other_max_age'])}));
 on('previewRun',()=>{previewKey=null;return run(rotorPayload('preview'));});
 for(const [id,mode] of [['blipSave','blip'],['rotorSave','save']])on(id,()=>{const p=rotorPayload(mode);if(key(p)!==previewKey)throw Error('저장 전 미리보기를 다시 실행하세요.');return run(p);});
 on('cancel',async()=>{if(job){await api('job/'+job,'DELETE');status('취소 요청됨 · 현재 처리 구간이 끝나면 중단합니다.');}});
-on('log',async()=>{await api('time-log','POST',{...selected(),padding:Number($('padding').value)});notify();status('Time Log 등록 완료');});
+on('log',async()=>{await api('time-log','POST',{...selected(),...numeric(['padding'])});notify();status('Time Log 등록 완료');});
 on('register',async()=>{const x=await api('register','POST',{...selected(),aircraft:$('aircraft').value,flight:$('flight').value,hardware:$('hardware').value,source_label:$('source_label').value,...numeric(['case_id'])});status(x.duplicate?'이미 등록된 오류 #'+x.case_id:'오류 등록 완료 #'+x.case_id);$('historyAircraft').value=$('aircraft').value;});
 function exportHistoryHtml(){
     const doc=document.implementation.createHTMLDocument('WaveLab 호기별 오류 이력');

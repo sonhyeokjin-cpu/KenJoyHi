@@ -31,7 +31,7 @@ class DiagnosticsApiTests(unittest.TestCase):
         self.base='http://127.0.0.1:9840'
         session=self.client.get('/api/diagnostics/session',base_url=self.base)
         self.headers={'X-WaveLab-Diagnostics-Token':session.get_json()['token']}
-        self.p=dict(kind='rotor',blip='pickup',load='load',trigger=-100,reset=-50,rpm_min=250,rpm_max=350,rotor_mode='preview',prefix='R')
+        self.p=dict(kind='rotor',blip='pickup',load='load',polarity='negative',trigger=-100,reset=-50,rpm_min=250,rpm_max=350,rotor_mode='preview',prefix='R')
 
     def request(self,method,path,p=None):
         return self.client.open('/api/diagnostics/'+path,method=method,json=p,headers=self.headers,base_url=self.base)
@@ -98,6 +98,27 @@ class DiagnosticsApiTests(unittest.TestCase):
             state=self.run_job({**self.p,'blip':name})
             self.assertEqual(state['status'],'completed',state)
             self.assertEqual(state['result']['blips'],5)
+
+    def test_blank_reset_and_scan_options(self):
+        p={**self.p,'reset':'','rpm_min':'','rpm_max':None}
+        state=self.run_job(p)
+        self.assertEqual(state['status'],'completed',state)
+        self.assertEqual(state['result']['blips'],5)
+        self.assertIsNone(state['result']['preview']['reset'])
+        self.assertEqual(self.run_job({**p,'rotor_mode':'save'})['status'],'completed')
+        scan=self.run_job(dict(kind='scan',channels=['pickup'],gap_factor='',flat_seconds=None))
+        self.assertEqual(scan['result']['total_findings'],0)
+        self.assertIsNone(scan['result']['quality'][0]['gaps'])
+
+    def test_optional_numeric_inputs_render_blank(self):
+        import re
+        for path in ['/diagnostics','/rotor']:
+            markup=self.client.get(path,base_url=self.base).get_data(as_text=True)
+            for tag in re.findall(r'<input\b[^>]*type="number"[^>]*>',markup):
+                self.assertNotRegex(tag,r'\bvalue="[^"]+"',tag)
+        markup=self.client.get('/rotor',base_url=self.base).get_data(as_text=True)
+        self.assertNotIn('id="period_change"',markup)
+        self.assertNotIn('id="min_samples"',markup)
 
     def test_token_required(self):
         response=self.client.get('/api/diagnostics/channels',base_url=self.base)
