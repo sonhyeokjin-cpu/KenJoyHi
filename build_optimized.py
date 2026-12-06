@@ -66,7 +66,7 @@ REQUIRED_FILES = (
     "static/fonts/DancingScript-Medium.ttf",
     "static/fonts/DancingScript-SemiBold.ttf",
     "static/fonts/DancingScript-Bold.ttf",
-    "static/images/startup-sky.webp",
+    "static/images/startup-sky-4k.webp",
     "static/images/startup-writing.webp",
     "static/images/startup-logo.webp",
     "backend/startup_assets.py",
@@ -402,10 +402,10 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             for name in REQUIRED_FILES:
                 if name.startswith("static/") and not call("/" + name):
                     raise RuntimeError("Empty resource: " + name)
-            from backend.startup_assets import ASSETS
+            from backend.startup_assets import ASSETS, SKY_FILE, SKY_SIZE
             from PIL import Image
             import io
-            for _, target, size in ASSETS:
+            for _, target, size in (*ASSETS, (SKY_FILE, SKY_FILE, SKY_SIZE)):
                 if target.encode() not in html:
                     raise RuntimeError("HD startup resource not selected: " + target)
                 with Image.open(io.BytesIO(call("/static/images/" + target))) as asset:
