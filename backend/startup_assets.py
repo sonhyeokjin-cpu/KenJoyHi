@@ -1,5 +1,5 @@
 """Prepare local higher-resolution startup assets once, before serving/building.
-Keep the original composition, transparency, animation timing and loop count.
+Keep the original lettering, transparency and loop count; retime writing to 1.2s.
 Upscaling cannot recover photographic detail absent from the source.
 """
 from pathlib import Path
@@ -9,19 +9,25 @@ import json
 import os
 
 ASSETS = (
-    ("startup-sky.webp", "startup-sky-hd.webp", (3840, 2560)),
     ("startup-writing.webp", "startup-writing-hd.webp", (1209, 243)),
     ("startup-logo.webp", "startup-logo-hd.webp", (1209, 243)),
 )
 MANIFEST = "startup-hd.json"
-VERSION = 1
+VERSION = 2
+SKY_FILE = 'startup-sky-4k.webp'
+SKY_SIZE = (3840, 2160)
+WRITING_DURATION_MS = 1200
 HD_STATIC_FILES = tuple("static/images/" + name for _, name, _ in ASSETS)
 
 def startup_assets_available(images):
     images = Path(images)
-    return (images / MANIFEST).is_file() and all(
-        (images / target).is_file() for _, target, _ in ASSETS
-    )
+    try:
+        manifest = json.loads((images / MANIFEST).read_text(encoding="utf-8"))
+        return isinstance(manifest, dict) and manifest.get("version") == VERSION and all(
+            (images / target).is_file() for _, target, _ in ASSETS
+        )
+    except (OSError, ValueError):
+        return False
 
 def _signature(images):
     return {"version": VERSION, "sources": {
@@ -48,13 +54,23 @@ def _matches(images, signature):
     except (OSError, ValueError, KeyError):
         return False
 
-def _prepare_sky(source, target, size):
-    from PIL import Image, ImageFilter
-    with Image.open(source) as im:
-        resized = im.convert("RGB").resize(size, Image.Resampling.LANCZOS)
-        # Restrained sharpening to avoid ringing around cloud edges.
-        resized = resized.filter(ImageFilter.UnsharpMask(radius=1.3, percent=35, threshold=3))
-        resized.save(target, format="WEBP", quality=92, method=4)
+def _retime(durations):
+    """Shorten the original handwriting, preserving frame order and cadence."""
+    total = sum(durations)
+    if total <= WRITING_DURATION_MS:
+        return durations
+    # Cumulative rounding keeps the final duration exact. Real source frames
+    # are 20ms, yielding 15/16ms after scaling (above WebP's tiny-delay limit).
+    elapsed = previous = 0
+    result = []
+    for duration in durations:
+        elapsed += duration
+        boundary = round(elapsed * WRITING_DURATION_MS / total)
+        result.append(boundary - previous)
+        previous = boundary
+    if min(result) < 11:
+        raise ValueError("Handwriting has too many short frames for the target duration.")
+    return result
 
 def _prepare_logo(source, target, size):
     from PIL import Image
@@ -76,6 +92,7 @@ def _prepare_animation(source, target, size):
             im.load()
             durations.append(int(im.info["duration"]))
             frames.append(im.convert("RGBA").resize(size, Image.Resampling.LANCZOS))
+        durations = _retime(durations)
         frames[0].save(target, format="WEBP", save_all=True,
                        append_images=frames[1:], duration=durations, loop=loop,
                        lossless=True, method=2, background=(0, 0, 0, 0))
@@ -101,7 +118,7 @@ def ensure_startup_assets(images):
     # Build into a temporary directory first; never replace original files.
     with TemporaryDirectory(prefix=".startup-hd-", dir=images) as temp:
         temp = Path(temp)
-        generators = (_prepare_sky, _prepare_animation, _prepare_logo)
+        generators = (_prepare_animation, _prepare_logo)
         for (source, target, size), generate in zip(ASSETS, generators):
             generate(images / source, temp / target, size)
         (temp / MANIFEST).write_text(json.dumps(signature, sort_keys=True), encoding="utf-8")

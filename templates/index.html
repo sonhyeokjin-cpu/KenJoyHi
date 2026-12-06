@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WaveLab</title>
+    <link rel="preload" as="image" href="{{ url_for('static', filename='images/startup-sky-4k.webp', v='cloud4k') }}">
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261205-scroll-layout-v1') }}">
@@ -27,23 +28,32 @@
         /* WaveLab startup sequence */
         .loading-container {
             position: fixed; inset: 0; z-index: 9999; overflow: hidden;
-            background: #104a91 url("{{ url_for('static', filename='images/startup-sky-hd.webp' if startup_hd_available else 'images/startup-sky.webp', v='hd1') }}") center 76% / cover;
+            background: #104a91 url("{{ url_for('static', filename='images/startup-sky-4k.webp', v='cloud4k') }}") center / cover;
             transition: opacity .2s ease;
         }
-        /* Limit vertical cropping on ultrawide displays so the clouds stay visible. */
-        @media (min-aspect-ratio: 23/10) {
-            .loading-container { background-size: 100% 154%; }
-        }
+        /* Preserve aspect ratio on every screen, including ultrawide monitors. */
         .loading-container.fade-out { opacity: 0; pointer-events: none; }
         .startup-logo {
             position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
             width: min(68vw, 52vh); height: auto;
             filter: drop-shadow(0 2px 4px rgba(9,31,59,.25));
         }
+        .startup-logo-final { opacity: 0; }
+        .startup-logo-writing { opacity: 1; }
+        .startup-complete .startup-logo-final { opacity: 1; }
+        .startup-complete .startup-logo-writing { opacity: 0; }
+        .startup-subtitle {
+            position: absolute; left: 50%; top: calc(54% + min(6.84vw, 5.23vh) + 1.7vh);
+            transform: translateX(-50%); white-space: nowrap; opacity: 0;
+            color: #fff; font: 500 clamp(13px, 2.1vh, 30px)/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            letter-spacing: .13em; text-shadow: 0 1px 5px rgba(9,31,59,.8), 0 2px 12px rgba(9,31,59,.45);
+            transition: opacity .12s ease;
+        }
+        .startup-complete .startup-subtitle { opacity: 1; }
         .startup-flight {
             position: absolute; left: 50%; top: 39%; width: min(86vw, 100vh);
             transform: translate(27%, -3vh);
-            animation: startup-flight 1.8s linear;
+            animation: startup-flight 1.6s linear both;
         }
         @keyframes startup-flight {
             from { transform: translate(9%, 0); }
@@ -63,6 +73,8 @@
         @media (prefers-reduced-motion: reduce) {
             .loading-container { transition: none; }
             .startup-flight { animation: none; }
+            .startup-logo-final, .startup-subtitle { opacity: 1; transition: none; }
+            .startup-logo-writing { display: none; }
         }
 
         /* Scale Dialog Styles - Modernized */
@@ -1050,11 +1062,9 @@
     <!-- WaveLab startup sequence -->
     <div class="loading-container" role="status" aria-label="WaveLab 시작 중">
         <div class="startup-flight" aria-hidden="true"></div>
-        <picture>
-            <source media="(prefers-reduced-motion: reduce)"
-                    srcset="{{ url_for('static', filename='images/startup-logo-hd.webp' if startup_hd_available else 'images/startup-logo.webp', v='hd1') }}">
-            <img class="startup-logo" alt="" src="{{ url_for('static', filename='images/startup-writing-hd.webp' if startup_hd_available else 'images/startup-writing.webp', v='hd1') }}">
-        </picture>
+        <img class="startup-logo startup-logo-writing" alt="" src="{{ url_for('static', filename='images/startup-writing-hd.webp' if startup_hd_available else 'images/startup-writing.webp', v='cloud4k') }}">
+        <img class="startup-logo startup-logo-final" alt="WaveLab" src="{{ url_for('static', filename='images/startup-logo-hd.webp' if startup_hd_available else 'images/startup-logo.webp', v='cloud4k') }}">
+        <div class="startup-subtitle">Flight Data Workspace</div>
     </div>
 
     <!-- 기존 앱 컨테이너 -->
@@ -1562,13 +1572,19 @@
         // Run the intro during initialization. A click can skip the animation.
         const startupOverlay = document.querySelector('.loading-container');
         const workspaceLoaded = new Promise(resolve => {
-            window.addEventListener('load', resolve, { once: true });
+            if (document.readyState === 'complete') resolve();
+            else window.addEventListener('load', resolve, { once: true });
         });
         const introFinished = new Promise(resolve => {
             const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            // Reserve the last 200 ms of the two-second intro for the fade.
-            const timer = setTimeout(resolve, reducedMotion ? 750 : 1800);
+            // HD handwriting finishes at 1.2s. Swap to the final logo and
+            // reveal the subtitle before the 200ms fade (1.6–1.8s).
+            // The original-resolution fallback retains its 1.52s timing.
+            const completionDelay = {{ 1220 if startup_hd_available else 1520 }};
+            const completion = setTimeout(() => startupOverlay.classList.add('startup-complete'), reducedMotion ? 0 : completionDelay);
+            const timer = setTimeout(resolve, reducedMotion ? 750 : 1600);
             startupOverlay.addEventListener('click', () => {
+                clearTimeout(completion);
                 clearTimeout(timer);
                 resolve();
             }, { once: true });

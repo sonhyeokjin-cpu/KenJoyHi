@@ -10,7 +10,6 @@ class StartupAssetsTests(unittest.TestCase):
     def test_generate_cache_animation_and_source_preservation(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            Image.new("RGB", (30,20), (22,65,140)).save(root/"startup-sky.webp")
             frames = []
             for width in (3,8,14):
                 frame = Image.new("RGBA", (20,4), (0,0,0,0))
@@ -20,7 +19,7 @@ class StartupAssetsTests(unittest.TestCase):
             frames[0].save(root/"startup-writing.webp", save_all=True, append_images=frames[1:],
                            duration=[20,30,40], loop=1, lossless=True)
             before = {source: (root/source).read_bytes() for source,_,_ in assets.ASSETS}
-            sizes = tuple((source,target,(90,60) if "sky" in source else (60,12))
+            sizes = tuple((source,target,(60,12))
                           for source,target,_ in assets.ASSETS)
             with patch.object(assets,"ASSETS",sizes):
                 self.assertFalse(assets.startup_assets_available(root))
@@ -43,20 +42,36 @@ class StartupAssetsTests(unittest.TestCase):
                             self.assertEqual(total,90)
                         if "logo" in source:
                             self.assertEqual(image.convert("RGBA").getpixel((59,0))[3],0)
+                # An older cache must not select the wrong handwriting speed.
+                (root/assets.MANIFEST).write_text('{"version":1}', encoding="utf-8")
+                self.assertFalse(assets.startup_assets_available(root))
+                self.assertTrue(assets.ensure_startup_assets(root))
                 # Missing output must be regenerated, not treated as a valid cache.
                 (root/"startup-logo-hd.webp").unlink()
                 self.assertFalse(assets.startup_assets_available(root))
                 self.assertTrue(assets.ensure_startup_assets(root))
                 # Source change invalidates the generated assets.
-                Image.new("RGB",(30,20),(50,100,180)).save(root/"startup-sky.webp")
+                changed = Image.new("RGBA",(20,4),(50,100,180,255))
+                changed.save(root/"startup-logo.webp",lossless=True)
                 self.assertTrue(assets.ensure_startup_assets(root))
                 self.assertFalse(assets.ensure_startup_assets(root))
 
     def test_expected_dimensions(self):
-        self.assertEqual(assets.ASSETS[0][2], (3840,2560))
+        self.assertEqual(assets.ASSETS[0][2], (1209,243))
         self.assertEqual(assets.ASSETS[1][2], (1209,243))
-        self.assertEqual(assets.ASSETS[2][2], (1209,243))
-        self.assertEqual(len(assets.HD_STATIC_FILES),3)
+        self.assertEqual(len(assets.HD_STATIC_FILES),2)
+        self.assertEqual(assets.SKY_SIZE,(3840,2160))
+        sky = Path(__file__).resolve().parents[1] / "static" / "images" / assets.SKY_FILE
+        with Image.open(sky) as image:
+            self.assertEqual(image.size, assets.SKY_SIZE)
+            self.assertEqual(image.format, "WEBP")
+
+    def test_handwriting_timing(self):
+        durations = assets._retime([20]*76)
+        self.assertEqual(len(durations),76)
+        self.assertEqual(sum(durations),1200)
+        self.assertTrue(all(15 <= d <= 16 for d in durations))
+        self.assertEqual(assets._retime([20,30,40]), [20,30,40])
 
 if __name__ == "__main__":
     unittest.main()
