@@ -120,6 +120,90 @@ class DiagnosticsApiTests(unittest.TestCase):
         self.assertNotIn('id="period_change"',markup)
         self.assertNotIn('id="min_samples"',markup)
 
+    def test_selected_rotor_outputs_after_preview(self):
+        self.assertEqual(self.run_job(self.p)['status'],'completed')
+        saved=self.run_job({**self.p,'rotor_mode':'save','outputs':['MEAN','ALT_LOAD','MEAN']})
+        self.assertEqual(saved['status'],'completed',saved)
+        self.assertEqual(set(saved['result']['created']),{'R_MEAN','R_ALT_LOAD'})
+        self.assertEqual(set(self.request('GET','channels').get_json()['channels']),
+                         {'pickup','load','R_MEAN','R_ALT_LOAD'})
+        np.testing.assert_allclose(read_arrays(self.db,'R_ALT_LOAD')[1],20,atol=.1)
+
+    def test_selected_blip_output_without_load(self):
+        p={**self.p,'load':''}
+        self.assertEqual(self.run_job(p)['status'],'completed')
+        saved=self.run_job({**p,'rotor_mode':'blip','outputs':['BLIP_EDGE']})
+        self.assertEqual(saved['status'],'completed',saved)
+        self.assertEqual(saved['result']['created'],['R_BLIP_EDGE'])
+        self.assertEqual(len(read_arrays(self.db,'R_BLIP_EDGE')[0]),5)
+        self.assertNotIn('R_BLIP',self.request('GET','channels').get_json()['channels'])
+
+    def test_empty_invalid_rotor_outputs_do_not_write(self):
+        self.assertEqual(self.run_job(self.p)['status'],'completed')
+        for outputs in ([],['UNKNOWN'],['MEAN',None],'MEAN'):
+            result=self.run_job({**self.p,'rotor_mode':'save','outputs':outputs})
+            self.assertEqual(result['status'],'failed',result)
+        self.assertEqual(set(self.request('GET','channels').get_json()['channels']),{'pickup','load'})
+
+    def test_rotor_output_checkbox_markup(self):
+        markup=self.client.get('/rotor',base_url=self.base).get_data(as_text=True)
+        self.assertIn('id="outputAll"',markup)
+        self.assertEqual(markup.count('name="rotorOutput"'),9)
+        diag=self.client.get('/diagnostics',base_url=self.base).get_data(as_text=True)
+        self.assertIn('id="findingAll"',diag)
+
+    def time_logs(self):
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(self.db)) as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='time_segments' AND type='table'").fetchone():
+                return []
+            return conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments ORDER BY id').fetchall()
+
+    def test_batch_time_logs_and_legacy_single_selection(self):
+        state=self.run_job(dict(kind='event',channels=['pickup'],operator='<',threshold=-100))
+        self.assertEqual(state['status'],'completed',state)
+        findings=state['result']['findings']
+        self.assertEqual(len(findings),5)
+        p=dict(job_id=state['id'],indices=[0,2,2,4],padding=.02)
+        response=self.request('POST','time-log',p)
+        self.assertEqual(response.status_code,200,response.get_json())
+        result=response.get_json()
+        self.assertEqual(result['count'],3)
+        rows=self.time_logs()
+        self.assertEqual([x[0] for x in rows],result['ids'])
+        for row,idx in zip(rows,[0,2,4]):
+            self.assertAlmostEqual(row[2],findings[idx]['start']-.02)
+            self.assertAlmostEqual(row[3],findings[idx]['end']+.02)
+            self.assertEqual(row[4],'#d28b31')
+            self.assertIsNone(row[5])
+        legacy=self.request('POST','time-log',dict(job_id=state['id'],index=1))
+        self.assertEqual(legacy.status_code,200,legacy.get_json())
+        self.assertEqual(len(self.time_logs()),4)
+
+    def test_batch_time_logs_reject_invalid_or_stale_selection_atomically(self):
+        state=self.run_job(dict(kind='event',channels=['pickup'],operator='<',threshold=-100))
+        for indices in ([0,999],[],[0,True]):
+            response=self.request('POST','time-log',dict(job_id=state['id'],indices=indices))
+            self.assertEqual(response.status_code,400,response.get_json())
+            self.assertEqual(self.time_logs(),[])
+        self.epoch+=1
+        response=self.request('POST','time-log',dict(job_id=state['id'],indices=[0,1]))
+        self.assertEqual(response.status_code,400,response.get_json())
+        self.assertEqual(self.time_logs(),[])
+
+    def test_batch_time_logs_single_sample_requires_explicit_padding(self):
+        t=np.arange(10,dtype=float)
+        y=np.array([0,1,1,0,0,1,0,0,0,0],dtype=float)
+        with channel_writers(self.db,['point_events']) as writers:
+            writers['point_events'].append(t,y)
+        state=self.run_job(dict(kind='event',channels=['point_events'],operator='>=',threshold=1))
+        p=dict(job_id=state['id'],indices=[0,1])
+        self.assertEqual(self.request('POST','time-log',p).status_code,400)
+        self.assertEqual(self.time_logs(),[])
+        self.assertEqual(self.request('POST','time-log',{**p,'padding':.1}).status_code,200)
+        self.assertEqual(len(self.time_logs()),2)
+
     def test_token_required(self):
         response=self.client.get('/api/diagnostics/channels',base_url=self.base)
         self.assertEqual(response.status_code,403)

@@ -14,6 +14,42 @@ from .storage import iter_connection_chunks, ChannelWriter, ensure_schema
 
 MAX_POINTS = 5_000_000  # explicit limit per channel, never silently downsample calculations
 MAX_RESULTS = 10000
+BLIP_OUTPUTS = ('BLIP', 'BLIP_EDGE')
+LOAD_OUTPUTS = ('MEAN', 'ALT_LOAD', 'PEAK_TO_PEAK', 'MAX', 'MIN', 'AC_RMS', 'RPM')
+ROTOR_OUTPUTS = BLIP_OUTPUTS + LOAD_OUTPUTS
+
+
+def requested_outputs(p, mode):
+    # Preserve the original API behavior for clients without an output selection.
+    if 'outputs' not in p:
+        return BLIP_OUTPUTS if mode == 'blip' else ROTOR_OUTPUTS
+    values = p['outputs']
+    if not isinstance(values,list) or not values or any(not isinstance(v,str) or v not in ROTOR_OUTPUTS for v in values):
+        raise ValueError('Select at least one valid output parameter')
+    if mode == 'blip' and any(v not in BLIP_OUTPUTS for v in values):
+        raise ValueError('Blip-only mode accepts only Blip outputs')
+    return tuple(v for v in ROTOR_OUTPUTS if v in values)
+
+
+def save_diagnostic_logs(path, segments):
+    """Store all selected intervals in one transaction using the existing Time Log schema."""
+    with closing(sqlite3.connect(path)) as conn:
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            conn.execute("""CREATE TABLE IF NOT EXISTS time_segments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL, start REAL NOT NULL, end REAL NOT NULL,
+                color TEXT NOT NULL DEFAULT '#808080', chart_ids TEXT)""")
+            cols = {row[1] for row in conn.execute('PRAGMA table_info(time_segments)')}
+            if 'color' not in cols:
+                conn.execute("ALTER TABLE time_segments ADD COLUMN color TEXT NOT NULL DEFAULT '#808080'")
+            if 'chart_ids' not in cols:
+                conn.execute('ALTER TABLE time_segments ADD COLUMN chart_ids TEXT')
+            ids=[]
+            for name,a,b in segments:
+                ids.append(conn.execute('INSERT INTO time_segments (name,start,end,color,chart_ids) VALUES (?,?,?,?,NULL)',
+                    (name,a,b,'#d28b31')).lastrowid)
+            return ids
 
 def register_diagnostics(app, db_path, workflow_lock, epoch):
     bp = Blueprint('diagnostics', __name__)
@@ -143,7 +179,9 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
         prefix=str(p.get('prefix','')).strip()
         if mode not in ('preview','save','blip'):
             raise ValueError('Invalid rotor mode')
-        signature={k:v for k,v in p.items() if k not in ('rotor_mode','prefix')}
+        selected = requested_outputs(p,mode) if mode!='preview' else ()
+        needs_load = any(k in LOAD_OUTPUTS for k in selected)
+        signature={k:v for k,v in p.items() if k not in ('rotor_mode','prefix','outputs')}
         if mode!='preview':
             if validated_preview.get('epoch')!=epoch() or validated_preview.get('signature')!=signature or validated_preview.get('blip_hash')!=digest:
                 raise ValueError('Dataset or settings changed. Run Preview again before creating channels.')
@@ -160,7 +198,7 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             clean=[float(v) if np.isfinite(v) else None for v in digital[idx]],trigger=rotor_analysis.number(p,'trigger'),reset=rotor_analysis.optional(p,'reset')),
             invalid=[],version=rotor_analysis.VERSION)
         outputs={}
-        if p.get('load') and mode!='blip':
+        if p.get('load') and (mode=='preview' or needs_load):
             lt,ly,load_hash=raw(conn,p['load'],p)
             if mode=='save' and validated_preview.get('load_hash')!=load_hash:
                 raise ValueError('Load channel changed. Run Preview again.')
@@ -171,8 +209,8 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             if mode=='save':
                 if not len(rt) or len(rt)==len(invalid):
                     raise ValueError('No valid complete revolutions; review threshold/RPM/load coverage')
-                outputs.update({prefix+'_'+k:(rt,v) for k,v in metrics.items()})
-        elif mode=='save':
+                outputs.update({prefix+'_'+k:(rt,v) for k,v in metrics.items() if k in selected})
+        elif needs_load:
             raise ValueError('Select a load channel')
         if mode=='preview':
             validated_preview.clear()
@@ -180,9 +218,11 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
         if mode in ('save','blip'):
             if not prefix or len(prefix)>100 or not len(edges):
                 raise ValueError('A unique output prefix and at least one valid blip are required')
-            outputs[prefix+'_BLIP']=(t,digital)
+            if 'BLIP' in selected:
+                outputs[prefix+'_BLIP']=(t,digital)
             # 1/rev timestamp output with 1 at each accepted interpolated edge.
-            outputs[prefix+'_BLIP_EDGE']=(edges,np.ones(len(edges)))
+            if 'BLIP_EDGE' in selected:
+                outputs[prefix+'_BLIP_EDGE']=(edges,np.ones(len(edges)))
             if stop.is_set():
                 raise InterruptedError('Cancelled')
             with closing(sqlite3.connect(db_path)) as w:
@@ -195,7 +235,7 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
                         writers[name].finish()
                     w.execute('CREATE TABLE IF NOT EXISTS rotor_analysis_recipes (prefix TEXT PRIMARY KEY, settings TEXT NOT NULL)')
                     import json
-                    w.execute('INSERT INTO rotor_analysis_recipes VALUES (?,?)',(prefix,json.dumps(p,allow_nan=False)))
+                    w.execute('INSERT INTO rotor_analysis_recipes VALUES (?,?)',(prefix,json.dumps({**p,'outputs':list(selected)},allow_nan=False)))
             result['created']=list(outputs)
         return result
 
@@ -288,17 +328,24 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
         if not workflow_lock.acquire(False):
             return jsonify(error='Dataset busy'),409
         try:
-            from .db import save_time_segment
             p=request.get_json(silent=True) or {}
-            f,_,e=finding(p)
-            if e!=epoch():
-                raise ValueError('Dataset changed; repeat the inspection')
+            indices=p.get('indices',[p.get('index')])
+            if not isinstance(indices,list) or not indices or len(indices)>MAX_RESULTS or any(type(i) is not int for i in indices):
+                raise ValueError('Select at least one valid finding')
+            indices=list(dict.fromkeys(indices))
             padding=rotor_analysis.optional(p,'padding',0,3600)
             padding=0 if padding is None else padding
-            a,b=f['start']-padding,f['end']+padding
-            if a>=b:
-                raise ValueError('Set positive padding for a single sample')
-            return jsonify(save_time_segment(f["channel"]+' '+f["type"],a,b,'#d28b31'))
+            segments=[]
+            for idx in indices:
+                f,_,e=finding({**p,'index':idx})
+                if e!=epoch():
+                    raise ValueError('Dataset changed; repeat the inspection')
+                a,b=f['start']-padding,f['end']+padding
+                if not np.isfinite(a) or not np.isfinite(b) or a>=b:
+                    raise ValueError('Set positive padding for a single sample')
+                segments.append((f['channel']+' '+f['type'],a,b))
+            ids=save_diagnostic_logs(db_path,segments)
+            return jsonify(id=ids[0],undo_token=None,ids=ids,count=len(ids))
         except Exception as exc:
             return jsonify(error=str(exc)),400
         finally:
