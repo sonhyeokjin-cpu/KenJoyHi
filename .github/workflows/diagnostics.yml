@@ -1,0 +1,32 @@
+name: Diagnostics synthetic tests
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'tests/test_diagnostics*.py'
+      - 'static/js/diagnostics.js'
+      - 'templates/diagnostics.html'
+      - '.github/workflows/diagnostics.yml'
+  push:
+    branches: [main, 'feature/diagnostics-rotor-phase1']
+    paths:
+      - 'backend/**'
+      - 'tests/test_diagnostics*.py'
+      - 'static/js/diagnostics.js'
+      - 'templates/diagnostics.html'
+      - '.github/workflows/diagnostics.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'numpy>=1.26,<3' 'Flask>=3,<4'
+      - run: python -m compileall -q backend/diagnostics.py backend/diagnostics_api.py backend/rotor_analysis.py backend/fault_history.py
+      - run: python -m unittest discover -s tests -p 'test_diagnostics*.py' -v
+      - run: node --check static/js/diagnostics.js
