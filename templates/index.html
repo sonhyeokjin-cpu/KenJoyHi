@@ -2528,7 +2528,7 @@
                 <div class="ws-save">
                     <div><h3>Save current workspace</h3><p id="ws-current"></p></div>
                     <div class="ws-save-fields"><label>Workspace name<input id="ws-name" maxlength="100" placeholder="e.g. Rotor vibration"></label><label>Description<input id="ws-description" maxlength="500" placeholder="Purpose / test condition"></label></div>
-                    <div class="ws-save-options"><label><input id="ws-save-ai" type="checkbox"> Include AI instructions &amp; prompt</label><label><input id="ws-save-recipes" type="checkbox" checked> Include Filter calculation recipes · Derived always included</label></div>
+                    <div class="ws-save-options"><label><input id="ws-save-ai" type="checkbox"> Include AI instructions &amp; prompt</label><label><input id="ws-save-recipes" type="checkbox" checked> Include Filter calculation recipes · Derived / Rotor always included</label></div>
                     <div class="ws-actions"><button id="ws-save" class="ws-primary" type="button">Save as new</button><button id="ws-update" type="button" disabled>Update selected</button></div>
                 </div>
                 <section id="ws-preview" class="ws-preview" aria-label="Selected workspace preview"></section>
@@ -2536,7 +2536,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='6') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='7') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}

@@ -53,7 +53,7 @@ async function runWorkspaceTests(source){
   'const undoBlocked=()=>false;const beginUndoWork=()=>1;const endUndoWork=()=>events.push("end");const pushUndo=(a)=>history.push(a);const rememberDatabaseUndo=(label,result)=>history.push({kind:"database",label,result});'+
   'async function getGlobalChartRange(){return {min:0,max:100};}async function loadParameters(){events.push("load");}async function restoreUndoCharts(s){if(shouldFail(s))throw Error("render failed");charts=s.items.map(c=>({...c,plot:{scales:{x:c.x,y:c.y},setScale(){}},renderedParameters:c.parameters.slice()}));events.push(["restore",charts.map(c=>c.id)]);}'+
   'async function updateChartData(){}function applyFixedScaleToAllCharts(){}function applyLineTransparencyToAllCharts(){}function redrawRelativeXAxis(){}function updateAllChartTitles(){}function updateStatisticsToggle(){}function applyParameterFilter(){}function updateGridLayout(){}function showNotification(s){events.push(s);}'+
-  'async function runBackgroundJob(kind,payload){jobs.push({kind,payload});if(recipeFailure(payload.name))throw Error("generation failed");const name=kind==="derived"?payload.name:payload.parameter+"_LPF_"+payload.params.cutoff_freq+"Hz_"+payload.params.order+"order";parameters.push(name);return {parameter:name,undo_token:"receipt",inputs:payload.parameters||["ACC-X"]};}'+
+  'async function runBackgroundJob(kind,payload){jobs.push({kind,payload});if(recipeFailure(payload.name))throw Error("generation failed");const name=kind==="derived"?payload.name:kind==="rotor"?payload.output:payload.parameter+"_LPF_"+payload.params.cutoff_freq+"Hz_"+payload.params.order+"order";parameters.push(name);return {parameter:name,undo_token:"receipt",inputs:payload.parameters||["ACC-X"]};}'+
   source.replace(anchor,anchor+'Object.assign(window.WaveLabWorkspace,{applyTemplate,generateRecipe,importFile,snapshotState,saveCurrent,open});')+
   '\nreturn {state:()=>({charts,parameters,chartLayoutMode,alignmentPolicy,isRestoringLayout}),api:window.WaveLabWorkspace};'
  )(document,window,storage,events,history,jobs,s=>fail&&s.items.some(x=>x.id!=='old'),message=>{prompts.push(message);return approve;},async(path,opts)=>{
@@ -139,6 +139,28 @@ async function runWorkspaceTests(source){
  failRecipe='FAIL';await context.api.applyTemplate(f);failRecipe=null;
  check(context.state().charts[0].parameters[0]==='D2','generation failure leaves current layout unchanged');
  check(context.state().parameters.includes('GOOD')&&!context.state().parameters.includes('FAIL'),'partial generation remains visible and undoable');
+ const rotor={kind:'rotor',prefix:'R1',metric:'ALT_LOAD',output:'R1_ALT_LOAD',
+  settings:{blip:filter.output,load:'ACC_X',polarity:'negative',trigger:-100,reset:-50,min_width:.002,rpm_min:250}};
+ const rotorTemplate=pure.sanitizeTemplate({...raw,name:'Filter to rotor',charts:[{parameters:[filter.output,'R1_ALT_LOAD']}],recipes:[rotor,filter]});
+ check(rotorTemplate.autoRecipes,'rotor recipe automatically enabled');
+ check(pure.planRecipes(rotorTemplate,['ACC-X','ACC_X']).map(r=>r.output).join(',')===filter.output+',R1_ALT_LOAD','filter dependency before rotor');
+ check(pure.selectSavedRecipes([filter,pure.sanitizeRecipe(rotor)],['ACC-X','ACC_X',filter.output,'R1_ALT_LOAD'],true,false).length===2,'rotor includes required filter even if filter checkbox off');
+ check(pure.recipePayload(rotorTemplate.recipes[0]).settings.trigger===-100&&!('max_width' in pure.recipePayload(rotorTemplate.recipes[0]).settings),'rotor blank conditions remain omitted');
+ rejects(()=>pure.sanitizeRecipe({...rotor,output:'WRONG'}),'rotor output identity validated');
+ rejects(()=>pure.planRecipes(rotorTemplate,['ACC-X']),'missing load channel blocks rotor replay');
+ const chained={kind:'derived',output:'D3',code:'result = ch("R1_ALT_LOAD")*2',inputs:['R1_ALT_LOAD']};
+ const extended=pure.sanitizeTemplate({...rotorTemplate,charts:[{parameters:[filter.output,'R1_ALT_LOAD','D3']}],recipes:[chained,rotor,filter]});
+ check(pure.planRecipes(extended,['ACC-X','ACC_X']).map(r=>r.output).join(',')===filter.output+',R1_ALT_LOAD,D3','arbitrary filter rotor derived chain');
+ const beforeRotorPrompts=prompts.length;
+ await context.api.applyTemplate(extended);
+ check(context.state().charts[0].parameters.join(',')===filter.output+',R1_ALT_LOAD,D3','all chart assignments restored');
+ check(jobs.slice(-3).map(x=>x.kind).join(',')==='filter,rotor,derived','actual replay calls filter rotor derived in order');
+ check(jobs.at(-2).payload.settings.blip===filter.output&&jobs.at(-2).payload.workspace_epoch===9,'rotor input and dataset binding forwarded');
+ check(prompts.length===beforeRotorPrompts,'no additional replay prompt');
+ catalog=[filter,rotor,chained];$('ws-name').value='Rotor saved';$('ws-save-recipes').checked=false;
+ await context.api.saveCurrent(false);
+ const savedRotor=pure.readLibrary(storage)[0].template;
+ check(savedRotor.recipes.length===3&&savedRotor.recipes.some(r=>r.kind==='rotor'),'save captures rotor and all transitive dependencies');
  return count;
 }
 if(typeof module!=='undefined')module.exports=runWorkspaceTests;

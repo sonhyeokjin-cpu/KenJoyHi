@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 import numpy as np
 from flask import Flask
-from backend.storage import channel_writers, read_arrays
+from backend.storage import channel_writers, read_arrays, all_recipes
 from backend.diagnostics_api import register_diagnostics
 
 
@@ -63,6 +63,25 @@ class DiagnosticsApiTests(unittest.TestCase):
         duplicate=self.run_job({**self.p,'rotor_mode':'save'})
         self.assertEqual(duplicate['status'],'failed')
         np.testing.assert_array_equal(before,read_arrays(self.db,'R_ALT_LOAD')[1])
+
+    def test_rotor_recipes_saved_per_output_and_legacy_catalog_recovered(self):
+        import json
+        import sqlite3
+        from contextlib import closing
+        self.assertEqual(self.run_job(self.p)['status'],'completed')
+        saved=self.run_job({**self.p,'rotor_mode':'save','outputs':['BLIP','ALT_LOAD']})
+        self.assertEqual(saved['status'],'completed',saved)
+        records={r['output']:r for r in all_recipes(self.db)}
+        self.assertEqual(set(records),{'R_BLIP','R_ALT_LOAD'})
+        self.assertEqual(records['R_BLIP']['inputs'],['pickup'])
+        self.assertEqual(records['R_ALT_LOAD']['inputs'],['pickup','load'])
+        self.assertEqual(records['R_ALT_LOAD']['settings']['trigger'],-100)
+        with closing(sqlite3.connect(self.db)) as conn,conn:
+            conn.execute('DELETE FROM channel_recipes')
+            conn.execute('CREATE TABLE rotor_analysis_recipes (prefix TEXT PRIMARY KEY, settings TEXT NOT NULL)')
+            conn.execute('INSERT INTO rotor_analysis_recipes VALUES (?,?)',('R',json.dumps({**self.p,'rotor_mode':'save','outputs':['BLIP','ALT_LOAD','MEAN']})))
+        recovered={r['output']:r for r in all_recipes(self.db)}
+        self.assertEqual(recovered,records)  # missing MEAN never becomes a phantom channel
 
     def test_dataset_change_invalidates_preview(self):
         self.assertEqual(self.run_job(self.p)['status'],'completed')

@@ -32,6 +32,24 @@ function sanitizeRecipe(r){
   }
   return recipe;
  }
+ if(r.kind==='rotor'){
+  const prefix=exactName(r.prefix),metric=oneOf(r.metric,['BLIP','BLIP_EDGE','MEAN','ALT_LOAD','PEAK_TO_PEAK','MAX','MIN','AC_RMS','RPM'],null),s=r.settings;
+  if(prefix.length>100||!metric||output!==prefix+'_'+metric||!plain(s))throw Error('Invalid Rotor recipe.');
+  const blip=exactName(s.blip),polarity=oneOf(s.polarity,['positive','negative'],null);
+  if(!polarity||!Number.isFinite(s.trigger))throw Error('Invalid Rotor trigger.');
+  const settings={blip,polarity,trigger:s.trigger},inputs=[blip];
+  if(!['BLIP','BLIP_EDGE'].includes(metric)){
+   settings.load=exactName(s.load);
+   if(settings.load!==blip)inputs.push(settings.load);
+  }
+  for(const key of ['reset','min_width','max_width','min_spacing','blip_gap_factor','rpm_min','rpm_max','period_change','load_gap_factor','min_samples','start','end']){
+   if(s[key]===undefined||s[key]===null)continue;
+   if(!Number.isFinite(s[key]))throw Error('Invalid Rotor setting: '+key);
+   settings[key]=s[key];
+  }
+  if(inputs.includes(output))throw Error('Invalid Rotor dependency.');
+  return {kind:'rotor',output,prefix,metric,inputs,settings};
+ }
  if(r.kind!=='filter')throw Error('Unsupported calculation recipe.');
  const parameter=exactName(r.parameter),type=oneOf(r.filter_type,['lpf','bpf','ma','rms'],null),p=r.params;
  if(!type||!plain(p)||parameter===output)throw Error('Invalid filter recipe.');
@@ -90,7 +108,7 @@ function sanitizeTemplate(raw){
  if(raw.recipes!==undefined&&(!Array.isArray(raw.recipes)||raw.recipes.length>50))throw Error('Workspace recipe limit is 50.');
  const recipes=(raw.recipes||[]).map(sanitizeRecipe);
  if(new Set(recipes.map(r=>r.output)).size!==recipes.length)throw Error('Duplicate recipe output.');
- const item={format:'wavelab-workspace',version:1,name,description:text(raw.description,500),charts,options:sanitizeOptions(raw.options),recipes,autoRecipes:recipes.some(r=>r.kind==='derived')};
+ const item={format:'wavelab-workspace',version:1,name,description:text(raw.description,500),charts,options:sanitizeOptions(raw.options),recipes,autoRecipes:recipes.some(r=>r.kind==='derived'||r.kind==='rotor')};
  if(JSON.stringify(item).length>MAX_BYTES/2)throw Error('Workspace metadata exceeds the size limit.');
  return item;
 }
@@ -113,7 +131,7 @@ function planRecipes(template,available,preview=false){
   visiting.delete(name);plan.push(recipe);present.add(name);
  }
  const assigned=new Set(template.charts.flatMap(c=>c.parameters));
- for(const r of template.recipes)if(r.kind==='derived'||assigned.has(r.output))visit(r.output);
+ for(const r of template.recipes)if(r.kind==='derived'||r.kind==='rotor'||assigned.has(r.output))visit(r.output);
  return plan;
 }
 function selectSavedRecipes(catalog,available,includeDerived,includeFilters){
@@ -125,7 +143,7 @@ function selectSavedRecipes(catalog,available,includeDerived,includeFilters){
    const dependency=byName.get(input);if(dependency)add(dependency);
   }
  }
- for(const r of byName.values())if((includeDerived&&r.kind==='derived')||(includeFilters&&r.kind==='filter'))add(r);
+ for(const r of byName.values())if((includeDerived&&(r.kind==='derived'||r.kind==='rotor'))||(includeFilters&&r.kind==='filter'))add(r);
  if(chosen.size>50)throw Error('Workspace 계산 수식은 최대 50개까지 저장할 수 있습니다.');
  return [...chosen.values()];
 }
@@ -140,6 +158,7 @@ async function resolveForApply(t){
  return {template,available:data.available,epoch:data.epoch};
 }
 function recipePayload(r){
+ if(r.kind==='rotor')return {output:r.output,prefix:r.prefix,metric:r.metric,settings:r.settings,track_undo:true};
  return r.kind==='derived'?{name:r.output,code:r.code,...(r.inputs?{parameters:r.inputs}:{infer_parameters:true}),alignment:r.alignment,...(r.max_gap!==undefined?{max_gap:r.max_gap}:{}),track_undo:true}:
   {parameter:r.parameter,filter_type:r.filter_type,params:r.params,track_undo:true};
 }
@@ -307,7 +326,7 @@ function render(){
  if(t.recipes.length){
   const details=el('details','ws-recipes');details.append(el('summary','',t.recipes.length+'개 저장 수식 · 적용 시 자동 생성'));
   for(const r of t.recipes){
-   const box=el('div','ws-recipe');box.append(el('strong','',r.output),el('pre','',r.kind==='derived'?r.code:r.parameter+' · '+r.filter_type.toUpperCase()+' · '+JSON.stringify(r.params)));
+   const box=el('div','ws-recipe');box.append(el('strong','',r.output),el('pre','',r.kind==='derived'?r.code:r.kind==='rotor'?'Rotor / Helicopter · '+r.metric+'\n'+JSON.stringify(r.settings,null,2):r.parameter+' · '+r.filter_type.toUpperCase()+' · '+JSON.stringify(r.params)));
    const generate=action(parameters.includes(r.output)?'Already available':'Generate channel',()=>generateRecipe(r));
    generate.disabled=busy||parameters.includes(r.output)||!parameters.length;box.append(generate);details.append(box);
   }
@@ -323,14 +342,16 @@ async function saveCurrent(update){
   const old=update?entry():null;
   if(update&&!old)throw Error('Select a workspace first.');
   if(old&&!confirm('Replace "'+old.template.name+'" with the current workspace settings?'))return;
+  await loadParameters();
   await refreshRecipes();
-  const derived=[...recipes.values()].filter(r=>r.kind==='derived'&&parameters.includes(r.output));
+  const derived=[...recipes.values()].filter(r=>(r.kind==='derived'||r.kind==='rotor')&&parameters.includes(r.output));
   const includeDerived=derived.length>0;
   const saved=selectSavedRecipes([...recipes.values()],parameters,includeDerived,$('ws-save-recipes').checked);
   const template=captureTemplate(saved,includeDerived);
   const item={id:old?.id||newId(),updated:new Date().toISOString(),template};
   commit([item,...library.filter(e=>e.id!==item.id)]);selected=item.id;
-  status(includeDerived?'Workspace 저장 완료 · 파생 수식 '+derived.length+'개 자동 포함':'Workspace 저장 완료 · 저장 가능한 파생 수식 없음');
+  const rotorCount=saved.filter(r=>r.kind==='rotor').length;
+  status('Workspace 저장 완료 · 생성 조건 '+saved.length+'개 포함 (Rotor '+rotorCount+'개)');
  }catch(error){status(error.message,true);}
  finally{setBusy(false);render();}
 }
@@ -361,7 +382,7 @@ async function executeRecipe(r,epoch,workspaceEpoch){
 async function generateRecipe(r){
  if(busy||undoBlocked())throw Error('Wait for the current analysis.');
  if(parameters.includes(r.output))throw Error('Output already exists; no overwrite allowed.');
- if(r.kind==='filter'&&!parameters.includes(r.parameter))throw Error('Missing input: '+r.parameter);
+ if(r.kind==='filter'||r.kind==='rotor')for(const input of recipeInputs(r))if(!parameters.includes(input))throw Error('필수 입력 채널이 없습니다: '+input);
  if(!confirm('Generate "'+r.output+'"?\n'+(r.kind==='derived'?'Review the displayed Python formula first. Only execute trusted recipes.':'Apply the saved filter to current original samples.')+'\nThe new channel can be undone; existing channels are not overwritten.'))return;
  const epoch=beginUndoWork();setBusy(true);
  try{

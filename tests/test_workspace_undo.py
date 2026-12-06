@@ -11,6 +11,7 @@ from backend import db, analysis
 from backend.storage import channel_writer, read_arrays, all_recipes
 from backend.undo import undo_database_action
 from backend.configuration import resolve_workspace_inputs
+from backend.rotor_analysis import rotor_recipe, replay_rotor
 
 class WorkspaceUndoTests(unittest.TestCase):
     def setUp(self):
@@ -96,6 +97,42 @@ class WorkspaceUndoTests(unittest.TestCase):
                     parameters=recipe['inputs'],alignment=recipe['alignment'],track_undo=True))
             np.testing.assert_allclose(read_arrays(fresh,'D2')[1],self.y*6+1)
             self.assertEqual([r['output'] for r in all_recipes(fresh)],['D1','D2'])
+
+    def test_filter_rotor_and_derived_replay_on_fresh_db(self):
+        # Original and new flight data have the same channel labels, not values.
+        t=np.arange(0,1.2,.001)
+        pickup=np.zeros_like(t)
+        for edge in [.2,.4,.6,.8,1.]:
+            pickup[(t>=edge)&(t<edge+.01)]=-150
+        load=100+20*np.sin(2*np.pi*5*t)
+        for name,y in [('A',pickup),('LOAD',load)]:
+            with channel_writer(self.path,name) as w:
+                w.append(t,y)
+        f=analysis.filter_channel(dict(parameter='A',filter_type='ma',params={'window_size':3},track_undo=True))
+        a1=f['parameter']
+        recipe=rotor_recipe('R1','ALT_LOAD',dict(blip=a1,load='LOAD',polarity='negative',trigger=-100,reset=-50,min_width=.002,rpm_min=250,rpm_max=350))
+        replay_rotor(self.path,recipe)
+        analysis.derived_channel(dict(name='R2',code='result = ch("R1_ALT_LOAD")*2',parameters=['R1_ALT_LOAD'],track_undo=True))
+        saved={r['output']:r for r in all_recipes(self.path)}
+        self.assertEqual(saved['R1_ALT_LOAD']['inputs'],[a1,'LOAD'])
+        fresh=str(Path(self.temp.name)/'rotor_fresh.db')
+        for name,y in [('A',pickup),('LOAD',100+40*np.sin(2*np.pi*5*t))]:
+            with channel_writer(fresh,name) as w:
+                w.append(t+10,y)
+        with patch.object(db,'DB_PATH',fresh),patch.object(analysis,'DB_PATH',fresh):
+            analysis.filter_channel({**saved[a1],'track_undo':True})
+            receipt=replay_rotor(fresh,saved['R1_ALT_LOAD'])
+            analysis.derived_channel(dict(name='R2',code=saved['R2']['code'],parameters=saved['R2']['inputs'],track_undo=True))
+            rt,alt=read_arrays(fresh,'R1_ALT_LOAD')
+            self.assertEqual(len(rt),4)
+            self.assertTrue(np.all(rt>10))
+            np.testing.assert_allclose(alt,40,atol=.1)
+            np.testing.assert_allclose(read_arrays(fresh,'R2')[1],80,atol=.2)
+            with self.assertRaises(ValueError):
+                replay_rotor(fresh,saved['R1_ALT_LOAD'])
+            self.assertEqual(set(r['output'] for r in all_recipes(fresh)),{a1,'R1_ALT_LOAD','R2'})
+            undo_database_action(fresh,receipt['undo_token'])
+            self.assertNotIn('R1_ALT_LOAD',db.get_parameters())
 
     def test_filter_undo(self):
         result=analysis.filter_channel(dict(parameter='RAW-X',filter_type='lpf',

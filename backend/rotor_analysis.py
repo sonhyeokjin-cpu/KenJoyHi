@@ -2,6 +2,94 @@
 import numpy as np
 
 VERSION = '1.1'
+BLIP_OUTPUTS = ('BLIP', 'BLIP_EDGE')
+LOAD_OUTPUTS = ('MEAN', 'ALT_LOAD', 'PEAK_TO_PEAK', 'MAX', 'MIN', 'AC_RMS', 'RPM')
+ROTOR_OUTPUTS = BLIP_OUTPUTS + LOAD_OUTPUTS
+MAX_POINTS = 5_000_000
+NUMERIC_SETTINGS = ('trigger','reset','min_width','max_width','min_spacing','blip_gap_factor',
+                    'rpm_min','rpm_max','period_change','load_gap_factor','min_samples','start','end')
+
+
+def rotor_recipe(prefix, metric, settings):
+    """Canonical per-output recipe, shared by interactive generation and replay."""
+    if not isinstance(prefix,str) or not prefix.strip() or len(prefix)>100 or metric not in ROTOR_OUTPUTS:
+        raise ValueError('Invalid Rotor output identity')
+    blip=settings.get('blip')
+    if not isinstance(blip,str) or not blip.strip():
+        raise ValueError('Select an input channel')
+    p=dict(blip=blip,polarity=settings.get('polarity'))
+    if p['polarity'] not in ('positive','negative'):
+        raise ValueError('Invalid polarity')
+    p['trigger']=number(settings,'trigger')
+    inputs=[blip]
+    if metric in LOAD_OUTPUTS:
+        load=settings.get('load')
+        if not isinstance(load,str) or not load.strip():
+            raise ValueError('Select a load channel')
+        p['load']=load
+        if load!=blip:
+            inputs.append(load)
+    for k in NUMERIC_SETTINGS:
+        if k!='trigger' and provided(settings,k):
+            p[k]=number(settings,k)
+    output=prefix+'_'+metric
+    if output in inputs:
+        raise ValueError('Rotor output cannot reference itself')
+    return dict(kind='rotor',output=output,prefix=prefix,metric=metric,inputs=inputs,settings=p)
+
+
+def replay_rotor(path,payload):
+    """Recompute a single saved output against the current raw-resolution dataset.
+    No UI preview receipt is reused across datasets; all numerical checks rerun.
+    """
+    from contextlib import closing
+    import sqlite3
+    import secrets
+    from pathlib import Path
+    from .storage import iter_connection_chunks, channel_writer
+
+    recipe=rotor_recipe(payload.get('prefix'),payload.get('metric'),payload.get('settings') or {})
+    if payload.get('output')!=recipe['output']:
+        raise ValueError('Rotor output label does not match its recipe')
+    p=recipe['settings']
+    start=optional(p,'start')
+    end=optional(p,'end')
+    start=-np.inf if start is None else start
+    end=np.inf if end is None else end
+    if start>=end:
+        raise ValueError('Invalid time range')
+    def read(conn,name):
+        chunks=[];count=0
+        for t,y in iter_connection_chunks(conn,name):
+            lo=np.searchsorted(t,start);hi=np.searchsorted(t,end,side='right')
+            count+=hi-lo
+            if count>MAX_POINTS:
+                raise ValueError('Channel exceeds 5 million samples in selected range; narrow start/end')
+            if hi>lo:
+                chunks.append((t[lo:hi],y[lo:hi]))
+        if not chunks:
+            raise ValueError('No samples for '+name)
+        return np.concatenate([x[0] for x in chunks]),np.concatenate([x[1] for x in chunks])
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as conn:
+        t,y=read(conn,p['blip'])
+        digital,edges,groups,_=detect_blips(t,y,p)
+        if not len(edges) or len(edges)>500000:
+            raise ValueError('No valid blips or too many blips; review threshold/time range')
+        metric=recipe['metric']
+        if metric=='BLIP':
+            ot,ov=t,digital
+        elif metric=='BLIP_EDGE':
+            ot,ov=edges,np.ones(len(edges))
+        else:
+            lt,ly=read(conn,p['load'])
+            ot,metrics,invalid=revolution_metrics(lt,ly,edges,groups,p)
+            if not len(ot) or len(ot)==len(invalid):
+                raise ValueError('No valid complete revolutions; review threshold/RPM/load coverage')
+            ov=metrics[metric]
+    token=secrets.token_urlsafe(32)
+    with channel_writer(path,recipe['output'],undo_token=token,recipe=recipe) as writer:
+        writer.append(ot,ov)
+    return dict(parameter=recipe['output'],undo_token=token,inputs=recipe['inputs'])
 
 
 def number(p, key, default=None, low=None, high=None):

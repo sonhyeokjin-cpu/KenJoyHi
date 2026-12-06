@@ -12,11 +12,11 @@ from flask import Blueprint, jsonify, request, render_template
 from . import diagnostics, rotor_analysis, fault_history
 from .storage import iter_connection_chunks, ChannelWriter, ensure_schema
 
-MAX_POINTS = 5_000_000  # explicit limit per channel, never silently downsample calculations
+MAX_POINTS = rotor_analysis.MAX_POINTS
 MAX_RESULTS = 10000
-BLIP_OUTPUTS = ('BLIP', 'BLIP_EDGE')
-LOAD_OUTPUTS = ('MEAN', 'ALT_LOAD', 'PEAK_TO_PEAK', 'MAX', 'MIN', 'AC_RMS', 'RPM')
-ROTOR_OUTPUTS = BLIP_OUTPUTS + LOAD_OUTPUTS
+BLIP_OUTPUTS = rotor_analysis.BLIP_OUTPUTS
+LOAD_OUTPUTS = rotor_analysis.LOAD_OUTPUTS
+ROTOR_OUTPUTS = rotor_analysis.ROTOR_OUTPUTS
 
 
 def requested_outputs(p, mode):
@@ -233,9 +233,13 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
                     for name,(ot,ov) in outputs.items():
                         writers[name].append(ot,ov)
                         writers[name].finish()
-                    w.execute('CREATE TABLE IF NOT EXISTS rotor_analysis_recipes (prefix TEXT PRIMARY KEY, settings TEXT NOT NULL)')
+                    # Store provenance with each actual output in the same transaction.
                     import json
-                    w.execute('INSERT INTO rotor_analysis_recipes VALUES (?,?)',(prefix,json.dumps({**p,'outputs':list(selected)},allow_nan=False)))
+                    for metric in selected:
+                        recipe=rotor_analysis.rotor_recipe(prefix,metric,p)
+                        writer=writers[recipe['output']]
+                        w.execute('INSERT INTO channel_recipes(parameter_id,recipe) VALUES (?,?)',
+                                  (writer.pid,json.dumps(recipe,ensure_ascii=False,allow_nan=False)))
             result['created']=list(outputs)
         return result
 

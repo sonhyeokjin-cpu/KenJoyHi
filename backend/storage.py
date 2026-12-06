@@ -76,6 +76,27 @@ class ChannelWriter:
         self.conn = conn
         if create_only and conn.execute('SELECT 1 FROM parameters WHERE name=?', (name,)).fetchone():
             raise ValueError(f'Parameter already exists: {name}. Choose a new name; Undo cannot overwrite an existing channel.')
+        if not create_only and conn.execute('SELECT 1 FROM parameters WHERE name=?',(name,)).fetchone():
+            # Do not resurrect legacy Rotor provenance after a channel is overwritten.
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rotor_analysis_recipes'").fetchone():
+                from .rotor_analysis import ROTOR_OUTPUTS, BLIP_OUTPUTS
+                for metric in ROTOR_OUTPUTS:
+                    suffix='_'+metric
+                    if not name.endswith(suffix):
+                        continue
+                    prefix=name[:-len(suffix)]
+                    row=conn.execute('SELECT settings FROM rotor_analysis_recipes WHERE prefix=?',(prefix,)).fetchone()
+                    if not row:
+                        continue
+                    settings=json.loads(row[0])
+                    selected=settings.get('outputs',BLIP_OUTPUTS if settings.get('rotor_mode')=='blip' else ROTOR_OUTPUTS)
+                    if metric not in selected:
+                        continue
+                    settings['outputs']=[k for k in selected if k!=metric]
+                    if settings['outputs']:
+                        conn.execute('UPDATE rotor_analysis_recipes SET settings=? WHERE prefix=?',(json.dumps(settings,allow_nan=False),prefix))
+                    else:
+                        conn.execute('DELETE FROM rotor_analysis_recipes WHERE prefix=?',(prefix,))
         conn.execute('INSERT OR IGNORE INTO parameters(name) VALUES (?)', (name,))
         self.pid = conn.execute('SELECT id FROM parameters WHERE name=?', (name,)).fetchone()[0]
         conn.execute('DELETE FROM undo_created_channels WHERE parameter_id=?', (self.pid,))
@@ -198,10 +219,29 @@ def channel_writers(path, names):
 def all_recipes(path):
     """Only recipes whose corresponding channel still exists; old DBs return none."""
     with closing(sqlite3.connect(path)) as conn:
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_recipes'").fetchone():
+        tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if 'parameters' not in tables:
             return []
-        rows=conn.execute('SELECT r.recipe FROM channel_recipes r JOIN parameters p ON p.id=r.parameter_id ORDER BY p.id').fetchall()
-        return [json.loads(row[0]) for row in rows]
+        names={r[0] for r in conn.execute('SELECT name FROM parameters')}
+        result={}
+        if 'channel_recipes' in tables:
+            rows=conn.execute('SELECT r.recipe FROM channel_recipes r JOIN parameters p ON p.id=r.parameter_id ORDER BY p.id').fetchall()
+            for row in rows:
+                recipe=json.loads(row[0])
+                result[recipe['output']]=recipe
+        # Backward compatibility: original Rotor releases wrote one prefix-level
+        # recipe in a separate table. Recover only outputs still in this DB.
+        if 'rotor_analysis_recipes' in tables:
+            from .rotor_analysis import rotor_recipe, BLIP_OUTPUTS, ROTOR_OUTPUTS
+            for prefix,raw in conn.execute('SELECT prefix,settings FROM rotor_analysis_recipes'):
+                settings=json.loads(raw)
+                selected=settings.get('outputs',BLIP_OUTPUTS if settings.get('rotor_mode')=='blip' else ROTOR_OUTPUTS)
+                for metric in selected:
+                    name=prefix+'_'+metric
+                    if name in names and name not in result:
+                        # Old versions used negative polarity as an implicit default.
+                        result[name]=rotor_recipe(prefix,metric,{'polarity':'negative',**settings})
+        return list(result.values())
 
 
 def metadata(path, name):

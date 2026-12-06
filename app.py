@@ -824,7 +824,13 @@ def get_channel_quality():
         return jsonify({'error': str(e)}), 500
 
 
+def workspace_rotor_job(payload):
+    from backend.rotor_analysis import replay_rotor
+    return replay_rotor(DB_PATH,payload)
+
+
 _JOB_FUNCTIONS = {
+    'rotor': workspace_rotor_job,
     'filter': filter_channel,
     'derived': derived_channel,
     'fft': fft_channel,
