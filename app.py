@@ -344,7 +344,9 @@ def index():
         'loader.js', 'editor/editor.main.js', 'editor/editor.main.css',
         'base/worker/workerMain.js', 'basic-languages/python/python.js',
         'base/browser/ui/codicons/codicon/codicon.ttf'))
-    return render_template('index.html', monaco_available=monaco_available)
+    from backend.startup_assets import startup_assets_available
+    return render_template('index.html', monaco_available=monaco_available,
+                           startup_hd_available=startup_assets_available(os.path.join(static_folder, 'images')))
 
 @app.route('/favicon.ico')
 def favicon():
@@ -1771,6 +1773,15 @@ def extract_parameters_from_custom_py(custom_py_content, available_params):
         return []
 
 if __name__ == '__main__':
+    # Generate once in a source checkout. Frozen builds already bundle the
+    # prepared images; never run the upscaler on a deployment PC.
+    if not getattr(sys, 'frozen', False):
+        try:
+            from backend.startup_assets import ensure_startup_assets
+            if ensure_startup_assets(os.path.join(static_folder, 'images')):
+                logger.info("Prepared high-resolution startup assets.")
+        except Exception:
+            logger.warning("Startup HD preparation failed; using original assets if necessary.", exc_info=True)
     # 데이터베이스 초기화를 앱 시작 시점에 수행 (필수 초기화)
     initialize_database()
     if os.environ.get('WAVELAB_NO_BROWSER') != '1':

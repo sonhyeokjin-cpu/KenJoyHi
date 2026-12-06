@@ -9,3 +9,8 @@ build/
 dist/
 *.log
 app.spec.backup
+
+# Locally generated startup assets (included in distribution by the build).
+static/images/startup-*-hd.webp
+static/images/startup-hd.json
+static/images/.startup-hd-*/
