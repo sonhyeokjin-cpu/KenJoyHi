@@ -206,10 +206,10 @@ function render(){
  $('ws-current').textContent=charts.length+' tiles · '+new Set(charts.flatMap(c=>c.parameters)).size+' unique channels · '+recipes.size+' session recipes';
  const visible=library.filter(e=>(e.template.name+' '+e.template.description).toLowerCase().includes(query));
  for(const e of visible){
-  const b=action('',()=>select(e.id));b.className='ws-list-card';b.setAttribute('role','listitem');b.setAttribute('aria-current',String(e.id===selected));
+  const b=action('',()=>select(e.id));b.className='ws-list-card';b.setAttribute('aria-current',String(e.id===selected));
   b.append(el('span','ws-list-icon','▦'),el('span','ws-list-copy'));
   b.lastChild.append(el('strong','',e.template.name),el('small','',e.template.charts.length+' tiles · '+(e.template.options.layout==='scroll'?'3×3 Scroll':'Auto Grid')));
-  list.append(b);
+  const row=el('div');row.setAttribute('role','listitem');row.append(b);list.append(row);
  }
  if(!visible.length)list.append(el('p','ws-empty',library.length?'No matching workspaces.':'Save your first workspace from the current charts.'));
  preview.replaceChildren();const item=entry();
@@ -320,7 +320,12 @@ dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 dialog.addEventListener('keydown',e=>e.stopPropagation());
 $('ws-search').oninput=render;$('ws-save').onclick=()=>saveCurrent(false);$('ws-update').onclick=()=>saveCurrent(true);
 $('ws-import').onclick=()=>$('ws-file').click();
-$('ws-file').onchange=async e=>{const file=e.target.files[0];try{if(!busy&&!loadError)await importFile(file);}catch(error){status(error.message,true);}finally{e.target.value='';}};
+$('ws-file').onchange=async e=>{
+ const file=e.target.files[0];if(!file||busy||loadError){e.target.value='';return;}
+ setBusy(true);
+ try{await importFile(file);}catch(error){status(error.message,true);}
+ finally{e.target.value='';setBusy(false);render();}
+};
 window.WaveLabWorkspace={open,recordRecipe,clearRecipes,forgetRecipe,restoreState,isApplying:()=>busy&&isRestoringLayout};
 // Optional distraction-free chart view; no animation on canvas size.
 const focusButton=$('wl-sidebar-toggle'),shell=document.querySelector('.app-container');

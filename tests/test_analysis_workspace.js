@@ -54,7 +54,7 @@ async function runWorkspaceTests(source){
   'async function getGlobalChartRange(){return {min:0,max:100};}async function loadParameters(){events.push("load");}async function restoreUndoCharts(s){if(shouldFail(s))throw Error("render failed");charts=s.items.map(c=>({...c,plot:{scales:{x:c.x,y:c.y},setScale(){}},renderedParameters:c.parameters.slice()}));events.push(["restore",charts.map(c=>c.id)]);}'+
   'async function updateChartData(){}function applyFixedScaleToAllCharts(){}function applyLineTransparencyToAllCharts(){}function redrawRelativeXAxis(){}function updateAllChartTitles(){}function updateStatisticsToggle(){}function applyParameterFilter(){}function updateGridLayout(){}function showNotification(s){events.push(s);}'+
   'async function runBackgroundJob(kind,payload){jobs.push({kind,payload});const name=kind==="derived"?payload.name:payload.parameter+"_LPF_"+payload.params.cutoff_freq+"Hz_"+payload.params.order+"order";parameters.push(name);return {parameter:name,undo_token:"receipt"};}'+
-  source.replace(anchor,anchor+'Object.assign(window.WaveLabWorkspace,{applyTemplate,generateRecipe,importFile,snapshotState});')+
+  source.replace(anchor,anchor+'Object.assign(window.WaveLabWorkspace,{applyTemplate,generateRecipe,importFile,snapshotState,saveCurrent,open});')+
   '\nreturn {state:()=>({charts,parameters,chartLayoutMode,alignmentPolicy,isRestoringLayout}),api:window.WaveLabWorkspace};'
  )(document,window,storage,events,history,jobs,s=>fail&&s.items.some(x=>x.id!=='old'),()=>approve);
  await context.api.applyTemplate(t);
@@ -73,6 +73,20 @@ async function runWorkspaceTests(source){
  let rejected=false;try{await context.api.generateRecipe(t.recipes[1]);}catch(e){rejected=true;}check(rejected&&jobs.length===1,'existing output not overwritten');
  await context.api.importFile({size:500,text:async()=>JSON.stringify(raw)});
  check(jobs.length===1&&context.state().charts[0].id==='old','import is review only');
+ context.api.open();
+ const initial=pure.readLibrary(storage).length;
+ $('ws-name').value='Saved current';$('ws-description').value='Saved for repeat testing';
+ $('ws-save-ai').checked=false;$('ws-save-recipes').checked=false;
+ context.api.saveCurrent(false);
+ let saved=pure.readLibrary(storage);
+ check(saved.length===initial+1&&saved[0].template.name==='Saved current','save current to library');
+ check(saved[0].template.charts[0].parameters[0]==='ACC-X'&&saved[0].template.options.ai===null,'save current labels, opt-out AI text');
+ const id=saved[0].id;$('ws-name').value='Renamed';context.api.saveCurrent(true);
+ saved=pure.readLibrary(storage);check(saved.length===initial+1&&saved[0].id===id&&saved[0].template.name==='Renamed','update selected without duplicate');
+ approve=false;$('ws-name').value='Not approved';context.api.saveCurrent(true);
+ check(pure.readLibrary(storage)[0].template.name==='Renamed','update requires confirmation');
+ let invalid=false;try{await context.api.importFile({size:12,text:async()=>'{invalid'});}catch(e){invalid=true;}
+ check(invalid&&pure.readLibrary(storage).length===initial+1,'invalid import leaves library intact');
  return count;
 }
 if(typeof module!=='undefined')module.exports=runWorkspaceTests;
