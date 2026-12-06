@@ -1213,8 +1213,8 @@
                 </div>
                 <div id="data-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">DATA</span>
-                    <button id="quality-btn" class="btn">Data Quality</button>
-                    <button id="diagnostics-launch" class="btn" type="button" title="계측 이상 탐지, 이벤트 찾기 및 호기별 오류 이력">Diagnostics</button>
+                    <button id="data-comparison-btn" class="btn" type="button">데이터 비교</button>
+                    <button id="diagnostics-launch" class="btn" type="button" title="데이터 품질, 이상 탐지, 이벤트 찾기 및 호기별 오류 이력">Diagnostics</button>
                     <button id="unit-convert-btn" class="btn disabled" disabled>단위환산</button>
                 </div>
                 <div id="alignment-toolbar-group" class="toolbar-group">
@@ -1464,23 +1464,6 @@
         </aside>
     </div>
 
-    <!-- Channel quality summary -->
-    <div id="quality-popup" class="popup" style="display: none;">
-        <div class="popup-content" style="max-width: 1050px;">
-            <div class="popup-header">
-                <h3>Channel Data Quality</h3>
-                <button class="close-btn">&times;</button>
-            </div>
-            <div class="quality-summary" id="quality-summary"></div>
-            <div style="overflow:auto; max-height:60vh;">
-                <table class="quality-table">
-                    <thead><tr><th>Parameter</th><th>Samples</th><th>Rate (Hz)</th><th>Missing</th><th>Duplicates removed</th><th>Start</th><th>End</th></tr></thead>
-                    <tbody id="quality-table-body"></tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
     <!-- FFT Analysis Popup -->
     <div id="fft-popup" class="popup" style="display: none;">
         <div class="popup-content fft-modal">
@@ -1509,9 +1492,9 @@
     </div>
 
     <!-- Read-only folder comparison -->
-    <div id="comparison-popup" class="comparison-embedded" style="display:none">
-        <section class="popup-content comparison-modal" aria-labelledby="comparison-title">
-            <div class="popup-header"><h3 id="comparison-title">데이터 비교</h3></div>
+    <div id="comparison-popup" class="popup" style="display:none">
+        <section class="popup-content comparison-modal" role="dialog" aria-modal="true" aria-labelledby="comparison-title">
+            <div class="popup-header"><h3 id="comparison-title">데이터 비교</h3><button type="button" class="close-btn" aria-label="닫기">&times;</button></div>
             <div class="ext-controls">
                 <label>검색<input id="comparison-search" type="search" placeholder="채널명"></label>
                 <label>파라미터<select id="comparison-parameter"></select></label>
@@ -1602,8 +1585,8 @@
         });
     </script>
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261206-axis-v1') }}"></script>
-    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='4') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261206-axis-v2') }}"></script>
+    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='5') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2562,63 +2545,75 @@
       #diagnostics-tabs button{padding:7px 14px;border:1px solid #c4d3e2;border-radius:6px;background:#fff;color:#29435e;font:600 13px 'Segoe UI','Malgun Gothic',sans-serif;cursor:pointer}
       #diagnostics-tabs button[aria-selected=true]{background:#e1edf9;border-color:#89b6db}
       #diagnostics-dialog iframe{flex:1;min-height:0;width:100%;border:0}
-      #diagnostics-dialog #comparison-popup{position:static;inset:auto;flex:1;min-height:0;width:100%;height:auto;overflow:auto;align-items:stretch;justify-content:stretch;background:transparent;backdrop-filter:none;padding:12px}
-      #diagnostics-dialog #comparison-popup .comparison-modal{width:100%;max-width:none;max-height:none;height:auto;min-height:0;box-shadow:none;border:1px solid #cfdae5;background:white}
-      #diagnostics-dialog #comparison-popup .popup-header{background:#e8eff7;border-color:#c4d3e2;min-height:44px;flex-basis:44px}
-      #diagnostics-dialog #comparison-popup .popup-header h3{color:#29435e}
+      #quality-popup{flex:1;min-height:0;overflow:auto;padding:18px;background:#f2f5f9;color:#29435e}
+      #quality-popup[hidden]{display:none}
+      #quality-popup .quality-card{background:white;border:1px solid #cfdae5;border-radius:10px;padding:16px}
+      #quality-popup .quality-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+      #quality-popup .quality-heading h3{margin:0;font-size:16px}
+      #quality-popup .quality-scroll{overflow:auto;max-height:calc(90vh - 215px)}
+      #quality-popup .quality-table th:first-child{z-index:2}
     </style>
     <dialog id="diagnostics-dialog" style="width:min(1250px,95vw);height:90vh;padding:0;border:1px solid #b9cbdc;border-radius:12px;background:#f2f5f9;color:#29435e;box-shadow:0 18px 60px #10284055">
         <div class="diagnostics-titlebar"><span id="diagnostics-dialog-title">WaveLab · 계측 진단</span><button id="diagnostics-close" class="btn" type="button">닫기</button></div>
         <nav id="diagnostics-tabs" role="tablist" aria-label="계측 진단" hidden>
-            <button type="button" role="tab" data-diagnostic-tab="comparison" aria-selected="true">데이터 비교</button>
+            <button type="button" role="tab" data-diagnostic-tab="quality" aria-selected="true">데이터 품질 (Data Quality)</button>
             <button type="button" role="tab" data-diagnostic-tab="scan" aria-selected="false">이상 탐지</button>
             <button type="button" role="tab" data-diagnostic-tab="event" aria-selected="false">이벤트 찾기</button>
             <button type="button" role="tab" data-diagnostic-tab="history" aria-selected="false">오류 이력</button>
         </nav>
+        <section id="quality-popup" role="tabpanel" aria-label="데이터 품질" hidden>
+            <div class="quality-card">
+                <div class="quality-heading"><h3>채널 데이터 품질</h3><button id="quality-refresh" class="btn" type="button">새로고침</button></div>
+                <div class="quality-summary" id="quality-summary" role="status" aria-live="polite"></div>
+                <div class="quality-scroll">
+                    <table class="quality-table">
+                        <thead><tr><th>파라미터</th><th>샘플 수</th><th>샘플링률 (Hz)</th><th>추정 누락</th><th>제거된 중복 시각</th><th>시작 (초)</th><th>종료 (초)</th></tr></thead>
+                        <tbody id="quality-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
         <iframe id="diagnostics-frame" title="WaveLab 계측 진단" style="display:none"></iframe>
         <iframe id="rotor-frame" title="WaveLab Rotor / Helicopter" style="display:none"></iframe>
     </dialog>
     <script>
     (() => {
         const dialog=document.getElementById('diagnostics-dialog'), diagnosticsFrame=document.getElementById('diagnostics-frame'), rotorFrame=document.getElementById('rotor-frame');
-        const tabs=document.getElementById('diagnostics-tabs'), comparison=document.getElementById('comparison-popup');
-        // Reuse the original comparison view and engine in the same modal; no duplicate DOM or API.
-        dialog.insertBefore(comparison,diagnosticsFrame);
-        let activeTab='comparison', comparisonStarted=false, mode='diagnostics';
+        const tabs=document.getElementById('diagnostics-tabs'), quality=document.getElementById('quality-popup');
+        let activeTab='quality';
+        function refreshQuality(){
+            showChannelQuality().catch(error=>showNotification(error.message,'error'));
+        }
+        document.getElementById('quality-refresh').addEventListener('click',refreshQuality);
         function sendTab(){
             diagnosticsFrame.contentWindow.postMessage({type:'wavelab-diagnostics-tab',tab:activeTab},location.origin);
         }
-        diagnosticsFrame.addEventListener('load',()=>{if(activeTab!=='comparison')sendTab();});
+        diagnosticsFrame.addEventListener('load',()=>{if(activeTab!=='quality')sendTab();});
         function switchTab(tab){
             activeTab=tab;
             for(const b of tabs.querySelectorAll('[data-diagnostic-tab]'))b.setAttribute('aria-selected',String(b.dataset.diagnosticTab===tab));
             rotorFrame.style.display='none';
-            if(tab==='comparison'){
-                diagnosticsFrame.style.display='none';comparison.style.display='flex';
-                if(!comparisonStarted){window.WaveLabExtendedAnalysis.openComparison();comparisonStarted=true;}
-                else window.WaveLabExtendedAnalysis.refreshComparisonChannels();
+            if(tab==='quality'){
+                diagnosticsFrame.style.display='none';quality.hidden=false;refreshQuality();
             }else{
-                comparison.style.display='none';diagnosticsFrame.style.display='block';
+                quality.hidden=true;diagnosticsFrame.style.display='block';
                 if(!diagnosticsFrame.getAttribute('src'))diagnosticsFrame.src='/diagnostics?embedded=1';
                 else{sendTab();diagnosticsFrame.contentWindow.postMessage({type:'wavelab-analysis-refresh-channels'},location.origin);}
             }
         }
         for(const b of tabs.querySelectorAll('[data-diagnostic-tab]'))b.addEventListener('click',()=>switchTab(b.dataset.diagnosticTab));
         document.getElementById('diagnostics-launch').addEventListener('click',()=>{
-            mode='diagnostics';tabs.hidden=false;document.getElementById('diagnostics-dialog-title').textContent='WaveLab · 계측 진단';
-            dialog.showModal();switchTab('comparison');
+            tabs.hidden=false;document.getElementById('diagnostics-dialog-title').textContent='WaveLab · 계측 진단';
+            dialog.showModal();switchTab('quality');
         });
         document.getElementById('rotor-launch').addEventListener('click',()=>{
-            mode='rotor';tabs.hidden=true;comparison.style.display=diagnosticsFrame.style.display='none';rotorFrame.style.display='block';
+            tabs.hidden=true;quality.hidden=true;diagnosticsFrame.style.display='none';rotorFrame.style.display='block';
             document.getElementById('diagnostics-dialog-title').textContent='WaveLab · Rotor / Helicopter';
             if(!rotorFrame.getAttribute('src'))rotorFrame.src='/rotor';
             else rotorFrame.contentWindow.postMessage({type:'wavelab-analysis-refresh-channels'},location.origin);
             dialog.showModal();
         });
         document.getElementById('diagnostics-close').addEventListener('click',()=>dialog.close());
-        dialog.addEventListener('close',()=>{
-            if(mode==='diagnostics'&&comparisonStarted){window.WaveLabExtendedAnalysis.closeComparison();comparisonStarted=false;}
-        });
         window.addEventListener('message',async e=>{
             if(e.origin!==location.origin || ![diagnosticsFrame.contentWindow,rotorFrame.contentWindow].includes(e.source) || e.data?.type!=='wavelab-diagnostics-refresh')return;
             try {

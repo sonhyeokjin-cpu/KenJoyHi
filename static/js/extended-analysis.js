@@ -127,6 +127,8 @@ function openComparison(){
  closeComparison();$('comparison-search').value='';$('comparison-results').hidden=true;$('comparison-popup').style.display='flex';
  cmpStatus('비교할 파라미터를 선택한 후 폴더를 지정하세요.');refreshComparisonChannels();cmpControls();
 }
+$('data-comparison-btn').onclick=openComparison;
+$('comparison-popup').querySelector('.close-btn').onclick=closeComparison;
 $('comparison-search').oninput=fillChannels;$('comparison-parameter').onchange=cmpControls;
 $('comparison-folder').onclick=async()=>{
  if(cmpBusy)return;const name=$('comparison-parameter').value;if(!name)return;

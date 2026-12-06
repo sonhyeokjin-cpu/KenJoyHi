@@ -634,16 +634,30 @@ function escapeHtml(value) {
     })[char]);
 }
 
+let qualityRequestVersion=0;
 async function showChannelQuality() {
-    const response = await fetch('/api/channel_quality');
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Failed to load channel quality');
+    const version=++qualityRequestVersion;
+    const summary=document.getElementById('quality-summary');
+    const body=document.getElementById('quality-table-body');
+    summary.textContent='데이터 품질을 불러오는 중…';
+    body.replaceChildren();
+    let data;
+    try{
+        const response=await fetch('/api/channel_quality',{cache:'no-store'});
+        data=await response.json();
+        if(!response.ok)throw new Error(data.error||'데이터 품질 조회 실패');
+    }catch(error){
+        if(version!==qualityRequestVersion)return;
+        summary.textContent='데이터 품질 조회 실패: '+error.message;
+        return;
+    }
+    if(version!==qualityRequestVersion)return;
     const channels = data.channels || [];
     const total = channels.reduce((sum, item) => sum + (item.count || 0), 0);
     const missing = channels.reduce((sum, item) => sum + (item.missing_count || 0), 0);
     const duplicates = channels.reduce((sum, item) => sum + (item.duplicate_count || 0), 0);
     document.getElementById('quality-summary').textContent =
-        `${channels.length.toLocaleString()} channels · ${total.toLocaleString()} stored samples · ${missing.toLocaleString()} missing · ${duplicates.toLocaleString()} duplicates removed`;
+        `${channels.length.toLocaleString()}개 채널 · 저장 샘플 ${total.toLocaleString()}개 · 추정 누락 ${missing.toLocaleString()}개 · 중복 제거 ${duplicates.toLocaleString()}개`;
     document.getElementById('quality-table-body').innerHTML = channels.map(item => `<tr>
         <td>${escapeHtml(item.parameter)}</td>
         <td>${Number(item.count || 0).toLocaleString()}</td>
@@ -653,7 +667,7 @@ async function showChannelQuality() {
         <td>${Number.isFinite(item.start) ? item.start.toFixed(6) : '—'}</td>
         <td>${Number.isFinite(item.end) ? item.end.toFixed(6) : '—'}</td>
     </tr>`).join('');
-    document.getElementById('quality-popup').style.display = 'flex';
+
 }
 
 // 기본 라인 색상 (파라미터 시리즈용)
@@ -4142,13 +4156,6 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
     }
-    const qualityPopup = document.getElementById('quality-popup');
-    document.getElementById('quality-btn')?.addEventListener('click', () => {
-        showChannelQuality().catch(error => showNotification(error.message, 'error'));
-    });
-    qualityPopup?.querySelector('.close-btn')?.addEventListener('click', () => {
-        qualityPopup.style.display = 'none';
-    });
 });
 
 // Initialize
