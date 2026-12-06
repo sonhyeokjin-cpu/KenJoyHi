@@ -153,6 +153,8 @@ from threading import Lock
 from flask import g
 _dataset_workflow_lock = Lock()
 _dataset_workflow_epoch = 0
+from backend.diagnostics_api import register_diagnostics
+register_diagnostics(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_workflow_epoch)
 
 @app.before_request
 def guard_dataset_workflow():
