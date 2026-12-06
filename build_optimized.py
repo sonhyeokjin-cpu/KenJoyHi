@@ -69,6 +69,7 @@ REQUIRED_FILES = (
     "static/images/startup-sky.webp",
     "static/images/startup-writing.webp",
     "static/images/startup-logo.webp",
+    "backend/startup_assets.py",
 )
 
 # NumPy는 PyInstaller 기본 hook으로 수집되지만, SciPy/h5py는 플랫폼별
@@ -325,6 +326,9 @@ def verify_build_output(mode: str) -> tuple[bool, Path | None]:
             resource_root / name for name in REQUIRED_FILES
             if name.startswith(("static/", "templates/", "docs/"))
         ]
+        from backend.startup_assets import HD_STATIC_FILES, MANIFEST
+        required_bundle_files.extend(resource_root / name for name in HD_STATIC_FILES)
+        required_bundle_files.append(resource_root / "static" / "images" / MANIFEST)
         required_bundle_files.append(resource_root / "plotly/package_data/plotly.min.js")
         required_bundle_files.append(resource_root / "matplotlib/mpl-data/matplotlibrc")
         from download_monaco import DEST, REQUIRED
@@ -398,6 +402,17 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             for name in REQUIRED_FILES:
                 if name.startswith("static/") and not call("/" + name):
                     raise RuntimeError("Empty resource: " + name)
+            from backend.startup_assets import ASSETS
+            from PIL import Image
+            import io
+            for _, target, size in ASSETS:
+                if target.encode() not in html:
+                    raise RuntimeError("HD startup resource not selected: " + target)
+                with Image.open(io.BytesIO(call("/static/images/" + target))) as asset:
+                    if asset.size != size or asset.format != "WEBP":
+                        raise RuntimeError("Invalid HD startup resource: " + target)
+                    if target == "startup-writing-hd.webp" and asset.n_frames < 2:
+                        raise RuntimeError("HD handwriting animation missing.")
             templates = json.loads(call("/static/js/code-plot-templates.json"))
             if len(templates) < 32:
                 raise RuntimeError("Missing plotting templates.")
@@ -559,8 +574,11 @@ def main() -> int:
         print('Build Windows EXE on Windows x64 with Python 3.11 or 3.12.')
         return 1
     try:
+        from backend.startup_assets import ensure_startup_assets
+        generated = ensure_startup_assets(PROJECT_ROOT / "static" / "images")
+        print("Startup HD assets generated." if generated else "Startup HD assets already current.")
         clean_build()
-    except RuntimeError as exc:
+    except (RuntimeError, OSError, ValueError) as exc:
         print(exc)
         return 1
     if not build_executable(args.mode):

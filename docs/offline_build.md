@@ -42,3 +42,6 @@ dist/WaveLab 폴더 전체(WaveLab.exe 및 _internal 포함)를 대상 PC의 쓰
 
 ## 사용자 변경 사항 (PR #29~37)
 색상 Time Segment 및 좁은 구간 파선, IRIG Time Format(HH:MM:SS.s), 전체 Min/Max 토글과 이동 가능한 통계 패널, 우클릭 Set Scale 및 Set Line(라벨 좌/중앙/우, 충돌 회피), Version A WL64 Float64 전송 및 공유 128 MiB 캐시, 독립 Code Plotting 탭과 32종 템플릿, Excel/CSV/XLSX 표, 13종 스니펫, My Templates, 읽기 전용 wl.channel/wl.align, Plotly. 자세한 Code Plotting 절차는 docs/code_plotting.md 참고.
+
+## 고해상도 시작 화면
+기존 배경(1152×768)과 필기체(403×81) WebP에서 Pillow Lanczos 리샘플링으로 배경 3840×2560 및 로고/필기체 1209×243을 생성합니다. 배경은 약한 선명도 보정, 로고는 투명도와 애니메이션 시간/반복 횟수를 유지하는 무손실 WebP로 저장합니다. 원본에 없는 사진 디테일을 복원하는 AI 초해상도는 아닙니다. 소스 실행(`python app.py`) 또는 빌드 시 자동 생성하며 원본 해시 기반 캐시를 사용합니다. 필요 시 `python -m backend.startup_assets`로 사전 생성할 수 있습니다. 배포 EXE에서는 생성하지 않고 빌드된 자산만 읽으며, 누락 시 기존 이미지로 폴백합니다. 기존 인트로 시간, 비행기/비행운 애니메이션, reduced-motion 및 클릭 건너뛰기를 유지합니다. 빌드 시 HD 자산 포함 및 실제 HTTP 픽셀 크기를 검증합니다. 추가 의존성 없음.

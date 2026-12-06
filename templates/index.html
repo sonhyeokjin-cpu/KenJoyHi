@@ -27,7 +27,7 @@
         /* WaveLab startup sequence */
         .loading-container {
             position: fixed; inset: 0; z-index: 9999; overflow: hidden;
-            background: #104a91 url("{{ url_for('static', filename='images/startup-sky.webp') }}") center 76% / cover;
+            background: #104a91 url("{{ url_for('static', filename='images/startup-sky-hd.webp' if startup_hd_available else 'images/startup-sky.webp', v='hd1') }}") center 76% / cover;
             transition: opacity .2s ease;
         }
         /* Limit vertical cropping on ultrawide displays so the clouds stay visible. */
@@ -1052,8 +1052,8 @@
         <div class="startup-flight" aria-hidden="true"></div>
         <picture>
             <source media="(prefers-reduced-motion: reduce)"
-                    srcset="{{ url_for('static', filename='images/startup-logo.webp') }}">
-            <img class="startup-logo" alt="" src="{{ url_for('static', filename='images/startup-writing.webp') }}">
+                    srcset="{{ url_for('static', filename='images/startup-logo-hd.webp' if startup_hd_available else 'images/startup-logo.webp', v='hd1') }}">
+            <img class="startup-logo" alt="" src="{{ url_for('static', filename='images/startup-writing-hd.webp' if startup_hd_available else 'images/startup-writing.webp', v='hd1') }}">
         </picture>
     </div>
 
