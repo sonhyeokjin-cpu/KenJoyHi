@@ -159,7 +159,7 @@ register_diagnostics(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_work
 @app.before_request
 def guard_dataset_workflow():
     global _dataset_workflow_epoch
-    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
+    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
             or (request.method == 'DELETE' and request.path.startswith('/api/time_segment/'))):
         if not _dataset_workflow_lock.acquire(blocking=False):
             return jsonify(error='Another database operation is in progress.'), 409
@@ -241,7 +241,7 @@ def not_found_error(error):
 def before_request():
     logger.info(f"Request: {request.method} {request.path}")
     # Avoid recording plotting tokens, user scripts or pasted sensitive data.
-    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/extended-analysis')):
+    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/extended-analysis', '/api/workspace', '/api/jobs', '/api/derived')):
         logger.info(f"Request Headers: {dict(request.headers)}")
         if request.is_json:
             logger.info(f"Request JSON: {request.get_json()}")
@@ -795,6 +795,25 @@ def workspace_recipes():
         _dataset_workflow_lock.release()
 
 
+@app.post('/api/workspace/resolve')
+def workspace_resolve():
+    """Read-only AST dependency resolution and authoritative dataset identity."""
+    from backend.configuration import resolve_workspace_inputs
+    if (request.headers.get('Origin') not in (None,request.host_url.rstrip('/'))
+            or request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none')):
+        return jsonify(error='Cross-origin request denied'),403
+    try:
+        data=request.get_json(silent=True) or {}
+        labels=data.get('labels',[])
+        if not isinstance(labels,list) or len(labels)>1125 or any(not isinstance(n,str) or not n.strip() or len(n)>1024 for n in labels):
+            raise ValueError('Invalid workspace channel labels.')
+        available=get_backend_module('db')['get_parameters']()
+        resolved=resolve_workspace_inputs(data.get('recipes',[]),set(available)|set(labels),available)
+        return jsonify(inputs=resolved,available=available,epoch=_dataset_workflow_epoch)
+    except Exception as exc:
+        return jsonify(error=str(exc)),400
+
+
 @app.route('/api/channel_quality')
 def get_channel_quality():
     """Lightweight upload/data-quality summary for every stored channel."""
@@ -820,6 +839,9 @@ def create_analysis_job(kind):
         return jsonify({'error': f'Unknown job type: {kind}'}), 404
     payload = request.get_json(silent=True) or {}
     epoch = _dataset_workflow_epoch
+    expected=payload.get('workspace_epoch')
+    if expected is not None and (type(expected) is not int or expected!=epoch):
+        return jsonify(error='Dataset changed before workspace generation.'),409
     def run_serialized(data):
         with _dataset_workflow_lock:
             if epoch != _dataset_workflow_epoch:
@@ -889,7 +911,9 @@ def create_derived_parameter():
             result = np.asarray(result, dtype=np.float64)
             if reference_time is None or result.size != reference_time.size:
                 raise ValueError('Derived result does not match the reference time axis')
-            db_module['save_timeseries_data'](parameter_name, reference_time, result, 0)
+            from backend.analysis import save_analysis_channel
+            recipe=dict(kind='derived',output=parameter_name,code=code,inputs=list(parameters),alignment='linear')
+            save_analysis_channel({},parameter_name,reference_time,result,recipe)
             
             return jsonify({
                 'message': 'Derived parameter created successfully',

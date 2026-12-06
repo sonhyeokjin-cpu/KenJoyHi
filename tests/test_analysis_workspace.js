@@ -56,16 +56,22 @@ async function runWorkspaceTests(source){
   'async function runBackgroundJob(kind,payload){jobs.push({kind,payload});if(recipeFailure(payload.name))throw Error("generation failed");const name=kind==="derived"?payload.name:payload.parameter+"_LPF_"+payload.params.cutoff_freq+"Hz_"+payload.params.order+"order";parameters.push(name);return {parameter:name,undo_token:"receipt",inputs:payload.parameters||["ACC-X"]};}'+
   source.replace(anchor,anchor+'Object.assign(window.WaveLabWorkspace,{applyTemplate,generateRecipe,importFile,snapshotState,saveCurrent,open});')+
   '\nreturn {state:()=>({charts,parameters,chartLayoutMode,alignmentPolicy,isRestoringLayout}),api:window.WaveLabWorkspace};'
- )(document,window,storage,events,history,jobs,s=>fail&&s.items.some(x=>x.id!=='old'),message=>{prompts.push(message);return approve;},async()=>({ok:true,json:async()=>({recipes:catalog})}),name=>name===failRecipe);
- await context.api.applyTemplate(t);
+ )(document,window,storage,events,history,jobs,s=>fail&&s.items.some(x=>x.id!=='old'),message=>{prompts.push(message);return approve;},async(path,opts)=>{
+  if(path==='/api/workspace/recipes')return {ok:true,json:async()=>({recipes:catalog})};
+  if(path!=='/api/workspace/resolve')throw Error('Unexpected API '+path);
+  const available=context.state().parameters.slice(),payload=JSON.parse(opts.body);
+  return {ok:true,json:async()=>({available,epoch:9,inputs:payload.recipes.filter(r=>!available.includes(r.output)).map(r=>({output:r.output,inputs:[...r.code.matchAll(/ch\("([^"]+)"\)/g)].map(x=>x[1])}))})};
+ },name=>name===failRecipe);
+ const layoutOnly={...t,recipes:[],autoRecipes:false};
+ await context.api.applyTemplate(layoutOnly);
  check(context.state().charts.length===3&&context.state().charts[0].parameters.length===2,'apply template with available labels');
  check(context.state().charts[0].plot.scales.x.max===100,'new dataset full range');
  check(context.state().chartLayoutMode==='scroll'&&context.state().alignmentPolicy==='nearest','apply view settings');
  check(history.length===1&&history[0].kind==='workspace','one workspace Undo entry');
- check(jobs.length===0,'apply does not run recipes');
+ check(jobs.length===0,'layout without recipes performs no jobs');
  await context.api.restoreState(history[0].before);
  check(context.state().charts[0].id==='old'&&context.state().chartLayoutMode==='auto','restore prior chart and preferences');
- fail=true;await context.api.applyTemplate(t);fail=false;
+ fail=true;await context.api.applyTemplate(layoutOnly);fail=false;
  check(context.state().charts[0].id==='old'&&history.length===1&&!context.state().isRestoringLayout,'failed apply rolls back and records no undo');
  approve=false;await context.api.generateRecipe(t.recipes[1]);check(jobs.length===0,'confirmation required for recipe');
  approve=true;await context.api.generateRecipe(t.recipes[1]);check(jobs.length===1&&jobs[0].payload.track_undo===true&&jobs[0].payload.name==='ACC-DERIVED','explicit recipe tracked');
@@ -73,6 +79,8 @@ async function runWorkspaceTests(source){
  let rejected=false;try{await context.api.generateRecipe(t.recipes[1]);}catch(e){rejected=true;}check(rejected&&jobs.length===1,'existing output not overwritten');
  await context.api.importFile({size:500,text:async()=>JSON.stringify(raw)});
  check(jobs.length===1&&context.state().charts[0].id==='old','import is review only');
+ check(prompts.at(-1).includes('외부 Workspace'),'external recipe import requires trust approval');
+ approve=false;const importedCount=pure.readLibrary(storage).length;await context.api.importFile({size:500,text:async()=>JSON.stringify(raw)});check(pure.readLibrary(storage).length===importedCount,'declined import does not save');approve=true;
  context.api.open();
  const initial=pure.readLibrary(storage).length;
  $('ws-name').value='Saved current';$('ws-description').value='Saved for repeat testing';
@@ -99,10 +107,12 @@ async function runWorkspaceTests(source){
  check(pure.selectSavedRecipes([dependent,filter],['D1',filter.output],true,false).length===2,'dependent filter included even when optional filters unchecked');
  check(pure.selectSavedRecipes([first,filter],['D1',filter.output],false,true).every(r=>r.kind==='filter'),'decline Derived saves only requested filters');
  check(pure.recipePayload(second).parameters[0]==='D1'&&pure.recipePayload(second).max_gap===.2,'exact inputs and gap preserved');
- approve=true;
+ approve=false;const promptCount=prompts.length;
  await context.api.applyTemplate(auto);
+ check(prompts.length===promptCount,'apply generates without an extra confirmation');
  check(context.state().charts[0].parameters[0]==='D2','all-derived chart applied after generation');
  check(jobs.slice(-2).map(x=>x.payload.name).join(',')==='D1,D2','generate dependencies before chart restore');
+ check(jobs.slice(-2).every(x=>x.payload.workspace_epoch===9),'generation bound to resolved dataset epoch');
  check(history.slice(-3).map(x=>x.kind).join(',')==='database,database,workspace','individual undo receipts plus layout undo');
  const jobCount=jobs.length;
  await context.api.applyTemplate(auto);
@@ -111,10 +121,19 @@ async function runWorkspaceTests(source){
  await context.api.saveCurrent(false);
  let derivedSaved=pure.readLibrary(storage)[0].template;
  check(derivedSaved.autoRecipes&&derivedSaved.recipes.length===2,'save confirmation includes derived formulas');
- check(prompts.some(x=>x.includes('D1')&&x.includes('Workspace에 함께 저장')),'save asks whether to include Derived');
- approve=false;$('ws-name').value='Layout only';await context.api.saveCurrent(false);
+ check(prompts.length===promptCount,'save and repeated apply do not ask Derived confirmation');
+ approve=false;$('ws-name').value='Automatic Derived';await context.api.saveCurrent(false);
  derivedSaved=pure.readLibrary(storage)[0].template;
- check(!derivedSaved.autoRecipes&&derivedSaved.recipes.length===0,'decline still saves chart layout');
+ check(derivedSaved.autoRecipes&&derivedSaved.recipes.length===2,'Derived always included independent of confirmation');
+ const legacy=pure.sanitizeTemplate({...raw,name:'Legacy',charts:[{parameters:['LEGACY2']}],autoRecipes:false,recipes:[
+ {kind:'derived',output:'LEGACY2',code:'result = ch("LEGACY1")+1'},
+ {kind:'derived',output:'LEGACY1',code:'result = ch("ACC-X")*2'}]});
+ check(legacy.autoRecipes,'legacy false flag upgraded');
+ check(pure.planRecipes(legacy,['ACC-X'],true).length===2,'preview keeps legacy apply available');
+ await context.api.applyTemplate(legacy);
+ check(context.state().charts[0].parameters[0]==='LEGACY2','legacy template restored even without inputs or auto flag');
+ check(jobs.slice(-2).map(x=>x.payload.name).join(',')==='LEGACY1,LEGACY2','legacy inputs resolved in dependency order');
+ await context.api.applyTemplate(auto);
  approve=true;
  const f={...auto,charts:[{parameters:['FAIL']}],recipes:[{...first,output:'GOOD'},{...second,output:'FAIL',inputs:['GOOD']}]};
  failRecipe='FAIL';await context.api.applyTemplate(f);failRecipe=null;

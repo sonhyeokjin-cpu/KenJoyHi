@@ -48,6 +48,37 @@ def referenced_channels(code, known):
     return inputs
 
 
+def resolve_workspace_inputs(recipes, known, available=()):
+    """Recover exact input order for legacy workspace recipes without executing code."""
+    if not isinstance(recipes,list) or len(recipes)>50:
+        raise ValueError('Invalid workspace recipe list.')
+    result=[]
+    seen=set()
+    available=set(available)
+    for row in recipes:
+        if not isinstance(row,dict):
+            raise ValueError('Invalid workspace recipe.')
+        name,code=row.get('output'),row.get('code')
+        if not isinstance(name,str) or not name.strip() or len(name)>1024 or name in seen:
+            raise ValueError('Invalid or duplicate workspace output name.')
+        if not isinstance(code,str) or not code.strip() or len(code)>24000:
+            raise ValueError('Invalid workspace formula: '+name)
+        seen.add(name)
+        # An existing output is reused; its historical source may not exist here.
+        if name in available:
+            continue
+        try:
+            inputs=referenced_channels(code,known)
+            if not inputs:
+                raise ValueError('No database input channel found.')
+            if name in inputs:
+                raise ValueError('A derived parameter cannot reference itself.')
+            result.append(dict(output=name,inputs=inputs))
+        except Exception as exc:
+            raise ValueError(f'{name}: {exc}') from exc
+    return result
+
+
 def prepare_recipe(row, known):
     formula = str(row.get('formula') or '').strip()
     custom = str(row.get('custom_py_content') or '').strip()

@@ -10,6 +10,7 @@ import numpy as np
 from backend import db, analysis
 from backend.storage import channel_writer, read_arrays, all_recipes
 from backend.undo import undo_database_action
+from backend.configuration import resolve_workspace_inputs
 
 class WorkspaceUndoTests(unittest.TestCase):
     def setUp(self):
@@ -70,6 +71,31 @@ class WorkspaceUndoTests(unittest.TestCase):
         self.assertEqual([r['output'] for r in all_recipes(self.path)],['D1'])
         self.write('D1',self.y*3)
         self.assertEqual(all_recipes(self.path),[])
+
+    def test_workspace_legacy_resolution_and_fresh_database_replay(self):
+        legacy=[dict(output='D2',code='result = ch("D1")+1'),
+                dict(output='D1',code='result = ch("RAW-X")*2')]
+        inputs=resolve_workspace_inputs(legacy,{'RAW-X','D1','D2'})
+        self.assertEqual(inputs,[dict(output='D2',inputs=['D1']),dict(output='D1',inputs=['RAW-X'])])
+        self.assertEqual(resolve_workspace_inputs([legacy[0]],{'D2'},available={'D2'}),[])
+        for recipes,known in [([dict(output='A',code='result = ch("ABSENT")')],{'RAW-X'}),
+                              ([dict(output='A',code='result = ch("A")')],{'A'}),
+                              ([dict(output='A',code='result = 1')],{'RAW-X'})]:
+            with self.assertRaises(ValueError):
+                resolve_workspace_inputs(recipes,known)
+        for item in reversed(legacy):
+            analysis.derived_channel(dict(name=item['output'],code=item['code'],
+                infer_parameters=True,track_undo=True))
+        saved=all_recipes(self.path)
+        fresh=str(Path(self.temp.name)/'fresh.db')
+        with channel_writer(fresh,'RAW-X') as w:
+            w.append(self.t,self.y*3)
+        with patch.object(db,'DB_PATH',fresh),patch.object(analysis,'DB_PATH',fresh):
+            for recipe in saved:
+                analysis.derived_channel(dict(name=recipe['output'],code=recipe['code'],
+                    parameters=recipe['inputs'],alignment=recipe['alignment'],track_undo=True))
+            np.testing.assert_allclose(read_arrays(fresh,'D2')[1],self.y*6+1)
+            self.assertEqual([r['output'] for r in all_recipes(fresh)],['D1','D2'])
 
     def test_filter_undo(self):
         result=analysis.filter_channel(dict(parameter='RAW-X',filter_type='lpf',
