@@ -1,0 +1,74 @@
+name: WaveLab Windows executable
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-build.yml'
+      - 'build_optimized.py'
+permissions:
+  contents: read
+concurrency:
+  group: wavelab-windows-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Install pinned build dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip check
+      - name: Prepare complete offline Monaco
+        run: python download_monaco.py --download
+      - name: Check Rotor and Workspace regressions
+        run: |
+          python -m unittest discover -s tests -p 'test_diagnostics*.py' -v
+          python -m unittest discover -s tests -p 'test_workspace_undo.py' -v
+          node tests/test_analysis_workspace.js
+      - name: Build and smoke-test frozen Windows EXE
+        run: python build_optimized.py --mode onedir --require-monaco
+      - name: Verify distribution and record build identity
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/WaveLab/WaveLab.exe)) { throw 'Missing EXE' }
+          if (-not (Test-Path dist/WaveLab/_internal)) { throw 'Missing runtime folder' }
+          $check = Get-Content dist/offline_checklist.json -Raw | ConvertFrom-Json
+          if ($check.runtime_smoke_test -ne $true -or $check.monaco_required_assets_detected -ne $true) { throw 'Required runtime verification failed' }
+          if (Get-ChildItem dist/WaveLab -Recurse -File -Filter '*.db') { throw 'Unexpected database in distribution' }
+          $hash = (Get-FileHash dist/WaveLab/WaveLab.exe -Algorithm SHA256).Hash
+          @("Commit: $env:GITHUB_SHA", "Python: $(python --version)", "WaveLab.exe SHA256: $hash", "Runtime smoke test: PASS", "Copy the complete WaveLab folder, including _internal.") | Set-Content dist/build-info.txt -Encoding utf8
+      - name: Upload verified offline distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: WaveLab-Windows-x64-onedir-${{ github.sha }}
+          path: |
+            dist/WaveLab/
+            dist/offline_checklist.json
+            dist/build-info.txt
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 1
+      - name: Upload smoke failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WaveLab-build-diagnostics
+          path: |
+            dist/smoke_failure.log
+            dist/offline_checklist.json
+            build/**/warn-*.txt
+          if-no-files-found: ignore
+          retention-days: 7
