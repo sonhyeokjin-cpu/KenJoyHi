@@ -91,6 +91,7 @@
     function buildDBBinding(template,selected,settings){
         const spec=template?.db;
         if(!spec)throw Error('Select a built-in plot template for automatic binding.');
+        if(selected.some(n=>typeof n!=='string'||!n.trim()))throw Error('Invalid DB channel name.');
         if(selected.length<spec.min||selected.length>spec.max||new Set(selected).size!==selected.length)throw Error('Select '+spec.min+(spec.max===spec.min?'':'–'+spec.max)+' unique channels for this plot.');
         const {start,end,gap,reference,method}=settings;
         const scalar=v=>v==='None'||(typeof v==='string'&&v.trim()&&Number.isFinite(Number(v)));
@@ -256,7 +257,7 @@
             const items=loadSaved(),i=items.findIndex(t=>t.name===name);
             if(i>=0&&!confirm('기존 템플릿을 덮어쓸까요?'))return;
             if(i<0&&items.length>=30)throw Error('최대 30개 템플릿');
-            const item={name,code,style:$('cp-style').value,useDB:$('cp-use-db').checked};
+            const item={name,code,style:$('cp-style').value,useDB:$('cp-use-db').checked,templateId:ctx.getTemplate?.()?.id||null};
             if(i>=0)items[i]=item;else items.push(item);
             saveSaved(items);renderSaved();$('cp-my-list').value=name;report('저장 완료: '+name);
         });

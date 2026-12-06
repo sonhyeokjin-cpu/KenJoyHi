@@ -253,7 +253,7 @@
         },
         loadCustom(item){
             if(getCode()!==baseline&&!window.confirm('편집한 코드를 교체할까요?'))return false;
-            selected=null;baseline=item.code;setCode(item.code);
+            selected=templates.find(t=>t.id===item.templateId)||null;baseline=item.code;setCode(item.code);
             $('cp-editor-title').textContent='MY TEMPLATE / '+item.name;
             $('cp-style').value=item.style||'engineering';
             if(!$('cp-style').value)$('cp-style').value='engineering';
@@ -262,7 +262,7 @@
             syncOptions();renderGallery();return true;
         }
     });
-    fetch('/static/js/code-plot-templates.json?v=3',{cache:'no-store'}).then(r=>{
+    fetch('/static/js/code-plot-templates.json?v=4',{cache:'no-store'}).then(r=>{
         if(!r.ok)throw Error('Template download failed');return r.json();
     }).then(data=>{
         templates=data;
