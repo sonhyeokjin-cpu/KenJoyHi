@@ -187,3 +187,31 @@ body .spreadsheet-table td.selected{outline-color:#4280b1}
 body .derived-panel{border-radius:13px;box-shadow:var(--wl-shadow)}
 body .derived-panel-header{border-radius:12px 12px 0 0}
 @media(max-width:1000px){.app-container .toolbar-group{padding-left:6px;padding-right:6px}.app-container #alignment-toolbar-group{margin-left:0}.app-container .instrument-statusbar .status-metric{display:none}.app-container .status-file{max-width:190px}}
+
+/* BIT Extractor — same light engineering dialog treatment as FFT / Scatter / Time Log. */
+body #bit-extractor-popup{background:rgba(24,40,61,.36);backdrop-filter:blur(3px)}
+body #bit-extractor-popup .bit-extractor-modal{background:#f7f9fc;color:#24364b;border:1px solid #c6d5e4;border-radius:13px;box-shadow:0 14px 48px #132c4830;display:flex;flex-direction:column;width:min(700px,calc(100vw - 16px));max-width:700px;max-height:calc(100vh - 16px);overflow:hidden}
+body #bit-extractor-popup .bit-extractor-header{flex:0 0 auto;padding:13px 18px;border-radius:12px 12px 0 0}
+body #bit-extractor-popup .bit-extractor-header h3{font-size:15px;font-weight:650;color:#24425f}
+body #bit-extractor-popup .bit-extractor-header .close-btn{border-radius:7px}
+body #bit-extractor-popup .bit-extractor-header .close-btn:hover{background:#d6e3f0;color:#243d57}
+body #bit-extractor-popup .bit-extractor-body{padding:16px 18px;flex:1;min-height:0;max-height:none;overflow:auto}
+body #bit-extractor-popup .form-group{margin-bottom:13px}
+body #bit-extractor-popup .form-group>label{font:600 12px/1.5 'Segoe UI','Malgun Gothic',sans-serif;color:#415a73;letter-spacing:0}
+body #bit-extractor-popup input[type=number],body #bit-extractor-popup input[type=text],body #bit-extractor-popup select{height:34px;background:white;color:#233d57;border:1px solid #c7d5e3;border-radius:8px;font:500 12px/1.4 Consolas,'Segoe UI',monospace}
+body #bit-extractor-popup input:focus,body #bit-extractor-popup select:focus{border-color:#4388bf;box-shadow:0 0 0 2px #4388bf22}
+body #bit-extractor-popup .parameter-selection-list{border:1px solid #cbd9e7;border-radius:9px;background:white;padding:5px;scrollbar-color:#b9c6d5 transparent}
+body #bit-extractor-popup .parameter-selection-item{background:#f6f8fb;border-color:#e0e8f0;border-radius:6px;color:#29435d}
+body #bit-extractor-popup .parameter-selection-item:hover,body #bit-extractor-popup .parameter-selection-item:has(input:checked){background:#e4eff9;border-color:#b1cce5}
+body #bit-extractor-popup .parameter-selection-item label,body #bit-extractor-popup .radio-label{color:#29435d}
+body #bit-extractor-popup .format-selection{display:flex;gap:8px;flex-wrap:wrap}
+body #bit-extractor-popup .format-selection .radio-label{display:flex;align-items:center;gap:6px;background:white;border:1px solid #cbd9e6;border-radius:8px;padding:8px 12px;cursor:pointer}
+body #bit-extractor-popup .format-selection .radio-label:has(input:checked){background:#e3eef9;border-color:#a5c6e1;color:#205e90}
+body #bit-extractor-popup .bit-field-help{color:#536b83;font:11px/1.5 'Segoe UI','Malgun Gothic',sans-serif}
+body #bit-extractor-popup .form-actions{border-color:#d7e1eb;gap:8px}
+body #bit-extractor-popup .form-actions .btn{border-radius:8px;font-size:12px;padding:8px 14px}
+body #bit-extractor-popup .form-actions .btn.secondary{background:white;color:#29435e;border:1px solid #cbd9e6}
+body #bit-extractor-popup .form-actions .btn.primary{background:#246ca6;color:white;border:1px solid #246ca6}
+body #bit-extractor-popup .form-actions .btn:hover:not(:disabled){filter:brightness(.96)}
+body #bit-extractor-popup .bit-tip-panel{background:#edf3f9;color:#415a73;border:1px solid #d5e2ef;border-left:3px solid #4388bf;border-radius:8px;font-size:12px}
+body #bit-extractor-popup .bit-tip-emphasis{color:#205e90}

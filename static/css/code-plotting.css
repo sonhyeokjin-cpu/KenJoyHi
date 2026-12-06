@@ -67,3 +67,15 @@
 #code-workspace .cp-agent .cp-toolbar label {display:flex;align-items:center;gap:4px;white-space:nowrap;}
 #code-workspace .cp-agent .cp-toolbar select {width:auto;}
 #code-workspace .cp-agent .cp-toolbar input[type=checkbox] {width:auto;}
+
+#code-workspace .cp-db-binding{margin:10px 0;padding:12px;background:#f4f8fc;border:1px solid #d1dfeb;border-radius:10px;color:#29435e}
+#code-workspace #cp-db-binding-info{margin:5px 0 8px;color:#53677b}
+#code-workspace #cp-db-roles{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto}
+#code-workspace .cp-db-role{display:grid;grid-template-columns:minmax(92px,145px) minmax(0,1fr) auto auto;align-items:center;gap:6px;padding:5px 7px;border:1px solid #d7e2ed;border-radius:7px;background:white;font-size:12px}
+#code-workspace .cp-db-role span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Consolas,monospace}
+#code-workspace .cp-db-role strong{overflow-wrap:anywhere}
+#code-workspace .cp-db-role button{padding:3px 8px}
+#code-workspace #cp-db-apply{background:#246ca6;border-color:#246ca6;color:white;font-weight:600}
+#code-workspace #cp-db-apply:hover:not(:disabled){background:#1c5789;color:white}
+#code-workspace .cp-db-manual{font-size:12px;color:#53677b}
+#code-workspace .cp-db-manual summary{cursor:pointer}
