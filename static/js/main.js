@@ -20,7 +20,7 @@ function undoScale(scale){
 }
 function captureUndoCharts(){
     return {items:charts.map(c=>({id:c.id,parameters:c.parameters.slice(),x:undoScale(c.plot?.scales?.x),y:undoScale(c.plot?.scales?.y),
-        manualYScale:c.manualYScale?{...c.manualYScale}:null,initialScale:c.initialScale?{...c.initialScale}:null,
+        yAxisFormat:c.yAxisFormat||'auto',manualYScale:c.manualYScale?{...c.manualYScale}:null,initialScale:c.initialScale?{...c.initialScale}:null,
         referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
         statsPosition:c.statsPosition?{...c.statsPosition}:null,statisticsEnabled:!!c.statisticsEnabled})),
         selectedChart,selectedCharts:selectedCharts.slice()};
@@ -48,7 +48,7 @@ async function restoreUndoCharts(state){
         const changed=JSON.stringify(c.parameters)!==JSON.stringify(item.parameters);
         c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
         c.statsPosition=item.statsPosition;c.statisticsEnabled=item.statisticsEnabled;
-        c.manualYScale=item.manualYScale;c.initialScale=item.initialScale;
+        c.yAxisFormat=item.yAxisFormat||'auto';c.manualYScale=item.manualYScale;c.initialScale=item.initialScale;
         if(changed){
             if(!item.parameters.length){await deleteParameter(c.id,'all',false);}
             else {
@@ -63,7 +63,7 @@ async function restoreUndoCharts(state){
         if(item.manualYScale)c.plot.setScale('y',item.manualYScale);
         else if(isFixedScale&&item.y)c.plot.setScale('y',item.y);
         else refreshReferenceAutoScale(c);
-        updateChartTitle(c);if(c.parameters.length)queueStatisticsRefresh(c);c.plot.redraw();
+        updateChartTitle(c);if(c.parameters.length)queueStatisticsRefresh(c);c.plot.redraw(false,true);
     }
     charts=state.items.map(item=>charts.find(c=>c.id===item.id));
     selectedChart=wanted.has(state.selectedChart)?state.selectedChart:null;
@@ -2119,7 +2119,7 @@ function createChart(restoredId=null) {
                 space: () => isIrigTime ? 90 : 50,
                 values: formatXAxisValues
             },
-            { scale: 'y', label: '', stroke: '#2196F3', size: 40, labelSize: 0, labelGap: 0, padding: 0 }
+            { scale: 'y', label: '', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: 0, labelGap: 0, padding: 0, values: (u,ticks)=>WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) }
         ],
         series: [
             { label: 'Time', value: formatCursorTime },
@@ -2163,6 +2163,7 @@ function createChart(restoredId=null) {
         isRestoringZoom: false,
         dataRequestVersion: 0,
         manualYScale: null,
+        yAxisFormat: 'auto',
         loadedRange: null,
         initialScale: null,
         viewRange: null,
@@ -2231,6 +2232,19 @@ function showContextMenu(event, chartId) {
     const lineDivider=document.createElement('div'); lineDivider.className='context-menu-divider'; menu.appendChild(lineDivider);
     menu.appendChild(createMenuItem('Set Scale', () => openScaleForChart(chart), hasParams));
     menu.appendChild(createMenuItem('Set Line', () => openReferenceLineEditor(chart), hasParams));
+    const formatDivider=document.createElement('div');formatDivider.className='context-menu-divider';menu.appendChild(formatDivider);
+    const formatTitle=document.createElement('div');formatTitle.className='context-menu-item';formatTitle.style.cssText='font-size:11px;opacity:.65;cursor:default';formatTitle.textContent='Y축 표시 단위';menu.appendChild(formatTitle);
+    const modeNames={auto:'자동 (Auto)',raw:'원래 숫자',k:'k (×10³)',M:'M (×10⁶)',G:'G (×10⁹)',m:'m (×10⁻³)','µ':'µ (×10⁻⁶)',scientific:'과학적 표기 (e)'};
+    for(const mode of WaveLabAxisFormat.modes){
+        const current=WaveLabAxisFormat.normalize(chart.yAxisFormat);
+        menu.appendChild(createMenuItem((current===mode?'✓  ':'　 ')+modeNames[mode],()=>{
+            if(current===mode)return;
+            const before=captureUndoCharts();
+            chart.yAxisFormat=mode;
+            chart.plot.redraw(false,true);
+            rememberChartUndo('Y축 표시 단위',before);
+        }));
+    }
     menu.style.left = `${event.clientX}px`;
     menu.style.top = `${event.clientY}px`;
     menu.style.display = 'block';
@@ -4874,7 +4888,7 @@ function collectChartInfo() {
                 chart_id: chart.id,
                 chart_order: chartOrder,
                 parameters: chart.parameters,
-                scale_info: {...scaleInfo, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale}
+                scale_info: {...scaleInfo, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale,yAxisFormat:chart.yAxisFormat||'auto'}
             });
             
             console.log(`Collected chart info for ${chart.id}:`, {
@@ -4934,9 +4948,10 @@ async function restoreChartLayout(chartLayout) {
                     const scaleInfo = chartInfo.scale_info;
                     chart.segmentScopeKey=scaleInfo.segmentScopeKey||chartInfo.chart_id||chart.id;
                     chart.referenceLines=normalizeReferenceLines(scaleInfo.referenceLines);
+                    chart.yAxisFormat=WaveLabAxisFormat.normalize(scaleInfo.yAxisFormat);
                     const p=scaleInfo.statsPosition;
                     if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))chart.statsPosition={x:Math.min(1,Math.max(0,p.x)),y:Math.min(1,Math.max(0,p.y))};
-                    chart.plot.redraw(false,false);
+                    chart.plot.redraw(false,true);
                     if (scaleInfo.x && scaleInfo.x.min !== undefined && scaleInfo.x.max !== undefined) {
                         chart.plot.setScale('x', {
                             min: scaleInfo.x.min,

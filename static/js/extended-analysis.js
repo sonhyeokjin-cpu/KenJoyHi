@@ -93,7 +93,7 @@ function updateComparisonSelection(selection,id,data,checked){
  return true;
 }
 function syncSelection(replot=true){
- $('comparison-selected').textContent=chosen.size+' / 3 selected';
+ $('comparison-selected').textContent=chosen.size+' / 3개 선택';
  $('comparison-clear').disabled=!chosen.size;
  $('comparison-grid').querySelectorAll('input[type=checkbox]').forEach(c=>{const id=Number(c.dataset.index);c.checked=chosen.has(id);c.disabled=!c.checked&&chosen.size>=3;c.closest('.comparison-card').classList.toggle('selected',c.checked);});
  if(!replot)return;
@@ -117,20 +117,23 @@ function cmpControls(){
 function closeComparison(){
  ++cmpVersion;cmpBusy=false;scan=null;chosen.clear();pageData.clear();clearPlots();$('comparison-popup').style.display='none';
 }
-$('data-comparison-btn').onclick=()=>{
+function refreshComparisonChannels(){
  if(cmpBusy)return;
  channelNames=Array.isArray(parameters)?parameters.filter(n=>typeof n==='string'):[];
- if(!channelNames.length){alert('Load a dataset first.');return;}
- closeComparison();$('comparison-search').value='';fillChannels();$('comparison-results').hidden=true;$('comparison-popup').style.display='flex';cmpStatus('Select one exact parameter, then choose a folder.');
-};
-$('comparison-popup').querySelector('.close-btn').onclick=closeComparison;
+ fillChannels();
+ if(!channelNames.length&&!scan)cmpStatus('먼저 시험 데이터를 불러오세요.');
+}
+function openComparison(){
+ closeComparison();$('comparison-search').value='';$('comparison-results').hidden=true;$('comparison-popup').style.display='flex';
+ cmpStatus('비교할 파라미터를 선택한 후 폴더를 지정하세요.');refreshComparisonChannels();cmpControls();
+}
 $('comparison-search').oninput=fillChannels;$('comparison-parameter').onchange=cmpControls;
 $('comparison-folder').onclick=async()=>{
  if(cmpBusy)return;const name=$('comparison-parameter').value;if(!name)return;
- const v=++cmpVersion;cmpBusy=true;cmpControls();cmpStatus('Choose the folder in the Windows folder dialog, then scanning labels…');
+ const v=++cmpVersion;cmpBusy=true;cmpControls();cmpStatus('Windows 폴더 선택 창에서 폴더를 지정하세요.');
  try{
   const result=await api('scan',{parameter:name});if(v!==cmpVersion)return;
-  if(result.cancelled){cmpStatus('Folder selection cancelled.');return;}
+  if(result.cancelled){cmpStatus('폴더 선택 취소됨.');return;}
   scan=result;page=0;chosen.clear();pageData.clear();clearPlots();
   $('comparison-results').hidden=false;
   const errors=$('comparison-errors');errors.hidden=!result.errors.length;errors.querySelector('pre').textContent=result.errors.map(e=>e.name+': '+e.error).join('\n');
@@ -140,13 +143,13 @@ $('comparison-folder').onclick=async()=>{
 async function loadPage(v){
  clearPlots();pageData.clear();syncSelection();
  const first=page*pageSize,rows=scan.matches.slice(first,first+pageSize);
- $('comparison-page').textContent=scan.matches.length?(first+1)+'–'+(first+rows.length)+' / '+scan.matches.length:'0 matches';
- cmpStatus(scan.folder+' · '+scan.parameter+' · '+scan.matches.length+' matching / '+scan.total+' scanned · '+scan.errors.length+' unreadable');
+ $('comparison-page').textContent=scan.matches.length?(first+1)+'–'+(first+rows.length)+' / '+scan.matches.length:'일치 파일 없음';
+ cmpStatus(scan.folder+' · '+scan.parameter+' · '+scan.matches.length+'개 일치 / '+scan.total+'개 검사 · '+scan.errors.length+'개 읽기 실패');
  // Create all card shells before measuring any plot width.
  const cards=rows.map(info=>{
   const card=node('article','comparison-card'),header=node('header'),title=node('h4','',info.name+' · '+info.format),select=node('input');
   select.type='checkbox';select.dataset.index=info.id;select.setAttribute('aria-label','Select '+info.name);select.disabled=true;header.append(title,select);
-  const meta=node('div','cmp-meta','Loading matching channel…'),target=node('div','cmp-plot-host'),axisTitle=node('div','cmp-axis-title');
+  const meta=node('div','cmp-meta','채널 불러오는 중…'),target=node('div','cmp-plot-host'),axisTitle=node('div','cmp-axis-title');
   card.append(header,meta,target,axisTitle);$('comparison-grid').append(card);
   return {info,select,meta,target,axisTitle};
  });
@@ -161,7 +164,7 @@ async function loadPage(v){
    select.disabled=false;
    select.onchange=()=>{updateComparisonSelection(chosen,info.id,d,select.checked);syncSelection();};
    syncSelection(false);
-  }catch(e){if(v!==cmpVersion)return;meta.textContent='Unable to plot: '+e.message;select.remove();}
+  }catch(e){if(v!==cmpVersion)return;meta.textContent='차트 표시 실패: '+e.message;select.remove();}
  }
 }
 async function navigate(delta){if(cmpBusy||!scan)return;page+=delta;const v=++cmpVersion;cmpBusy=true;cmpControls();try{await loadPage(v);}finally{if(v===cmpVersion){cmpBusy=false;cmpControls();}}}
@@ -255,5 +258,5 @@ let resizeFrame=0;window.addEventListener('resize',()=>{cancelAnimationFrame(res
  if($('comparison-popup').style.display==='flex'){for(const p of [...gridPlots,...(overlayPlot?[overlayPlot]:[])])resizeComparisonPlot(p);}
  if($('fft-popup').style.display==='flex'&&freqResult){if(freqResult.mode==='spectrogram')renderFrequency();else if(freqPlot){const el=$('fft-chart');freqPlot.setSize({width:Math.max(320,el.clientWidth-32),height:Math.max(180,el.clientHeight-85)});}}
  });});
-window.WaveLabExtendedAnalysis={openFrequency,closeFrequency,frequencyPreferences,setFrequencyPreferences};
+window.WaveLabExtendedAnalysis={openFrequency,closeFrequency,frequencyPreferences,setFrequencyPreferences,openComparison,closeComparison,refreshComparisonChannels};
 })();

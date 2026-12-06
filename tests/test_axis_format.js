@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const f=require('../static/js/axis-format.js');
+assert.deepEqual(f.labels([0,10000,70000],'auto'),['0','10k','70k']);
+assert.deepEqual(f.labels([-70000,0,70000],'k'),['-70k','0','70k']);
+assert.deepEqual(f.labels([0,10000,70000],'raw'),['0','10,000','70,000']);
+assert.deepEqual(f.labels([0,0.001,0.002],'m'),['0','1m','2m']);
+assert.deepEqual(f.labels([0,1000000,2000000],'M'),['0','1M','2M']);
+assert.deepEqual(f.labels([0,1e-6,2e-6],'µ'),['0','1µ','2µ']);
+assert.deepEqual(f.labels([0,70000],'scientific'),['0','7e+4']);
+assert.notEqual(f.labels([1000000,1000000.001],'k')[0],f.labels([1000000,1000000.001],'k')[1]);
+assert.equal(f.normalize('invalid'),'auto');
+const ctx={save(){},restore(){},measureText(s){return {width:s.length*8};}};
+assert.ok(f.axisSize({ctx},['100,000,000'])>f.axisSize({ctx},['100k']));
+console.log('PASS axis formatting and width checks');

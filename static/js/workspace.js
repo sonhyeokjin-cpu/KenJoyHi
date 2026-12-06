@@ -73,7 +73,7 @@ function sanitizeTemplate(raw){
       color:typeof l.color==='string'&&/^#[0-9a-f]{6}$/i.test(l.color)?l.color:'#808080',showLabel:bool(l.showLabel,true),labelAlign:oneOf(l.labelAlign,['left','center','right'],'right')};
   });
   const p=c.statsPosition;
-  return {parameters,manualYScale:safeRange(c.manualYScale),fixedY:safeRange(c.fixedY),referenceLines:lines,
+  return {parameters,yAxisFormat:oneOf(c.yAxisFormat,['auto','raw','k','M','G','m','µ','scientific'],'auto'),manualYScale:safeRange(c.manualYScale),fixedY:safeRange(c.fixedY),referenceLines:lines,
       statsPosition:plain(p)&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:Math.max(0,Math.min(1,p.x)),y:Math.max(0,Math.min(1,p.y))}:null};
  });
  if(!charts.some(c=>c.parameters.length))throw Error('A workspace needs at least one assigned channel.');
@@ -91,7 +91,7 @@ function missingLabels(template,available){
 function buildChartState(template,available,range,makeId){
  const set=new Set(available);
  return {items:template.charts.map(c=>{const id=makeId(),parameters=c.parameters.filter(p=>set.has(p)),complete=parameters.length===c.parameters.length;
-     return {id,parameters,x:range,y:complete?c.fixedY:null,manualYScale:complete?c.manualYScale:null,
+     return {id,parameters,x:range,yAxisFormat:c.yAxisFormat,y:complete?c.fixedY:null,manualYScale:complete?c.manualYScale:null,
      initialScale:range,referenceLines:complete?c.referenceLines:[],segmentScopeKey:id,statsPosition:c.statsPosition,statisticsEnabled:template.options.statistics};}),selectedChart:null,selectedCharts:[]};
 }
 function readLibrary(storage){
@@ -173,7 +173,7 @@ function commit(next){
 }
 function captureTemplate(){
  return sanitizeTemplate({format:'wavelab-workspace',version:1,name:$('ws-name').value,description:$('ws-description').value,
-  charts:charts.map(c=>({parameters:c.parameters.slice(),manualYScale:c.manualYScale,fixedY:isFixedScale?undoScale(c.plot?.scales?.y):null,
+  charts:charts.map(c=>({parameters:c.parameters.slice(),yAxisFormat:c.yAxisFormat,manualYScale:c.manualYScale,fixedY:isFixedScale?undoScale(c.plot?.scales?.y):null,
   referenceLines:c.referenceLines||[],statsPosition:c.statsPosition})),
   options:captureOptions($('ws-save-ai').checked),recipes:$('ws-save-recipes').checked?[...recipes.values()].filter(r=>parameters.includes(r.output)):[]});
 }

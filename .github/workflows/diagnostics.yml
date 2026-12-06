@@ -6,6 +6,12 @@ on:
       - 'tests/test_diagnostics*.py'
       - 'static/js/diagnostics.js'
       - 'templates/diagnostics.html'
+      - 'templates/index.html'
+      - 'static/js/axis-format.js'
+      - 'static/js/main.js'
+      - 'static/js/workspace.js'
+      - 'static/js/extended-analysis.js'
+      - 'tests/test_axis_format.js'
       - '.github/workflows/diagnostics.yml'
   push:
     branches: [main, 'feature/diagnostics-rotor-phase1']
@@ -14,6 +20,12 @@ on:
       - 'tests/test_diagnostics*.py'
       - 'static/js/diagnostics.js'
       - 'templates/diagnostics.html'
+      - 'templates/index.html'
+      - 'static/js/axis-format.js'
+      - 'static/js/main.js'
+      - 'static/js/workspace.js'
+      - 'static/js/extended-analysis.js'
+      - 'tests/test_axis_format.js'
       - '.github/workflows/diagnostics.yml'
 permissions:
   contents: read
@@ -30,3 +42,5 @@ jobs:
       - run: python -m compileall -q backend/diagnostics.py backend/diagnostics_api.py backend/rotor_analysis.py backend/fault_history.py
       - run: python -m unittest discover -s tests -p 'test_diagnostics*.py' -v
       - run: node --check static/js/diagnostics.js
+      - run: node --check static/js/main.js && node --check static/js/workspace.js && node --check static/js/extended-analysis.js
+      - run: node tests/test_axis_format.js && node tests/test_extended_analysis.js && node tests/test_analysis_workspace.js && node tests/test_workspace_undo.js

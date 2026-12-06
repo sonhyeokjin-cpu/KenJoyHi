@@ -204,7 +204,9 @@ function exportHistoryHtml(){
 on('exportHistoryHtml',async()=>{await loadHistory();exportHistoryHtml();});
 on('historyRefresh',loadHistory);on('exportScan',()=>exportJSON('diagnostics-report.json',report));on('exportHistory',async()=>{await loadHistory();exportJSON('aircraft-fault-history.json',history);});
 window.addEventListener('message',e=>{
-    if(e.origin===location.origin&&e.source===window.parent&&e.data?.type==='wavelab-analysis-refresh-channels'&&token&&!active)refresh().catch(e=>status(e.message));
+    if(e.origin!==location.origin||e.source!==window.parent)return;
+    if(e.data?.type==='wavelab-analysis-refresh-channels'&&token&&!active)refresh().catch(e=>status(e.message));
+    if(!rotorMode&&e.data?.type==='wavelab-diagnostics-tab'&&['scan','event','history'].includes(e.data.tab))show(e.data.tab);
 });
 (async()=>{try{token=(await api('session')).token;await refresh();}catch(e){status(e.message);}})();
 })();

@@ -204,6 +204,13 @@ class DiagnosticsApiTests(unittest.TestCase):
         self.assertEqual(self.request('POST','time-log',{**p,'padding':.1}).status_code,200)
         self.assertEqual(len(self.time_logs()),2)
 
+    def test_embedded_diagnostics_hides_duplicate_tabs(self):
+        direct = self.client.get('/diagnostics', base_url=self.base).get_data(as_text=True)
+        embedded = self.client.get('/diagnostics?embedded=1', base_url=self.base).get_data(as_text=True)
+        self.assertIn('id="tabs"', direct)
+        self.assertNotIn('id="tabs"', embedded)
+        self.assertIn('id="findings"', embedded)
+
     def test_token_required(self):
         response=self.client.get('/api/diagnostics/channels',base_url=self.base)
         self.assertEqual(response.status_code,403)
