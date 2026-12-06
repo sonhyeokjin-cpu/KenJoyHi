@@ -1068,7 +1068,7 @@ document.querySelectorAll('.tab').forEach(tab => {
             notepadArea.style.display = 'none';
             plotArea.style.display = 'grid';
             
-            loadParameters();
+            if(!globalThis.WaveLabWorkspace?.isApplying())loadParameters();
             
             if (charts.length === 0 && !isRestoringLayout) {
                 for (let i = 0; i < INITIAL_CHARTS; i++) {

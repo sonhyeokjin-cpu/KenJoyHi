@@ -90,8 +90,9 @@ function missingLabels(template,available){
 }
 function buildChartState(template,available,range,makeId){
  const set=new Set(available);
- return {items:template.charts.map(c=>{const id=makeId();return {id,parameters:c.parameters.filter(p=>set.has(p)),x:range,y:c.fixedY,manualYScale:c.manualYScale,
-     initialScale:range,referenceLines:c.referenceLines,segmentScopeKey:id,statsPosition:c.statsPosition,statisticsEnabled:template.options.statistics};}),selectedChart:null,selectedCharts:[]};
+ return {items:template.charts.map(c=>{const id=makeId(),parameters=c.parameters.filter(p=>set.has(p)),complete=parameters.length===c.parameters.length;
+     return {id,parameters,x:range,y:complete?c.fixedY:null,manualYScale:complete?c.manualYScale:null,
+     initialScale:range,referenceLines:complete?c.referenceLines:[],segmentScopeKey:id,statsPosition:c.statsPosition,statisticsEnabled:template.options.statistics};}),selectedChart:null,selectedCharts:[]};
 }
 function readLibrary(storage){
  const raw=storage.getItem(KEY);
@@ -132,13 +133,15 @@ function setOptions(options){
  for(const [id,value] of [['chart-layout-mode',chartLayoutMode],['alignment-policy',alignmentPolicy],['line-alpha-slider',lineAlphaPercent]])$(id).value=String(value);
  for(const [id,value] of [['fixed-scale-toggle',isFixedScale],['relative-x-toggle',isRelativeX],['irig-time-toggle',isIrigTime],['hide-all-logs-toggle',hideAllLogs],['show-description-toggle',isShowDescription]])$(id).checked=value;
  $('line-alpha-value').textContent=Math.round(lineAlphaPercent)+'%';
- for(const [key,value] of [['wavelab-chart-layout',chartLayoutMode],['wavelab-alignment-policy',alignmentPolicy],['wavelab-relative-x',isRelativeX],['wavelab-irig-time',isIrigTime]])localStorage.setItem(key,String(value));
+ try{for(const [key,value] of [['wavelab-chart-layout',chartLayoutMode],['wavelab-alignment-policy',alignmentPolicy],['wavelab-relative-x',isRelativeX],['wavelab-irig-time',isIrigTime]])localStorage.setItem(key,String(value));}
+ catch(error){console.warn('Workspace display preferences could not persist:',error.message);}
  window.WaveLabExtendedAnalysis?.setFrequencyPreferences(options.frequency);
  if(options.ai){$('ai-instructions').value=options.ai.instructions;$('ai-prompt').value=options.ai.prompt;$('ai-agent-enabled').checked=options.ai.agent;}
  // Never set endpoint, credentials, trust flags or run the AI.
 }
 async function restoreState(state){
  setOptions(state.options);
+ await loadParameters(); // refresh description labels before chart requests
  // Re-read/re-align current chart data if a restored chart's channels match
  // but the alignment policy has changed.
  for(const c of charts)c.renderedParameters=[];
@@ -146,6 +149,10 @@ async function restoreState(state){
  for(const c of charts){
   const item=state.charts.items.find(x=>x.id===c.id);
   if(c.parameters.length&&item?.x&&!c.renderedParameters.length)await updateChartData(c.id,c.parameters,item.x.min,item.x.max,true);
+ }
+ applyFixedScaleToAllCharts();
+ for(const c of charts){
+  const item=state.charts.items.find(x=>x.id===c.id);
   if(item?.manualYScale)c.plot.setScale('y',item.manualYScale);
   else if(isFixedScale&&item?.y)c.plot.setScale('y',item.y);
  }
@@ -222,7 +229,7 @@ function render(){
  preview.append(metrics,previewGrid(t));
  const opts=el('p','ws-meta',(t.options.layout==='scroll'?'3×3 Scroll':'Auto Grid')+' · '+t.options.alignment+' · '+t.options.frequency.mode.toUpperCase()+' / '+t.options.frequency.window+' · '+(t.options.ai?'AI instructions included':'No AI text'));
  preview.append(opts);
- if(missing.length){const warning=el('div','ws-missing');warning.append(el('strong','','Channels not in this dataset'),el('p','',missing.join(' · ')));preview.append(warning);}
+ if(missing.length){const warning=el('div','ws-missing');warning.append(el('strong','','Channels not in this dataset'),el('p','',missing.join(' · ')),el('p','','Incomplete tiles omit saved fixed/manual Y bounds and reference lines.'));preview.append(warning);}
  if(t.recipes.length){
   const details=el('details','ws-recipes');details.append(el('summary','',t.recipes.length+' saved calculation recipes — review before running'));
   for(const r of t.recipes){
@@ -282,7 +289,7 @@ async function applyTemplate(t){
   isRestoringLayout=true;
   const range=await getGlobalChartRange();
   if(!range)throw Error('Unable to determine current dataset time range.');
-  document.querySelector('[data-tab="plot"]').click();
+  if(!document.querySelector('[data-tab="plot"].active'))document.querySelector('[data-tab="plot"]').click();
   const next=buildChartState(t,parameters,range,()=> 'chart-'+Date.now()+'-'+(++chartIdSequence));
   await restoreState({charts:next,options:t.options});
   plotArea.scrollTop=0;
@@ -304,7 +311,7 @@ function open(){
  if(!loadError)status('Select or save an analysis workspace.');
  $('ws-search').value='';
  if(entry()){$('ws-name').value=entry().template.name;$('ws-description').value=entry().template.description;}
- render();setBusy(false);dialog.showModal();
+ setBusy(false);render();dialog.showModal();
 }
 $('workspace-library-btn').onclick=$('workspace-library-side').onclick=open;
 $('ws-close').onclick=()=>{if(!busy)dialog.close();};
@@ -314,5 +321,16 @@ dialog.addEventListener('keydown',e=>e.stopPropagation());
 $('ws-search').oninput=render;$('ws-save').onclick=()=>saveCurrent(false);$('ws-update').onclick=()=>saveCurrent(true);
 $('ws-import').onclick=()=>$('ws-file').click();
 $('ws-file').onchange=async e=>{const file=e.target.files[0];try{if(!busy&&!loadError)await importFile(file);}catch(error){status(error.message,true);}finally{e.target.value='';}};
-window.WaveLabWorkspace={open,recordRecipe,clearRecipes,forgetRecipe,restoreState};
+window.WaveLabWorkspace={open,recordRecipe,clearRecipes,forgetRecipe,restoreState,isApplying:()=>busy&&isRestoringLayout};
+// Optional distraction-free chart view; no animation on canvas size.
+const focusButton=$('wl-sidebar-toggle'),shell=document.querySelector('.app-container');
+focusButton.onclick=()=>{
+ const collapsed=shell.classList.toggle('wl-sidebar-collapsed');
+ focusButton.setAttribute('aria-pressed',String(collapsed));focusButton.title=collapsed?'Show sidebar':'Hide sidebar';
+ updateGridLayout();
+};
+for(const tab of document.querySelectorAll('.sidebar-tabs .tab')){
+ tab.setAttribute('tabindex','0');tab.setAttribute('role','button');
+ tab.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();tab.click();}});
+}
 })();

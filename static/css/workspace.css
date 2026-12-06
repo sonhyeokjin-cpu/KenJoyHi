@@ -113,7 +113,7 @@ button,input,select,textarea{accent-color:#347eb5}
 .ws-eyebrow{font:700 10px/1.4 Consolas,monospace;letter-spacing:.08em;color:#58738e}
 .ws-heading h2{font-size:25px;letter-spacing:-.035em;margin:3px 0;color:#203c58}
 .ws-heading p,.ws-save p,.ws-preview p{margin:4px 0;color:#53677b;overflow-wrap:anywhere}
-#workspace-library button{font:600 12px/1.4 inherit;font-family:inherit;cursor:pointer;color:#29435e;background:white;border:1px solid #cbd9e6;border-radius:8px;padding:8px 12px;transition:background-color .14s,border-color .14s,box-shadow .14s}
+#workspace-library button{font:inherit;font-size:12px;font-weight:600;line-height:1.4;cursor:pointer;color:#29435e;background:white;border:1px solid #cbd9e6;border-radius:8px;padding:8px 12px;transition:background-color .14s,border-color .14s,box-shadow .14s}
 #workspace-library button:hover:not(:disabled){background:#edf4fb;border-color:#9fbed9}
 #workspace-library button:disabled{opacity:.5;cursor:not-allowed}
 #workspace-library .ws-close{border-radius:50%;background:#e5edf5;font-size:19px;line-height:1;padding:5px 9px;border-color:transparent;color:#526a83}
@@ -163,3 +163,27 @@ button,input,select,textarea{accent-color:#347eb5}
 #ws-status.ws-error{color:#a13d38}
 @media(max-width:760px){#workspace-library{height:92vh;max-height:92vh}.ws-body{grid-template-columns:minmax(135px,32%) minmax(0,1fr)}.ws-sidebar,.ws-detail{padding:9px}.ws-save-fields{grid-template-columns:1fr}.ws-header{padding:14px}.ws-footer>span{display:none}}
 @media(prefers-reduced-motion:reduce){#workspace-library[open]{animation:none}.app-container button,.app-container .tab,.app-container .parameter-item,#workspace-library button{transition:none!important}}
+
+/* Native dialog centering and compact, wrapping command groups. */
+#workspace-library,body .wl-ai-dialog,body #reference-line-dialog,#code-workspace .cp-dialog{margin:auto}
+.app-container .toolbar{height:auto;min-height:54px;flex-wrap:wrap;flex-shrink:0;padding:0 8px 2px}
+.app-container .toolbar-group{height:51px;flex:0 0 auto}
+.app-container .instrument-statusbar{gap:9px}
+#wl-sidebar-toggle{display:grid;place-items:center;width:27px;height:26px;flex:0 0 auto;border:1px solid transparent;border-radius:7px;background:transparent;color:#476783;cursor:pointer}
+#wl-sidebar-toggle:hover,#wl-sidebar-toggle[aria-pressed=true]{background:#e0edf9;border-color:#bfd3e7;color:#205e90}
+.app-container.wl-sidebar-collapsed>.sidebar{display:none}
+.app-container .sidebar #clear-parameter-search:hover{background:#e9f1f9;color:#2b587d}
+.app-container #parameter-result-count{color:#245f91}
+body #reference-line-dialog{background:#f9fbfd;color:#263d55;border:1px solid #c6d5e4;border-radius:13px;box-shadow:var(--wl-shadow)}
+body #reference-line-dialog input:not([type=checkbox]),body #reference-line-dialog select{background:#fff;color:#263d55;border-color:#c5d4e3;border-radius:7px}
+body #reference-line-dialog .line-dialog-actions button{background:white;color:#29435d;border-color:#c7d6e5;border-radius:7px}
+body #reference-line-dialog .line-dialog-actions button:hover:not(:disabled){background:#e8f1fa}
+body #config-editor-popup .config-editor-modal .popup-header,body #bit-extractor-popup .bit-extractor-header{background:linear-gradient(110deg,#f8fafd,#e8eff7);border-bottom:1px solid #cad8e7;color:#24425f}
+body #config-editor-popup .config-editor-modal .popup-header h3,body #bit-extractor-popup .bit-extractor-header h3{color:#24425f}
+body #config-editor-popup .close-btn,body #bit-extractor-popup .bit-extractor-header .close-btn{color:#526c86;background:transparent}
+body .config-btn,body .spreadsheet-btn{border-radius:7px}
+body .spreadsheet-table th{background:#eaf0f7;color:#344f69}
+body .spreadsheet-table td.selected{outline-color:#4280b1}
+body .derived-panel{border-radius:13px;box-shadow:var(--wl-shadow)}
+body .derived-panel-header{border-radius:12px 12px 0 0}
+@media(max-width:1000px){.app-container .toolbar-group{padding-left:6px;padding-right:6px}.app-container #alignment-toolbar-group{margin-left:0}.app-container .instrument-statusbar .status-metric{display:none}.app-container .status-file{max-width:190px}}
