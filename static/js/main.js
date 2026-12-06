@@ -8,7 +8,7 @@ function updateUndoButton(){
     const b=document.getElementById('undo-action-btn');
     if(b){b.disabled=undoBlocked()||!undoHistory.length;b.title=undoHistory.length?'Undo: '+undoHistory.at(-1).label+' (Ctrl+Z)':'Nothing to undo (Ctrl+Z)';}
 }
-function clearUndoHistory(){++undoEpoch;undoHistory=[];updateUndoButton();}
+function clearUndoHistory(){++undoEpoch;undoHistory=[];globalThis.WaveLabWorkspace?.clearRecipes();updateUndoButton();}
 function beginUndoWork(){++undoPending;updateUndoButton();return undoEpoch;}
 function endUndoWork(){undoPending=Math.max(0,undoPending-1);updateUndoButton();}
 function pushUndo(action,epoch=undoEpoch){
@@ -85,12 +85,14 @@ async function undoLastAction(){
         for(const c of charts)cancelUndoChartTimers(c);
         if(action.kind==='range')await synchronizeChartRange(action.range);
         else if(action.kind==='charts')await restoreUndoCharts(action.before);
+        else if(action.kind==='workspace')await window.WaveLabWorkspace.restoreState(action.before);
         else if(action.kind==='database'){
             const response=await fetch('/api/undo',{method:'POST',headers:{'Content-Type':'application/json','X-WaveLab-Undo':'1'},body:JSON.stringify({token:action.token})});
             const result=await response.json();
             if(!response.ok||!result.success)throw Error(result.error||'Database undo failed');
             committed=true;
             if(result.kind==='created_channel'){
+                globalThis.WaveLabWorkspace?.forgetRecipe(result.parameter);
                 invalidateChannelCache();
                 for(const c of charts){const index=c.parameters.indexOf(result.parameter);if(index>=0)await deleteParameter(c.id,index,false);}
                 if(action.before)await restoreUndoCharts(action.before);
@@ -3756,6 +3758,7 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
         
         if (result) {
             rememberDatabaseUndo('Filter '+result.parameter,result,before,epoch);
+            globalThis.WaveLabWorkspace?.recordRecipe({kind:'filter',output:result.parameter,parameter:chart.parameters[0],filter_type:currentFilterType,params});
             // Update chart title with filter information
             const chartContainer = document.getElementById(chart.id);
             const titleElement = chartContainer.querySelector('.chart-title');
@@ -4163,6 +4166,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
                 if (data) {
                     rememberDatabaseUndo('New Derived '+data.parameter,data,null,epoch);
+                    globalThis.WaveLabWorkspace?.recordRecipe({kind:'derived',output:data.parameter,code,alignment:alignmentPolicy});
                     alert('파생 파라미터가 생성되었습니다.');
                     document.getElementById('derived-panel').classList.remove('visible');
                     document.getElementById('derived-panel').style.width = '600px'; // 패널 너비 복원
@@ -4701,6 +4705,8 @@ document.addEventListener('DOMContentLoaded', function() {
 // Notification function
 function showNotification(message, type = 'success') {
     const notification = document.createElement('div');
+    notification.className='wl-toast';
+    notification.setAttribute('role',type==='success'?'status':'alert');
     notification.textContent = message;
     notification.style.position = 'fixed';
     notification.style.bottom = '20px';

@@ -1044,6 +1044,7 @@
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='4') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ai-analysis.css', v='2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css', v='1') }}">
 </head>
 <body>
     <!-- WaveLab startup sequence -->
@@ -1084,6 +1085,7 @@
                         <div id="current-file"></div>
                         <div id="upload-status"></div>
                         <div class="sidebar-section-label">WORKSPACE</div>
+                        <button id="workspace-library-side" class="btn" type="button"><span aria-hidden="true">▦</span><span>Analysis Workspace<br><small>Reusable analysis templates</small></span></button>
                         <button id="save-db-btn" class="btn"><span aria-hidden="true">↓</span><span>Save database</span></button>
                         <button id="config-btn" class="btn"><span aria-hidden="true">⚙</span><span>Configuration</span></button>
                         <button id="ai-setup-btn" class="btn"><span aria-hidden="true">✦</span><span>AI agent setup</span></button>
@@ -1179,6 +1181,7 @@
                     <span class="toolbar-group-label">VIEW</span>
                     <button id="addChartBtn" class="btn btn-primary"><span class="shortcut-badge" style="display:none;">1</span>Add Chart</button>
                     <button id="undo-action-btn" type="button" class="btn" disabled title="Nothing to undo (Ctrl+Z)">↶ Undo</button>
+                    <button id="workspace-library-btn" type="button" class="btn workspace-launch" title="Save or apply a reusable analysis workspace">▦ Workspace</button>
                 </div>
                 <div id="analysis-toolbar-group" class="toolbar-group">
                     <span class="toolbar-group-label">ANALYSIS</span>
@@ -1575,8 +1578,8 @@
             setTimeout(() => startupOverlay.remove(), 200);
         });
     </script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261205-scroll-layout-v1') }}"></script>
-    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261206-workspace-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='3') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2502,5 +2505,30 @@
     </dialog>
     <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/ai-analysis.js', v='4') }}"></script>
+    <dialog id="workspace-library" aria-labelledby="workspace-library-title">
+        <header class="ws-header">
+            <div class="ws-heading"><span class="ws-eyebrow">WAVELAB / ANALYSIS LIBRARY</span><h2 id="workspace-library-title">Analysis Workspace</h2><p>재사용 가능한 분석 환경 · 원본 데이터와 독립</p></div>
+            <button id="ws-close" type="button" class="ws-close" aria-label="Close workspace">×</button>
+        </header>
+        <div class="ws-body">
+            <aside class="ws-sidebar">
+                <label class="ws-search"><span aria-hidden="true">⌕</span><input id="ws-search" type="search" placeholder="Search workspaces" aria-label="Search workspaces"></label>
+                <div class="ws-list-heading"><span>MY WORKSPACES</span><span id="ws-count">0</span></div>
+                <div id="ws-list" role="list" aria-label="Saved workspaces"></div>
+                <div class="ws-import"><button id="ws-import" type="button">↑ Import JSON</button><input id="ws-file" type="file" accept=".json,.wlworkspace" hidden></div>
+            </aside>
+            <section class="ws-detail">
+                <div class="ws-save">
+                    <div><h3>Save current workspace</h3><p id="ws-current"></p></div>
+                    <div class="ws-save-fields"><label>Workspace name<input id="ws-name" maxlength="100" placeholder="e.g. Rotor vibration"></label><label>Description<input id="ws-description" maxlength="500" placeholder="Purpose / test condition"></label></div>
+                    <div class="ws-save-options"><label><input id="ws-save-ai" type="checkbox"> Include AI instructions &amp; prompt</label><label><input id="ws-save-recipes" type="checkbox" checked> Include session calculation recipes</label></div>
+                    <div class="ws-actions"><button id="ws-save" class="ws-primary" type="button">Save as new</button><button id="ws-update" type="button" disabled>Update selected</button></div>
+                </div>
+                <section id="ws-preview" class="ws-preview" aria-label="Selected workspace preview"></section>
+            </section>
+        </div>
+        <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
+    </dialog>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='1') }}"></script>
 </body>
 </html>

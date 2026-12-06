@@ -178,10 +178,17 @@ function freqControls(){
  $('freq-log').disabled=freqBusy||!freqResult||freqResult.mode==='spectrogram';
  $('freq-rpm').disabled=$('freq-orders').disabled=freqBusy||!freqResult||freqResult.mode==='spectrogram';
 }
+function frequencyPreferences(){
+ return {mode:$('freq-mode').value,window:$('freq-window').value,remove_dc:$('freq-dc').checked,nperseg:Number($('freq-segment').value),log:$('freq-log').checked,rpm:$('freq-rpm').value===''?null:Number($('freq-rpm').value),orders:Number($('freq-orders').value)};
+}
+function setFrequencyPreferences(p){
+ if(!p)return;
+ $('freq-mode').value=p.mode;$('freq-window').value=p.window;$('freq-dc').checked=p.remove_dc;$('freq-segment').value=String(p.nperseg);$('freq-log').checked=p.log;$('freq-rpm').value=p.rpm===null?'':String(p.rpm);$('freq-orders').value=String(p.orders);
+}
 function openFrequency(source){
  if(freqBusy)return;
  if(!Number.isFinite(source.start)||!Number.isFinite(source.end)||source.start>=source.end){alert('Select a valid chart time range.');return;}
- closeFrequency();freqSource=source;$('fft-popup').style.display='flex';$('freq-mode').value='fft';$('freq-window').value='hann';$('freq-dc').checked=true;$('freq-log').checked=false;$('freq-rpm').value='';$('freq-min').value='0';$('freq-max').value='';runFrequency();
+ closeFrequency();freqSource=source;$('fft-popup').style.display='flex';$('freq-min').value='0';$('freq-max').value='';runFrequency();
 }
 async function runFrequency(){
  if(freqBusy||!freqSource)return;const v=++freqVersion;freqBusy=true;freqResult=null;freqBounds=null;destroyFrequencyPlot();$('freq-peaks').replaceChildren();freqControls();freqStatus('Analyzing raw samples…');
@@ -248,5 +255,5 @@ let resizeFrame=0;window.addEventListener('resize',()=>{cancelAnimationFrame(res
  if($('comparison-popup').style.display==='flex'){for(const p of [...gridPlots,...(overlayPlot?[overlayPlot]:[])])resizeComparisonPlot(p);}
  if($('fft-popup').style.display==='flex'&&freqResult){if(freqResult.mode==='spectrogram')renderFrequency();else if(freqPlot){const el=$('fft-chart');freqPlot.setSize({width:Math.max(320,el.clientWidth-32),height:Math.max(180,el.clientHeight-85)});}}
  });});
-window.WaveLabExtendedAnalysis={openFrequency,closeFrequency};
+window.WaveLabExtendedAnalysis={openFrequency,closeFrequency,frequencyPreferences,setFrequencyPreferences};
 })();
