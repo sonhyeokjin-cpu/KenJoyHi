@@ -93,25 +93,23 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
             workflow_lock.release();return jsonify(error=str(e)),400
         def worker():
             try:
-                data={};errors=[];remaining=core.MAX_TOTAL_POINTS
-                names=core.used_channels(card)
+                from .streaming_engine import NativeReader
+                errors=[];names=core.used_channels(card)
                 with closing(read_connection()) as c:
-                    # A read transaction ensures a consistent snapshot, including legacy DBs.
                     c.execute('BEGIN')
+                    data=NativeReader(c,-np.inf if a is None else a,np.inf if b is None else b,stop.is_set)
                     for i,name in enumerate(names):
-                        if stop.is_set():raise InterruptedError('Cancelled')
-                        try:
-                            t,y=core.load_channel(c,name,-np.inf if a is None else a,np.inf if b is None else b,
-                                min(remaining,core.MAX_CHANNEL_POINTS),stop.is_set)
-                            data[name]=(t,y);remaining-=len(t)
+                        try:data.prepare(name)
                         except InterruptedError:raise
                         except Exception as e:errors.append(dict(channel=name,error=str(e)))
-                        with lock:state['progress']=int(65*(i+1)/len(names))
-                if not data:raise ValueError('No readable selected channels: '+str(errors[:5]))
-                lo=min(float(t[0]) for t,y in data.values()) if a is None else a
-                hi=max(float(t[-1]) for t,y in data.values()) if b is None else b
-                if lo>=hi:raise ValueError('No nonzero review interval')
-                result=core.review(card,data,errors,lo,hi,stop.is_set)
+                        with lock:state['progress']=int(35*(i+1)/len(names))
+                    if not data.meta:raise ValueError('No readable selected channels: '+str(errors[:5]))
+                    lo=min(r['first'] for r in data.meta.values()) if a is None else a
+                    hi=max(r['last'] for r in data.meta.values()) if b is None else b
+                    if lo>=hi:raise ValueError('No nonzero review interval')
+                    with lock:state['progress']=40;state['phase']='Evaluating native intervals and statistics'
+                    result=core.review(card,data,errors,lo,hi,stop.is_set)
+                    result['processing']='native-stream-v1'
                 if stop.is_set():raise InterruptedError('Cancelled')
                 with lock:state.update(status='completed',progress=100,result=result,
                     elapsed_s=time.perf_counter()-state['started'],signature=signature())
