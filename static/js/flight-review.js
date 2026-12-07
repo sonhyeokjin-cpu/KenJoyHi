@@ -40,7 +40,7 @@ const groupInfo={
  monitors:['평가 채널 (Monitoring)','시험점별 최대·최소·평균·AC RMS 등 결과를 계산할 채널입니다. 진동은 시간창 기반 검토를 추가할 수 있습니다.'],
  phases:['비행 단계 (Flight Phases)','필요할 때만 Hover, Level Flight 등 사용자 정의 조건으로 구간을 검색합니다. 자동 기동 분류는 아닙니다.']
 };
-const hints={title:'시험 계획을 구분하는 이름. 예: 수평비행 성능 시험',revision:'시험카드의 개정번호. 선택 사항입니다.',aircraft:'항공기, 중량·CG, 형상, 운용상태 등 참고 정보입니다.',notes:'시험 목적, 추가 요구사항, 환경 등. 계산 조건으로 자동 적용되지 않습니다.',unresolved:'AI가 확정하지 못한 조건. 확인되지 않은 항목은 지우지 말고 기록하세요.',id:'서로 다른 시험점 또는 제한값을 구분하는 고유 이름입니다.',name:'시험점의 설명. 예: 100 kt 수평비행',channel:'현재 DB에 존재하는 정확한 파라미터명. 검색하거나 입력하세요.',unit:'DB 값의 저장 단위. 단위 변환은 수행하지 않습니다.',settle_s:'모든 조건을 만족한 직후 버리는 안정화 시간. 0은 대기 없음.',dwell_s:'안정화 이후 필요한 연속 데이터 획득 시간. 공란은 시간 기준 미정.',max_span_s:'안정화 이후 허용하는 최대 후보 길이. 비우면 제한하지 않습니다.',max_gap_s:'이보다 긴 샘플 공백은 별도 구간으로 나눕니다. 공란은 중앙 샘플 간격의 3배.',max_rate_per_s:'인접 샘플의 절대 변화율 상한 (저장 단위/초). 공란은 미적용.',source:'승인된 시험카드, 절차서 또는 제한값의 출처를 입력하세요.',min_duration_s:'초과로 집계할 최소 연속 시간. 0이면 단일 샘플 초과도 포함합니다.',window_s:'비중첩 시간창 길이. 해당 창의 평균을 제거한 뒤 RMS를 계산합니다.',rms_limit:'AC RMS의 승인된 비교 기준. 공란이면 정량 특성만 계산합니다.',kind:'진동 채널에서만 시간창 AC RMS 분석을 추가할 수 있습니다.'};
+const hints={title:'시험 계획을 구분하는 이름. 예: 수평비행 성능 시험',revision:'시험카드의 개정번호. 선택 사항입니다.',aircraft:'항공기, 중량·CG, 형상, 운용상태 등 참고 정보입니다.',notes:'시험 목적, 추가 요구사항, 환경 등. 계산 조건으로 자동 적용되지 않습니다.',unresolved:'AI가 확정하지 못한 조건. 확인되지 않은 항목은 지우지 말고 기록하세요.',id:'서로 다른 시험점 또는 제한값을 구분하는 고유 이름입니다.',name:'시험점의 설명. 예: 100 kt 수평비행',channel:'현재 DB에 존재하는 정확한 파라미터명. 검색하거나 입력하세요.',unit:'DB 값의 저장 단위. 단위 변환은 수행하지 않습니다.',settle_s:'모든 조건을 만족한 직후 버리는 안정화 시간. 0은 대기 없음.',dwell_s:'안정화 이후 필요한 연속 데이터 획득 시간. 공란은 시간 기준 미정.',max_span_s:'안정화 이후 최대 후보 길이. 이보다 긴 후보 전체를 제외하며 구간을 자동으로 자르지 않습니다. 공란은 제한 없음.',max_gap_s:'이보다 긴 샘플 공백은 별도 구간으로 나눕니다. 공란은 중앙 샘플 간격의 3배.',max_rate_per_s:'인접 샘플의 절대 변화율 상한 (저장 단위/초). 공란은 미적용.',source:'승인된 시험카드, 절차서 또는 제한값의 출처를 입력하세요.',min_duration_s:'초과로 집계할 최소 연속 시간. 0이면 단일 샘플 초과도 포함합니다.',window_s:'비중첩 시간창 길이. 해당 창의 평균을 제거한 뒤 RMS를 계산합니다.',rms_limit:'AC RMS의 승인된 비교 기준. 공란이면 정량 특성만 계산합니다.',kind:'진동 채널에서만 시간창 AC RMS 분석을 추가할 수 있습니다.'};
 let fieldCounter=0;
 function field(parent,obj,key,label,type='text',opts=null,cls='',help=undefined){
  const wrap=el('label',label,'fr-field '+cls);let input;
@@ -92,13 +92,13 @@ function renderEditor(){
  if(group!=='meta')head.append(button('+ 추가',()=>addItem(group)));root.append(head);
  if(group==='meta'){const panel=el('div',undefined,'fr-card'),fields=el('div',undefined,'fr-fields');field(fields,card,'title','시험카드 제목');field(fields,card,'revision','개정번호');field(fields,card,'aircraft','항공기 / 시험 형상','text',null,'fr-span');field(fields,card,'notes','비행정보 / 참고사항','textarea',null,'fr-span');field(fields,card,'unresolved','미해결 조건','textarea',null,'fr-span');panel.append(fields);root.append(panel);return;}
  const arr=card[group];if(!arr.length){const empty=el('div',undefined,'fr-empty');empty.append(el('h4','아직 추가된 항목이 없습니다'),el('p',group==='points'?'시험점을 추가하거나 제한값/평가 채널만 구성하여 거동 분석을 수행할 수 있습니다.':'분석 목적에 필요한 경우에만 추가하세요.'),button('+ '+heading.split(' (')[0]+' 추가',()=>addItem(group)));root.append(empty);return;}
- const index=Math.max(0,Math.min(activeItem[group]||0,arr.length-1));activeItem[group]=index;const list=el('div',undefined,'fr-item-list');for(const [i,r] of arr.entries()){const b=button(itemLabel(group,r,i),()=>{activeItem[group]=i;renderEditor();});b.setAttribute('aria-selected',String(i===index));b.title=itemLabel(group,r,i);list.append(b);}root.append(list);
+ const index=Math.max(0,Math.min(activeItem[group]||0,arr.length-1));activeItem[group]=index;const list=el('div',undefined,'fr-item-list');for(const [i,r] of arr.entries()){const b=button(itemLabel(group,r,i),()=>{activeItem[group]=i;renderEditor();});b.dataset.frItemIndex=String(i);b.setAttribute('aria-selected',String(i===index));b.title=itemLabel(group,r,i);list.append(b);}root.append(list);
  const r=arr[index],item=el('div',undefined,'fr-card'),top=el('div',undefined,'fr-card-top'),controls=el('div',undefined,'fr-row');
  if(group==='points'||group==='phases'){
   controls.append(button('복제',()=>{if(arr.length>=(group==='phases'?20:40))return;const copy=clone(r);copy.id=addId(group);arr.splice(index+1,0,copy);activeItem[group]=index+1;invalidate();renderEditor();}));
   for(const [label,delta] of [['← 순서',-1],['순서 →',1]]){const b=button(label,()=>{const to=index+delta;if(to<0||to>=arr.length)return;[arr[index],arr[to]]=[arr[to],arr[index]];activeItem[group]=to;invalidate();renderEditor();});b.disabled=index+delta<0||index+delta>=arr.length;b.dataset.frBoundary=String(b.disabled);controls.append(b);}
  }
- controls.append(quiet('항목 삭제',()=>{const linked=group==='limits'?[...card.points,...card.phases].filter(p=>(p.evaluation_limit_ids||[]).includes(r.id)):[];if(!confirm(linked.length?'이 제한값과 연결된 '+linked.length+'개 시험점/비행 단계의 평가 연결도 삭제할까요?':'이 항목을 삭제할까요?'))return;for(const p of linked)p.evaluation_limit_ids=p.evaluation_limit_ids.filter(id=>id!==r.id);arr.splice(index,1);activeItem[group]=Math.max(0,index-1);invalidate();renderEditor();},'fr-delete'));top.append(el('h4',itemLabel(group,r,index)),controls);item.append(top);
+ controls.append(quiet('항목 삭제',()=>{const linked=group==='limits'?[...card.points,...card.phases].filter(p=>(p.evaluation_limit_ids||[]).includes(r.id)):[];if(!confirm(linked.length?'이 제한값과 연결된 '+linked.length+'개 시험점/비행 단계의 평가 연결도 삭제할까요?':'이 항목을 삭제할까요?'))return;for(const p of linked)p.evaluation_limit_ids=p.evaluation_limit_ids.filter(id=>id!==r.id);arr.splice(index,1);activeItem[group]=Math.max(0,index-1);invalidate();renderEditor();},'fr-delete'));const itemHeading=el('h4',itemLabel(group,r,index));itemHeading.id='fr-item-heading';top.append(itemHeading,controls);item.append(top);
  const fields=el('div',undefined,'fr-fields');
  if(group==='points'||group==='phases'){
   field(fields,r,'id','시험점 ID');field(fields,r,'name','시험점 설명');item.append(fields,el('div','1. 검색 조건 (모두 만족)','fr-subhead'));conditionList(item,r,'conditions');
@@ -114,11 +114,11 @@ function renderEditor(){
    const adv=el('details');adv.open=!!r.when?.length||r.max_gap_s!=null||!!r.min_duration_s;adv.append(el('summary','고급 · 적용 조건 및 초과 지속시간'));const af=el('div',undefined,'fr-fields');field(af,r,'min_duration_s','최소 초과 시간 (초)','number');field(af,r,'max_gap_s','최대 샘플 간격 (초)','number');adv.append(af,el('p','예: OEI 상태에서만 특정 제한값 적용. 입력하지 않으면 전체 분석 범위에 적용합니다.','fr-help'));conditionList(adv,r,'when');item.append(adv);
   }else{
    field(fields,r,'kind','분석 유형','text',[['general','일반 통계'],['load','구조 하중'],['torque','토크'],['vibration','진동']]);item.append(fields);
-   if(r.kind==='vibration'){const vf=el('div',undefined,'fr-fields');field(vf,r,'window_s','AC RMS 시간창 (초)','number');field(vf,r,'rms_limit','AC RMS 비교 한계 (선택)','number');field(vf,r,'source','RMS 한계 출처','text',null,'fr-span');item.append(vf);}
+   if(r.kind==='vibration'||r.rms_limit!=null||r.window_s!=null){if(r.kind!=='vibration')item.append(el('p','진동 이외 유형에서는 AC RMS 한계를 사용하지 않습니다. 기존 한계를 지우거나 진동 유형을 선택하세요.','fr-warn'));const vf=el('div',undefined,'fr-fields');field(vf,r,'window_s','AC RMS 시간창 (초)','number');field(vf,r,'rms_limit','AC RMS 비교 한계 (선택)','number');field(vf,r,'source','RMS 한계 출처','text',null,'fr-span');item.append(vf);}
    const adv=el('details');adv.open=r.max_gap_s!=null;adv.append(el('summary','고급 · 데이터 연속성'));const af=el('div',undefined,'fr-fields');field(af,r,'max_gap_s','최대 샘플 간격 (초)','number');adv.append(af);item.append(adv);
   }
  }
- root.append(item);
+ root.append(item);updateUI();
 }
 
 const steps=['source','builder','review','results'];
@@ -164,14 +164,14 @@ function issues(){
     }else{
      if(!['general','load','torque','vibration'].includes(r.kind))add(g,i,'분석 유형을 선택하세요.');
      if(r.window_s!=null&&(!validNum(r.window_s)||r.window_s<=0))add(g,i,'AC RMS 시간창은 양수여야 합니다.');
-     if(r.rms_limit!=null&&(!validNum(r.rms_limit)||r.rms_limit<0||r.kind!=='vibration'||!validNum(r.window_s)||r.window_s<=0||!r.source?.trim()))add(g,i,'AC RMS 한계에는 진동 유형, 양수 시간창, 기준 및 출처가 필요합니다.');
+     if(r.rms_limit!=null&&(!validNum(r.rms_limit)||r.rms_limit<0||r.kind!=='vibration'||!validNum(r.window_s)||r.window_s<=0||typeof r.source!=='string'||!r.source.trim()))add(g,i,'AC RMS 한계에는 진동 유형, 양수 시간창, 기준 및 출처가 필요합니다.');
     }
    }
   }
  }
  return errors;
 }
-function goGroup(g,i=0){group=g;if(g!=='meta')activeItem[g]=i;goStep('builder');}
+function goGroup(g,i=0){if(jsonDirty){status('JSON 적용 또는 편집 취소 후 이동하세요.');return;}group=g;if(g!=='meta')activeItem[g]=i;goStep('builder');}
 function renderReview(){
  const root=$('fr-review-summary'),issueRoot=$('fr-issues');root.replaceChildren();issueRoot.replaceChildren();if(!card)return;
  const summary=el('div',undefined,'fr-summary-list');
@@ -200,7 +200,10 @@ function updateUI(){
  $('fr-logs').disabled=busy||stale||!result||!selected.size;
  $('fr-select-all').disabled=busy||stale||!result;$('fr-deselect-all').disabled=busy||!selected.size;
  for(const b of dialog.querySelectorAll('[data-fr-boundary=true]'))b.disabled=true;
- const notice=$('fr-draft-notice');notice.hidden=!card||!(card.unresolved||sourceDirty||stale);notice.textContent=[card?.unresolved?'미해결 조건: '+card.unresolved:'',sourceDirty?'입력 텍스트가 수정되었습니다. 현재 구조화 조건에는 자동 적용되지 않습니다.':'',stale?'시험카드가 수정되어 이전 결과는 참고용입니다. 분석을 다시 실행하세요.':''].filter(Boolean).join('\n');
+ for(const b of dialog.querySelectorAll('[data-fr-group]'))b.disabled=busy||jsonDirty;
+ for(const n of $('fr-editor').querySelectorAll('button,input,textarea,select'))n.disabled=busy||jsonDirty||n.dataset.frBoundary==='true';
+ if(card&&group!=='meta'){for(const b of $('fr-editor').querySelectorAll('[data-fr-item-index]')){const i=Number(b.dataset.frItemIndex),r=card[group][i];if(r){b.textContent=itemLabel(group,r,i);b.title=b.textContent;}}const h=$('fr-item-heading'),r=card[group][activeItem[group]];if(h&&r)h.textContent=itemLabel(group,r,activeItem[group]);}
+ const notice=$('fr-draft-notice');notice.hidden=!card||!(card.unresolved||sourceDirty||stale||jsonDirty);notice.textContent=[card?.unresolved?'미해결 조건: '+card.unresolved:'',sourceDirty?'입력 텍스트가 수정되었습니다. 현재 구조화 조건에는 자동 적용되지 않습니다.':'',stale?'시험카드가 수정되어 이전 결과는 참고용입니다. 분석을 다시 실행하세요.':'',jsonDirty?'JSON을 편집 중입니다. 적용 또는 편집 취소 후 일반 입력을 계속하세요.':''].filter(Boolean).join('\n');
 }
 function goStep(next){
  if(busy||!steps.includes(next)||(next==='builder'||next==='review')&&!card||next==='results'&&!result)return;
@@ -223,7 +226,26 @@ function resetResult(){job=null;result=null;stale=false;selected.clear();report=
 
 async function open(){if(busy)return;dialog.showModal();setBusy(true);let changed=false;try{const d=await api('channels');changed=epoch!==null&&epoch!==d.epoch;if(changed){resetResult();$('fr-confirm').checked=false;selectedNames.clear();}epoch=d.epoch;names=d.channels;selectedNames=new Set([...selectedNames].filter(x=>names.includes(x)));if(typeof charts!=='undefined')for(const c of charts)for(const n of c.parameters||[])if(names.includes(n))selectedNames.add(n);renderChannels();status('DB 채널 '+names.length+'개. '+(changed?'새 비행 데이터에 시험카드를 다시 확인하세요.':'시험조건을 입력하세요.'));}catch(e){status(e.message);}finally{setBusy(false);goStep(changed&&card?'builder':step==='results'&&!result?'source':step);}}
 $('flight-review-open').onclick=open;$('fr-close').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('keydown',e=>e.stopPropagation());
-function useCard(value){if(!value||typeof value!=='object'||Array.isArray(value))throw Error('JSON object required');const normalized={...defaultCard(),...value};for(const k of ['points','phases','limits','monitors']){if(!Array.isArray(normalized[k])||normalized[k].length>40||normalized[k].some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('Invalid '+k);for(const row of normalized[k]){if(k==='points'||k==='phases'){if(!Array.isArray(row.conditions)||row.conditions.length>20||row.conditions.some(x=>!x||typeof x!=='object'))throw Error('Invalid conditions');}if(k==='limits'){row.when=row.when||[];if(!Array.isArray(row.when)||row.when.length>20||row.when.some(x=>!x||typeof x!=='object'))throw Error('Invalid when');}}}card=normalized;sourceDirty=false;activeItem={points:0,limits:0,monitors:0,phases:0};group=card.points.length?'points':card.limits.length?'limits':card.monitors.length?'monitors':card.phases.length?'phases':'meta';invalidate();renderEditor();}
+function useCard(value){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('시험카드는 JSON 객체여야 합니다.');
+ const normalized={...defaultCard(),...clone(value)};
+ for(const key of ['title','revision','aircraft','notes','unresolved'])if(typeof normalized[key]!=='string')throw Error(key+'는 텍스트여야 합니다.');
+ const checkRows=(list,maximum,label)=>{if(!Array.isArray(list)||list.length>maximum||list.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error(label+' 항목 형식을 확인하세요.');};
+ const readConditions=(list,label)=>{checkRows(list,20,label);return list.map(c=>({...condition(),...c}));};
+ for(const k of ['points','phases','limits','monitors']){
+  checkRows(normalized[k],k==='phases'?20:40,k);
+  normalized[k]=normalized[k].map(row=>{
+   if(k==='points'||k==='phases'){
+    const r={...point(),...row};
+    r.conditions=readConditions(row.conditions,'검색 조건');
+    if(!Array.isArray(r.evaluation_limit_ids)||r.evaluation_limit_ids.some(id=>typeof id!=='string'))throw Error('평가 제한값 연결 형식을 확인하세요.');
+    return r;
+   }
+   if(k==='limits'){const r={...limit(),...row};r.when=readConditions(r.when,'적용 조건');return r;}
+   return {...monitor(),...row};
+  });
+ }
+ card=normalized;sourceDirty=false;activeItem={points:0,limits:0,monitors:0,phases:0};group=card.points.length?'points':card.limits.length?'limits':card.monitors.length?'monitors':card.phases.length?'phases':'meta';invalidate();renderEditor();}
 function startManual(behavior=false){if(card&&!confirm('현재 시험카드를 새 카드로 교체할까요?'))return;const initial=behavior?{...limit(),id:'LIM-01'}:{...point(),id:'TP-01'};useCard({...defaultCard(),title:behavior?'기체 거동 검토':'새 시험카드',...(behavior?{limits:[initial]}:{points:[initial]})});goStep('builder');status('기본 정보와 필요한 조건을 작성하세요. 물리적 수치는 자동으로 입력하지 않습니다.');}
 $('fr-template').onclick=()=>startManual();
 $('fr-monitor-start').onclick=()=>startManual(true);
@@ -235,7 +257,7 @@ $('fr-apply-json').onclick=()=>{try{useCard(parse($('fr-json').value));status('J
 $('fr-extract').onclick=async()=>{if(busy)return;const source=$('fr-source').value.trim();if(!source){status('시험계획 텍스트를 입력하세요.');return;}for(const n of names)if(n&&source.includes(n))selectedNames.add(n);if(!selectedNames.size&&names.length<=300)for(const n of names)selectedNames.add(n);renderChannels();const chosen=[...selectedNames];if(!chosen.length){status('AI에 제공할 정확한 DB 채널을 선택하세요. 현재 차트 또는 텍스트 채널 추가를 사용할 수 있습니다.');return;}if(chosen.length>300){status('AI 추출용 채널은 300개 이하로 선택하세요.');return;}if(card&&!confirm('AI가 새 시험카드 초안을 생성하여 현재 카드를 교체합니다. 계속할까요?'))return;let extracted=false;setBusy(true);stopping=false;try{
  const s=await authorize('시험카드 텍스트와 선택한 DB 채널명 '+chosen.length+'개를 AI 서버에 전송합니다. 원본 샘플 및 이미지는 보내지 않습니다.');status('시험조건 초안 생성 중…');const d=await ai(s,'extract',JSON.stringify({test_card_text:source,exact_channels:chosen}));if(stopping)return;if(d.finish_reason==='length')throw Error('AI 출력 제한 도달. 시험카드를 나누어 입력하세요.');useCard(parse(d.text));extracted=true;status('AI 초안 생성 완료. 미해결 조건·단위·숫자·채널명과 제한값 출처를 직접 확인하세요.');}catch(e){status('초안 생성 실패: '+e.message+' · 직접 입력 또는 JSON을 사용하세요.');}finally{setBusy(false);if(extracted)goStep('builder');}};
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
-$('fr-save-card').onclick=()=>{if(card)download('flight-test-card.json',JSON.stringify(card,null,2),'application/json');else status('저장할 시험카드가 없습니다.');};
+$('fr-save-card').onclick=()=>{if(card&&!jsonDirty)download('flight-test-card.json',JSON.stringify(card,null,2),'application/json');else status(jsonDirty?'JSON을 적용하거나 편집 취소 후 저장하세요.':'저장할 시험카드가 없습니다.');};
 $('fr-load-card').onclick=()=>$('fr-card-file').click();$('fr-card-file').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>1024*1024)throw Error('JSON 최대 1 MiB');if(card&&!confirm('현재 카드를 불러온 카드로 교체할까요?'))return;useCard(parse(await f.text()));goStep('builder');status('시험카드 불러오기 · 채널 및 단위 확인 필요');}catch(e){status(e.message);}finally{$('fr-card-file').value='';}};
 $('fr-validate').onclick=async()=>{if(!card)return;setBusy(true);try{await api('validate',card);status('서버 입력 검증 완료. 승인된 조건과 단위는 사용자 확인 필요.');}catch(e){status(e.message);}finally{setBusy(false);}};
 function val(id){const s=$(id).value.trim();return s===''?null:Number(s);}

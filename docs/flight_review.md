@@ -10,3 +10,7 @@ Open Parameters → ANALYSIS → Flight Review. The workspace uses four steps: p
 6. No new runtime packages. The current Windows build includes NumPy/SciPy/Matplotlib/Pillow/OpenAI SDK. Real Nemotron endpoint and Windows/browser acceptance must be validated. Synthetic browser test exercises prompt extraction, candidate/evaluation table, explicit Time Log registration, and text-only AI investigation with mocked APIs. No real aircraft data is included.
 
 Deferred: full Excel card editor/import, independent Aircraft Profile and role/limit catalog, optimized sequence assignment, dynamic maneuver/rotor order analysis, baseline-condition matching, time-dependent rating rules, rolling RMS overlap, streaming for multi-million sample channels, numeric claim-level automatic verification and complete legacy Vision refactor. This is an initial usable implementation, not completion of every roadmap item.
+
+### Guided editor validation
+
+The target/tolerance helper converts to inclusive lower/upper bounds only after editing; switching the view does not change existing bounds. Duplicate creates a distinct point ID and copies common rules, including evaluation links. Reordering changes the planned point order. Local checks identify incomplete fields and link back to their editor; server validation remains authoritative. Advanced JSON editing locks regular inputs until applied or cancelled. No approved limits or physical test values are assumed. A changed test card disables investigation and Time Log actions against the previous result until reanalysis.

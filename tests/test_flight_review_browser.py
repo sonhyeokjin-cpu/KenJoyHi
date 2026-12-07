@@ -78,6 +78,18 @@ def main():
             page.locator('#fr-extract').click()
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('AI 초안 생성 완료')")
             assert page.locator('#fr-editor').get_by_text('시험점 (Test Points)',exact=True).count()>0
+            # Convert the range editor to target/tolerance without changing the card.
+            page.get_by_role('button',name='목표값 ± 허용오차로 입력').click()
+            assert page.get_by_label('목표값',exact=True).input_value()=='100'
+            assert page.get_by_label('± 허용오차',exact=True).input_value()=='2'
+            page.get_by_role('button',name='하한 / 상한으로 입력').click()
+            assert page.get_by_label('하한',exact=True).input_value()=='98'
+            # Clone and reorder a test point, then remove only the clone.
+            page.get_by_role('button',name='복제',exact=True).click()
+            assert page.locator('#fr-count-points').text_content()=='2'
+            page.get_by_role('button',name='← 순서',exact=True).click()
+            page.get_by_role('button',name='항목 삭제',exact=True).click()
+            assert page.locator('#fr-count-points').text_content()=='1'
             page.locator('#fr-next').click()
             assert page.locator('#fr-run').is_disabled()
             page.locator('#fr-confirm').check()
@@ -94,6 +106,11 @@ def main():
             assert [b['stage'] for path,b in requests if path=='ai/flight-review']==['extract','plan','report']
             assert any(path.endswith('/tool') and b['action']=='statistics' for path,b in requests)
             assert any(path.endswith('/logs') and b['ids']==['P1-1'] for path,b in requests)
+            page.locator('[data-fr-step=builder]').click()
+            page.get_by_label('시험점 설명',exact=True).fill('Edited point')
+            page.locator('[data-fr-step=results]').click()
+            assert page.locator('#fr-ai').is_disabled()
+            assert page.locator('#fr-result').get_by_text('아래는 이전 분석 결과입니다.',exact=False).count()>0
             browser.close()
     finally:server.shutdown()
 
