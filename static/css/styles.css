@@ -3206,7 +3206,7 @@ th {
 #fft-chart canvas.spectrogram-canvas {display:block;width:100%;height:auto;}
 
 /* Chart Layout: only the plot workspace scrolls; toolbars and sidebar stay fixed. */
-#plot-area.chart-layout-scroll {overflow-y: scroll; overflow-x:hidden; align-content:start;}
+#plot-area.chart-layout-scroll {overflow-y: scroll; overflow-x:hidden; align-content:start;overflow-anchor:none;}
 #alignment-toolbar-group {flex-wrap:nowrap;}
 #chart-layout-mode {cursor:pointer;}
 
@@ -3284,5 +3284,5 @@ th {
 .chart-container.chart-tiny .chart-readout {min-height:19px;}
 .chart-container .readout-strip {height:auto;flex-wrap:wrap;overflow:visible;white-space:normal;align-content:flex-start;}
 .chart-container .readout-time {flex:0 1 13ch;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;line-height:1.25;}
-.chart-container .readout-value {display:inline-block;width:11ch;text-align:right;white-space:nowrap;}
+.chart-container .readout-value {display:inline-block;width:10ch;text-align:right;white-space:nowrap;}
 .chart-container .chart-readout .readout-chip {max-width:100%;min-height:15px;}
