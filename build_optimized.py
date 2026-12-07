@@ -64,6 +64,7 @@ REQUIRED_FILES = (
     "backend/ai_analysis.py",
     "backend/flight_review.py",
     "backend/streaming_engine.py",
+    "backend/tool_registry.py",
     "backend/flight_review_api.py",
     "static/js/flight-review.js",
     "static/css/flight-review.css",

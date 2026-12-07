@@ -14,3 +14,7 @@ Deferred: full Excel card editor/import, independent Aircraft Profile and role/l
 ### Guided editor validation
 
 The target/tolerance helper converts to inclusive lower/upper bounds only after editing; switching the view does not change existing bounds. Duplicate creates a distinct point ID and copies common rules, including evaluation links. Reordering changes the planned point order. Local checks identify incomplete fields and link back to their editor; server validation remains authoritative. Advanced JSON editing locks regular inputs until applied or cancelled. No approved limits or physical test values are assumed. A changed test card disables investigation and Time Log actions against the previous result until reanalysis.
+
+### Shared review tools and evidence
+
+Existing tools and the additional read-only search/context/retained interval lookup/batch statistics/compare/event inspection use one validated registry. Lookup searches retained results only, reports omissions, and never searches an unapproved time range. Batch max four channels by two evidence IDs. Tool statistics stream native samples; PSD and capture remain bounded. Tool ledger is job-scoped, available via the ledger endpoint; evidence IDs can navigate to the original chart after dataset validation. Results are paged locally; details remain subject to existing retention limits.
