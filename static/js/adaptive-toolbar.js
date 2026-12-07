@@ -7,7 +7,7 @@ const control=(text,fn)=>{const b=node('button',text,'wl-command');b.type='butto
 const groups={
  signal:['fft','lpf','bpf','ma','rms'],
  engineering:['scatter','rotor','derived'],
- flight:['review','setlog','movelog','timeline'],
+ flight:['review','event','setlog','movelog','timeline'],
  data:['compare','diagnostics','unit','bit'],
  view:['workspace','layout','alignment'],
  ai:['ai']
@@ -24,6 +24,7 @@ const specs={
  scatter:['Scatter','산점도 두 채널','scatter-btn','Alt+5'],
  rotor:['Rotor / Helicopter','로터 헬기 회전 하중','rotor-launch'],
  derived:['New Derived','파생 파라미터 수식','derived-para-btn'],
+ event:['Event Finder','이벤트 찾기 복수 조건 구간 검색','diagnostics-launch'],
  review:['Flight Review','시험카드 시험점 비행시험','flight-review-open'],
  setlog:['Set Log','타임 로그 등록','time-segment-btn'],
  movelog:['Move to Log','로그 이동 수정 삭제','time-segment-btn'],
@@ -50,6 +51,7 @@ function invoke(id){
  if(id==='timeline'){toggleTimeline();return;}
  if(['layout','alignment'].includes(id)){openMenu($('wl-group-view'),'view');return;}
  if(['lpf','bpf','ma','rms'].includes(id)){document.querySelector('[data-filter='+id+']')?.click();return;}
+ if(id==='event'){current(id)?.click();document.querySelector('[data-diagnostic-tab=event]')?.click();return;}
  if(id==='derived'){$('new-derived-action')?.click();return;}
  if(id==='setlog'||id==='movelog'){document.querySelector('[data-segment='+(id==='setlog'?'set':'select')+']')?.click();return;}
  current(id)?.click();
@@ -60,7 +62,7 @@ function proxy(id,compact=false){const b=control(specs[id][0],()=>invoke(id));b.
 function renderFavorites(){favoriteBox.replaceChildren(...favorites.map(id=>proxy(id,true)));}
 function selectProxy(id){const source=current(id),wrap=node('label',undefined,'wl-menu-select');wrap.append(node('span',specs[id][0]));if(!source)return wrap;const s=source.cloneNode(true);s.removeAttribute('id');s.value=source.value;s.setAttribute('aria-label',specs[id][0]);s.onchange=()=>{source.value=s.value;source.dispatchEvent(new Event('change',{bubbles:true}));};wrap.append(s);return wrap;}
 function entry(id){if(['layout','alignment'].includes(id))return selectProxy(id);const row=node('div',undefined,'wl-menu-row'),b=proxy(id);const caption=node('small',reason(id)||specs[id][1]);b.replaceChildren(node('strong',specs[id][0]),caption);if(specs[id][3])b.append(node('kbd',specs[id][3]));row.append(b);if(!primary.includes(id)){const star=control(favorites.includes(id)?'★':'☆',()=>pin(id));star.classList.add('wl-star');star.setAttribute('aria-label',(favorites.includes(id)?'Unpin ':'Pin ')+specs[id][0]);star.setAttribute('aria-pressed',String(favorites.includes(id)));star.title='즐겨찾기 · 최대 4개';row.append(star);}return row;}
-function suggested(){const ids=typeof selectedCharts==='undefined'?[]:selectedCharts;const selected=typeof charts==='undefined'?[]:charts.filter(c=>ids.includes(c.id));return selected.length===1?['minmax','fft','lpf','setlog']:selected.length===2?['scatter','compare','setlog']:['review','diagnostics','compare'];}
+function suggested(){const ids=typeof selectedCharts==='undefined'?[]:selectedCharts;const selected=typeof charts==='undefined'?[]:charts.filter(c=>ids.includes(c.id));return selected.length===1?['minmax','fft','lpf','setlog']:selected.length===2?['scatter','compare','setlog']:['review','event','compare'];}
 function renderMenu(group){if(!group)return;menu.replaceChildren();const section=(label,ids)=>{menu.append(node('div',label,'wl-menu-title'));for(const id of ids)menu.append(entry(id));};
  if(group==='more'){const rec=suggested();section('현재 작업에 적합한 도구',rec);for(const [g,ids] of Object.entries(groups)){const rest=ids.filter(id=>!rec.includes(id));if(rest.length)section(titles[g],rest);}const basic=['add','undo','minmax'].filter(id=>!rec.includes(id));if(basic.length)section('기본 명령',basic);}
  else if(group==='context')section('현재 작업에 적합한 도구',suggested());
@@ -71,7 +73,7 @@ function openMenu(b,g){if(!b)return;if(anchor===b&&!menu.hidden){closeMenu();ret
 function closeMenu(){if(anchor)anchor.setAttribute('aria-expanded','false');anchor=null;activeGroup='';if(menu)menu.hidden=true;}
 function refresh(){if(!strip)return;for(const b of strip.querySelectorAll('[data-wl-command]')){const id=b.dataset.wlCommand;b.disabled=!enabled(id);b.title=reason(id)||specs[id][1];}contextBox.textContent=typeof selectedCharts!=='undefined'&&selectedCharts.length?selectedCharts.length+' selected ▾':'Context ▾';if(activeGroup==='context')renderMenu('context');}
 function fit(){
- if(!strip)return;const w=toolbar.clientWidth;
+ if(!strip||!toolbar.clientWidth)return;const w=toolbar.clientWidth;
  strip.classList.toggle('wl-compact',w<1100);strip.classList.toggle('wl-narrow',w<780);strip.classList.toggle('wl-tiny',w<480);
  // Keep original min/max toggle visible; overflow menu contains every command.
  for(const id of primary){const n=current(id);if(n)n.classList.toggle('wl-overflowed',!fixed.has(id)&&w<(id==='review'?560:id==='ai'?680:820));}
@@ -124,6 +126,7 @@ function init(){
  palette=node('dialog',undefined,'wl-command-palette');palette.setAttribute('aria-label','Command Palette');const heading=node('div',undefined,'wl-palette-head');heading.append(node('strong','Command Palette'),control('×',()=>palette.close()));search=node('input');search.type='search';search.placeholder='기능명 또는 한글 검색어';search.setAttribute('aria-label','Search commands');list=node('div',undefined,'wl-palette-list');palette.append(heading,search,list);document.body.append(palette);search.oninput=renderPalette;
  search.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();list.querySelector('button:not(:disabled),select')?.focus();}if(e.key==='Enter'){const b=list.querySelector('[data-wl-command]:not(:disabled)');if(b){e.preventDefault();b.click();}}};
  list.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp'].includes(e.key))return;const els=[...list.querySelectorAll('button:not(:disabled),select')],i=els.indexOf(document.activeElement);if(i<0)return;e.preventDefault();(els[i+(e.key==='ArrowDown'?1:-1)]||search).focus();});
+ window.addEventListener('keydown',e=>{if(e.key==='Escape'&&palette.open){e.preventDefault();e.stopImmediatePropagation();palette.close();$('wl-command-open')?.focus();}},true);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){const b=anchor;closeMenu();b?.focus();}if(e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')&&!e.target.closest?.('input,textarea,select,[contenteditable],.monaco-editor')){e.preventDefault();openPalette();}});
  document.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!anchor?.contains(e.target))closeMenu();});
  window.addEventListener('resize',fit);

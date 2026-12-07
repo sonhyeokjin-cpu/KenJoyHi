@@ -22,6 +22,7 @@ def main():
             page.get_by_label('Search commands').fill('로터')
             assert page.locator('.wl-palette-list').get_by_text('Rotor / Helicopter',exact=True).count()==1
             page.keyboard.press('Escape')
+            page.wait_for_function("!document.querySelector('.wl-command-palette').open")
             page.locator('#wl-group-more').click()
             assert page.locator('.wl-command-menu').get_by_text('Flight Review',exact=True).count()==1
             page.locator('.wl-command-menu').get_by_role('button',name='Pin Rotor / Helicopter',exact=True).click()

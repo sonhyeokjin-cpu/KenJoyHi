@@ -115,6 +115,9 @@ class FlightReview(unittest.TestCase):
             self.assertEqual(post('job/'+job+'/tool',dict(action='find_exceedances',query='TQ')).json['total_matches'],1)
             self.assertEqual(len(get('job/'+job+'/ledger').json['records']),3)
             self.assertEqual(get('job/'+job+'/evidence/P1-1').json['start'],2)
+            archive=get('job/'+job+'/archive').json
+            self.assertEqual(archive['total'],2)
+            self.assertEqual(len(archive['rows']),2)
             self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],confirmed=True)).status_code,200)
             with closing(sqlite3.connect(path)) as conn:
                 self.assertEqual(conn.execute('SELECT COUNT(*) FROM time_segments').fetchone()[0],1)
