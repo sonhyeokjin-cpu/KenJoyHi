@@ -67,6 +67,8 @@ REQUIRED_FILES = (
     "backend/tool_registry.py",
     "backend/flight_review_api.py",
     "static/js/flight-review.js",
+    "static/js/adaptive-toolbar.js",
+    "static/css/adaptive-toolbar.css",
     "static/css/flight-review.css",
     "docs/flight_review.md",
     "static/js/ai-analysis.js",

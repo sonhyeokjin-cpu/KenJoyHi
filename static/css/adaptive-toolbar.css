@@ -1,0 +1,46 @@
+/* One-line command bar, using the existing WaveLab palette. */
+.app-container .toolbar.wl-adaptive-ready{display:flex;flex-wrap:nowrap!important;height:auto;min-height:40px;padding:3px 7px;overflow:visible}
+.wl-command-shelf{display:none!important}
+.wl-adaptive-toolbar{display:flex;align-items:center;gap:6px;min-width:0;width:100%;white-space:nowrap}
+.wl-direct,.wl-groups,.wl-favorites{display:flex;align-items:center;gap:4px;flex:none}
+.wl-favorites:empty{display:none}
+.wl-direct .btn,.wl-command{border:1px solid #c5d4df;border-radius:5px;background:#fff;color:#34536c;font:600 12px/1.4 'Segoe UI','Malgun Gothic',sans-serif;padding:6px 9px;white-space:nowrap;cursor:pointer}
+.wl-command:hover:not(:disabled),.wl-command[aria-expanded=true]{background:#e2eef7;border-color:#8bb7d0}
+.wl-command:disabled{opacity:.48;cursor:default}
+.wl-command:focus-visible,.wl-command-menu select:focus-visible,.wl-command-palette input:focus-visible{outline:2px solid #3184b7;outline-offset:2px}
+.wl-direct #minMaxBtn{display:inline-flex;align-items:center;gap:5px}
+.wl-direct #ai-analysis-btn{color:#12658e}
+.wl-context{margin-left:auto;font-size:11px;color:#607d92;overflow:hidden;text-overflow:ellipsis}
+.wl-adaptive-toolbar .wl-overflowed{display:none!important}
+.wl-compact .wl-command,.wl-compact .wl-direct .btn{padding:5px 6px;font-size:11px}
+.wl-narrow .wl-favorites,.wl-narrow .wl-context{display:none}
+.wl-tiny #wl-command-open{font-size:0;padding:6px}
+.wl-tiny #wl-command-open:before{content:'⌕';font-size:16px}
+.wl-command-menu,.wl-command-palette{background:#fff;color:#28475e;border:1px solid #aebfce;border-radius:9px;box-shadow:0 12px 36px #18344d33;font:13px/1.45 'Segoe UI','Malgun Gothic',sans-serif}
+.wl-command-menu{position:fixed;z-index:1100;width:min(340px,calc(100vw - 16px));max-height:min(560px,70vh);overflow:auto;padding:7px;animation:wl-menu-in .13s ease-out}
+.wl-command-menu[hidden],.wl-timeline[hidden]{display:none!important}
+.wl-menu-title{padding:7px 9px;font-size:10px;font-weight:700;letter-spacing:.05em;color:#5c7a90;text-transform:uppercase;border-bottom:1px solid #e0e8ef}
+.wl-menu-row{display:flex;gap:4px;align-items:center;margin:2px 0}
+.wl-menu-row>.wl-command:first-child{flex:1;min-width:0;position:relative;text-align:left;white-space:normal;border-color:transparent;padding:7px 9px;background:transparent}
+.wl-menu-row>.wl-command:first-child:hover:not(:disabled){background:#eaf3f9}
+.wl-menu-row strong,.wl-menu-row small{display:block}
+.wl-menu-row small{font-weight:400;font-size:11px;color:#627d92;margin-top:2px}
+.wl-menu-row kbd{font-size:10px;color:#687f92}
+.wl-menu-row .wl-star{border:none;color:#9c7632;padding:5px 8px;font-size:17px;background:transparent}
+.wl-menu-select{display:flex;flex-direction:column;gap:3px;padding:8px 9px;font-size:12px;font-weight:600}
+.wl-menu-select select,.wl-timeline select{border:1px solid #bacbda;border-radius:5px;padding:5px;background:white;color:#29475f}
+.wl-command-palette{width:min(550px,92vw);padding:13px;max-height:75vh}
+.wl-command-palette::backdrop{background:#18344b66}
+.wl-palette-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.wl-command-palette input{width:100%;box-sizing:border-box;border:1px solid #b3c8d8;border-radius:6px;padding:10px;color:#28475e;background:white}
+.wl-palette-list{max-height:50vh;overflow:auto;margin-top:7px}
+.wl-timeline{flex:0 0 auto;min-width:0;background:#f5f8fb;border-top:1px solid #c5d4df;padding:5px 10px;box-sizing:border-box;color:#38566e}
+.wl-timeline-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:11px}
+.wl-timeline-head strong{font-size:12px}.wl-timeline-head #wl-timeline-count{margin-left:auto;color:#6a8294}
+.wl-timeline-track{position:relative;height:20px;background:#dbe5ed;border-radius:4px;margin:5px 0;overflow:hidden}
+.wl-timeline-track .wl-timeline-mark{position:absolute;top:2px;height:16px;min-width:3px;border:1px solid #fff8;padding:0;border-radius:2px;background:#4687b3}
+.wl-timeline-track .wl-timeline-mark.point{background:#278c74}.wl-timeline-track .wl-timeline-mark.event{background:#c27e42}
+.wl-timeline-items{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+.wl-timeline-items .wl-command{font-size:10px;padding:3px 6px}
+@keyframes wl-menu-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.wl-command-menu{animation:none}}

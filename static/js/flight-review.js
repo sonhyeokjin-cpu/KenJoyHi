@@ -292,7 +292,7 @@ globalThis.WaveLabReviewEvidence={
  rows:()=>!stale&&result?[...result.points,...result.phases].flatMap(p=>p.candidates).concat(result.events):[],
  range:()=>!stale&&result?result.range:null,
  jump:jumpEvidence,
- clear:()=>{if(result){stale=true;selected.clear();updateUI();}}
+ clear:()=>{if(result){stale=true;selected.clear();updateUI();document.dispatchEvent(new Event('wavelab-review-changed'));}}
 };
 function render(){const root=$('fr-result');root.replaceChildren();dialog.querySelectorAll('[data-fr-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.frTab===tab)));$('fr-log-tools').hidden=!result||!['points','events'].includes(tab);selection();if(!result){root.append(el('p','시험카드 검토 및 원본 수치 분석 결과가 표시됩니다.'));return;}
  if(stale)root.append(el('p','시험카드 또는 분석 설정이 변경되었습니다. 아래는 이전 분석 결과입니다. AI 조사 및 Time Log 등록을 하려면 다시 분석하세요.','fr-warn'));
