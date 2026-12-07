@@ -129,7 +129,40 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             raise ValueError('No samples for '+name)
         return np.concatenate([x[0] for x in chunks]),np.concatenate([x[1] for x in chunks]),digest.hexdigest()
 
+    def profile_scan(conn,p):
+        settings=diagnostics.profile_settings(p)
+        grouped={}
+        for row in settings['conditions']:
+            grouped.setdefault(row['channel'],[]).append(row)
+        if any(name not in channels(conn) for name in grouped):
+            raise ValueError('Select valid channels')
+        combined=None
+        identity=hashlib.sha256()
+        for i,(name,conditions) in enumerate(grouped.items()):
+            if stop.is_set():
+                raise InterruptedError('Cancelled')
+            t,y,digest=raw(conn,name,p)
+            spans=diagnostics.profile_intervals(t,y,conditions,settings['logic'])
+            del t,y
+            identity.update(name.encode('utf-8'));identity.update(digest.encode('ascii'))
+            combined=spans if combined is None else diagnostics.combine_profile_intervals(combined,spans,settings['logic'])
+            with lock:
+                state['progress']=int((i+1)*100/len(grouped))
+        if stop.is_set():
+            raise InterruptedError('Cancelled')
+        if settings['duration'] is not None:
+            combined=combined[(combined[:,1]-combined[:,0])>=settings['duration']]
+        detail=diagnostics.profile_detail(settings)
+        label=settings['profile_name'] or 'Flight Profile'
+        total=len(combined)
+        findings=[dict(type='Event',channel=label,dataset=identity.hexdigest(),start=float(x),end=float(y),
+                       duration=float(y-x),detail=detail,profile=True) for x,y in combined[:MAX_RESULTS]]
+        return dict(quality=[],findings=findings,errors=[],total_findings=total,truncated=total>len(findings),
+                    version=diagnostics.VERSION,profile=settings)
+
     def scan(conn,p):
+        if p['kind']=='event' and 'conditions' in p:
+            return profile_scan(conn,p)
         available=channels(conn)
         chosen=p.get('channels')
         if not isinstance(chosen,list) or not chosen or any(x not in available for x in chosen):
@@ -250,7 +283,12 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
             return jsonify(error='Invalid operation'),400
         # Empty and null numeric fields have identical semantics to omission.
         p={k:v for k,v in p.items() if rotor_analysis.provided(p,k)}
-        if p['kind']=='event':
+        if p['kind']=='event' and 'conditions' in p:
+            try:
+                diagnostics.profile_settings(p)
+            except (TypeError,ValueError) as exc:
+                return jsonify(error=str(exc)),400
+        elif p['kind']=='event':
             if not p.get('operator') or not rotor_analysis.provided(p,'threshold'):
                 return jsonify(error='Select the first comparison and enter its threshold'),400
             second=any(rotor_analysis.provided(p,k) for k in ('other_channel','logic','other_operator','other_threshold','other_max_age'))
@@ -347,7 +385,7 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
                 a,b=f['start']-padding,f['end']+padding
                 if not np.isfinite(a) or not np.isfinite(b) or a>=b:
                     raise ValueError('Set positive padding for a single sample')
-                segments.append((f['channel']+' '+f['type'],a,b))
+                segments.append((f['channel']+' '+str(idx+1).zfill(2) if f.get('profile') else f['channel']+' '+f['type'],a,b))
             ids=save_diagnostic_logs(db_path,segments)
             return jsonify(id=ids[0],undo_token=None,ids=ids,count=len(ids))
         except Exception as exc:
