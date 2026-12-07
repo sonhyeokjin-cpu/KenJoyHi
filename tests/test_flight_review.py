@@ -40,6 +40,11 @@ class FlightReview(unittest.TestCase):
         self.assertEqual(r['events'][0]['duration'],1)
         self.assertEqual(r['events'][0]['related_points'],['TP1'])
         self.assertFalse(r['incomplete'])
+    def test_linked_evaluation_does_not_remove_candidate(self):
+        d=card();d['points'][0]['evaluation_limit_ids']=['TQ']
+        r=f.review(f.normalize_card(d,self.data),self.data,[],0,20)
+        p=r['points'][0];self.assertEqual(p['status'],'candidate')
+        self.assertEqual(p['candidates'][0]['evaluation_status'],'exceedance_observed')
     def test_gap_split_and_unknown(self):
         t=np.r_[np.arange(5.),np.arange(10.,21.)]
         self.data['IAS']=(t,np.full(len(t),100.))
@@ -57,7 +62,7 @@ class FlightReview(unittest.TestCase):
         d=card();d['limits'][0]['when']=[cond('IAS',120,122)]
         r=f.review(f.normalize_card(d,self.data),self.data,[],0,20)
         self.assertEqual(r['limits'][0]['total_events'],0)
-        self.assertEqual(r['limits'][0]['status'],'unknown')
+        self.assertEqual(r['limits'][0]['status'],'not_applicable_observed')
     def test_validate_unknown_and_source(self):
         d=card();d['points'][0]['conditions'][0]['channel']='guess'
         with self.assertRaises(ValueError):f.normalize_card(d,self.data)

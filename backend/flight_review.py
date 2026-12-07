@@ -77,7 +77,8 @@ def normalize_card(card,names):
                 conditions=conditions(r.get('conditions'),names),
                 settle_s=number(r.get('settle_s',0),'stabilization seconds',0,86400),
                 dwell_s=number(r.get('dwell_s'),'minimum acquisition seconds',1e-9,86400,True),
-                max_span_s=number(r.get('max_span_s'),'maximum span',1e-9,86400,True)))
+                max_span_s=number(r.get('max_span_s'),'maximum span',1e-9,86400,True),
+                evaluation_limit_ids=r.get('evaluation_limit_ids',[])))
     seen=set()
     for r in rows(card.get('limits',[]),'limits',40):
         item=named_channels(r)
@@ -93,6 +94,10 @@ def normalize_card(card,names):
                     when=conditions(r['when'],names) if r.get('when') else [],
                     min_duration_s=number(r.get('min_duration_s',0),'minimum exceedance duration',0,86400))
         result['limits'].append(item)
+    for p in result['points']+result['phases']:
+        ids=p['evaluation_limit_ids']
+        if not isinstance(ids,list) or any(not isinstance(i,str) or i not in seen for i in ids) or len(ids)!=len(set(ids)):
+            raise ValueError('Unknown or duplicate evaluation limit ID in '+p['id'])
     seen=set()
     for r in rows(card.get('monitors',[]),'monitors',40):
         item=named_channels(r)
@@ -267,6 +272,9 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 out['order_warnings'].append(dict(previous=name,next=other,reason='Longest candidates overlap; review ambiguity'))
     # Reserve independent event detail budget so candidates cannot hide limit events.
     event_budget=MAX_DETAILS
+    # Cache native coverage/exceedance spans only for limits explicitly linked to test points.
+    evaluations={}
+    linked={i for p in card['points']+card['phases'] for i in p['evaluation_limit_ids']}
     for idx,r in enumerate(card['limits']):
         if stop():raise InterruptedError('Cancelled')
         summary=dict(id=r['id'],channel=r['channel'],unit=r['unit'],source=r['source'],operator=r['operator'],
@@ -276,18 +284,21 @@ def review(card,data,errors,start,end,stop=lambda:False):
             summary['reason']='Missing limit or condition channel';continue
         t,y=data[r['channel']]
         covered=get_spans(data,r,True); event=get_spans(data,r)
+        condition_known=None; applicable=None
         if r['when']:
             applicable=combine(data,r['when'])
             covered=intersection(covered,applicable)
             event=intersection(event,applicable)
             # A condition that is not observed is not proof of non-applicability.
             summary['condition_observed_s']=duration(applicable)
-            summary['condition_known_s']=duration(combine(data,r['when'],True))
+            condition_known=combine(data,r['when'],True)
+            summary['condition_known_s']=duration(condition_known)
         summary['evaluated_span_s']=duration(covered)
         summary['observed_fraction']=min(1.,duration(covered)/(end-start))
         event=event[event[:,1]-event[:,0]>=r['min_duration_s']]
         summary['total_events']=len(event)
-        summary['status']='exceedance_observed' if len(event) else 'none_observed' if len(covered) else 'unknown'
+        if r['id'] in linked:evaluations[r['id']]=(covered,event,applicable,condition_known)
+        summary['status']='exceedance_observed' if len(event) else 'none_observed' if len(covered) else 'not_applicable_observed' if condition_known is not None and summary['condition_known_s']>=(end-start)*.999999 and summary['condition_observed_s']==0 else 'unknown'
         shown=min(len(event),MAX_INTERVALS,event_budget)
         for k,(a,b) in enumerate(event[:shown]):
             a,b=float(a),float(b)
@@ -300,12 +311,38 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 exceedance=None if peak is None else abs(peak-r['threshold']),source=r['source']))
         event_budget-=shown
         out['omitted_details']+=len(event)-shown
+    # Keep condition match independent of linked evaluation observations.
+    for group in ('points','phases'):
+        for p,row in zip(card[group],out[group]):
+            ids=p['evaluation_limit_ids']
+            for candidate in row['candidates']:
+                if stop():raise InterruptedError('Cancelled')
+                results=[]; interval=np.array([[candidate['start'],candidate['end']]])
+                length=candidate['duration']
+                for ident in ids:
+                    if ident not in evaluations:
+                        results.append(dict(id=ident,status='unknown'));continue
+                    covered,events,applicable,known=evaluations[ident]
+                    observed=duration(intersection(interval,covered))
+                    required=length if applicable is None else duration(intersection(interval,applicable))
+                    knowledge=length if known is None else duration(intersection(interval,known))
+                    hits=intersection(interval,events)
+                    status=('exceedance_observed' if len(hits) else
+                        'unknown' if knowledge<length*.999999 or observed<required*.999999 else
+                        'not_applicable_observed' if applicable is not None and required<=0 else 'none_observed')
+                    results.append(dict(id=ident,status=status,observed_s=observed,applicable_s=required,events=len(hits)))
+                if results:
+                    candidate['evaluation']=results
+                    candidate['evaluation_status']=('exceedance_observed' if any(x['status']=='exceedance_observed' for x in results) else
+                        'unknown' if any(x['status']=='unknown' for x in results) else 'none_observed' if any(x['status']=='none_observed' for x in results) else 'not_applicable_observed')
+                else:candidate['evaluation_status']='not_configured'
     for idx,m in enumerate(card['monitors']):
         if stop():raise InterruptedError('Cancelled')
         name=m['channel']; row=dict(channel=name,kind=m['kind'],unit=m['unit'],status='unknown')
         out['monitors'].append(row)
         if name not in data:continue
         row.update(status='observed',statistics=stats(data,name,start,end))
+        if row['statistics']['count']==0:row['status']='unknown'
         if m['kind']!='vibration' or m['window_s'] is None:continue
         t,y=data[name]; gap=gap_policy(t,m['max_gap_s']); w=m['window_s']
         # Non-overlapping windows, strict finite and gap coverage; no synthetic resampling.
@@ -339,7 +376,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
         event['related_points']=[r['id'] for r in out['points'] if any(c['start']<=event['end'] and c['end']>=event['start'] for c in r['candidates'])]
         event['related_phases']=[r['id'] for r in out['phases'] if any(c['start']<=event['end'] and c['end']>=event['start'] for c in r['candidates'])]
     # Do not silently convert incomplete coverage into a pass.
-    out['incomplete']=bool(any(m.get('windows',0)>m.get('evaluated_windows',0) or 'exceeds' in m.get('window_status','') for m in out['monitors']) or errors or out['omitted_details'] or card['unresolved'] or any(r['status'] in ('unknown','duration_unspecified') or r.get('coverage_fraction',0)<.999999 for r in out['points']+out['phases'])
+    out['incomplete']=bool(any(c.get('evaluation_status')=='unknown' for group in ('points','phases') for r in out[group] for c in r['candidates']) or any(m.get('windows',0)>m.get('evaluated_windows',0) or 'exceeds' in m.get('window_status','') for m in out['monitors']) or errors or out['omitted_details'] or card['unresolved'] or any(r['status'] in ('unknown','duration_unspecified') or r.get('coverage_fraction',0)<.999999 for r in out['points']+out['phases'])
                            or any((r.get('condition_known_s',end-start)<(end-start)*.999999 or r.get('evaluated_span_s',0)<r.get('condition_observed_s',end-start)*.999999) for r in out['limits'])
                            or any(r['status']=='unknown' for r in out['limits']+out['monitors']))
     return out
