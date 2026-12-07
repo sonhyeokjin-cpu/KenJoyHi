@@ -1,0 +1,98 @@
+"""Actual template and Flight Review UI with synthetic API responses.
+Standalone Playwright smoke test; no real flight data or AI service.
+"""
+import json
+from pathlib import Path
+from threading import Thread
+from flask import Flask, jsonify, render_template
+from werkzeug.serving import make_server
+
+ROOT=Path(__file__).resolve().parents[1]
+app=Flask(__name__,template_folder=str(ROOT/'templates'),static_folder=str(ROOT/'static'))
+
+@app.get('/')
+def home():
+    return render_template('index.html',monaco_available=False,startup_hd_available=False)
+
+@app.route('/api/<path:name>',methods=['GET','POST','PUT','DELETE'])
+def mock_api(name):
+    if name in ('parameters','time_segments'):return jsonify([])
+    if name=='config/load':return jsonify(config_data=[])
+    return jsonify({})
+
+CARD=dict(version=1,title='Synthetic card',revision='1',aircraft='Demo',notes='',unresolved='',
+          points=[dict(id='TP1',name='Level',settle_s=2,dwell_s=5,max_span_s=None,evaluation_limit_ids=['TQ-LIM'],
+                       conditions=[dict(channel='IAS',unit='kt',operator='between',lower=98,upper=102,max_gap_s=1.1)])],
+          phases=[],limits=[dict(id='TQ-LIM',channel='TQ',unit='%',operator='>',threshold=100,source='Synthetic',
+                                 when=[],min_duration_s=0,max_gap_s=1.1)],monitors=[])
+CANDIDATE=dict(id='P1-1',label='TP1',start=2,end=20,duration=18,status='candidate',
+               evaluation_status='exceedance_observed',
+               evaluation=[dict(id='TQ-LIM',status='exceedance_observed',observed_s=18,applicable_s=18,events=1)],
+               statistics=[dict(channel='IAS',count=19,min=100,max=100,mean=100,ac_rms=0)])
+RESULT=dict(version='flight-review-1',card=CARD,range=[0,20],
+            points=[dict(id='TP1',name='Level',status='candidate',total_candidates=1,candidates=[CANDIDATE],
+                         coverage_s=20,longest_match_s=20)],
+            phases=[],events=[dict(id='L1-1',label='TQ-LIM',kind='limit',channel='TQ',unit='%',start=7,end=8,
+                peak=115,threshold=100,related_points=['TP1'],related_phases=[])],
+            limits=[dict(id='TQ-LIM',channel='TQ',operator='>',threshold=100,unit='%',
+                         status='exceedance_observed',total_events=1,evaluated_span_s=20)],
+            monitors=[],coverage=[dict(channel=n,samples=21,finite=21,first=0,last=20,observed_span_s=20,auto_gap_s=3) for n in ['IAS','TQ']],
+            errors=[],order_warnings=[],omitted_details=0,incomplete=False)
+
+def main():
+    from playwright.sync_api import sync_playwright
+    server=make_server('127.0.0.1',0,app)
+    Thread(target=server.serve_forever,daemon=True).start()
+    try:
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True)
+            page=browser.new_page(viewport={'width':1600,'height':1000},reduced_motion='reduce')
+            requests=[]
+            def mock(route):
+                path=route.request.url.split('/api/',1)[1]
+                body=route.request.post_data_json if route.request.method=='POST' else None
+                requests.append((path,body))
+                if path=='flight-review/session':data={'token':'test'}
+                elif path=='flight-review/channels':data={'epoch':1,'channels':['IAS','TQ']}
+                elif path=='ai/session':data={'token':'ai-test'}
+                elif path=='ai/settings':data={'base_url':'https://example.invalid/v1','model':'synthetic','revision':'test'}
+                elif path=='ai/flight-review':
+                    stage=body['stage']
+                    assert 'image' not in body
+                    data={'text':json.dumps(CARD) if stage=='extract' else json.dumps({'actions':[{'action':'statistics','channel':'IAS','evidence_id':'P1-1'}]}) if stage=='plan' else '## 검토 결과\nP1-1은 시험점 후보입니다.',
+                          'finish_reason':'stop','elapsed_s':0.1,'usage':{'prompt_tokens':20,'completion_tokens':10}}
+                elif path=='flight-review/run':data={'id':'job'}
+                elif path=='flight-review/job/job':data={'status':'completed','progress':100,'elapsed_s':0.2,'result':RESULT}
+                elif path=='flight-review/job/job/evidence':data={'points':RESULT['points'],'limits':RESULT['limits'],'events':RESULT['events'],'monitors':[],'ai_omitted_events':0}
+                elif path=='flight-review/job/job/tool':data={'action':'statistics','channel':'IAS','evidence_ids':['P1-1'],'results':CANDIDATE['statistics'],'elapsed_s':0.01,'cached':False}
+                elif path=='flight-review/job/job/logs':data={'success':True,'count':1}
+                else:raise AssertionError(path)
+                route.fulfill(json=data)
+            page.route('**/api/flight-review/**',mock)
+            page.route('**/api/ai/**',mock)
+            page.on('dialog',lambda dialog:dialog.accept())
+            page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='load')
+            page.evaluate("document.querySelector('[data-tab=plot]').click();document.getElementById('flight-review-open').click()")
+            page.wait_for_function("document.getElementById('fr-status').textContent.includes('DB 채널 2개')")
+            page.locator('#fr-source').fill('TP1: IAS 98~102 kt, 5초 유지, TQ 100% 초과 검토')
+            page.locator('#fr-extract').click()
+            page.wait_for_function("document.getElementById('fr-status').textContent.includes('AI 초안 생성 완료')")
+            assert page.locator('#fr-editor').get_by_text('Test Points',exact=False).count()>0
+            page.locator('#fr-confirm').check()
+            page.locator('#fr-vision').select_option('text')
+            page.locator('#fr-run').click()
+            page.wait_for_function("document.getElementById('fr-status').textContent.includes('수치 분석 완료')")
+            page.locator('[data-fr-tab=points]').click()
+            assert page.locator('#fr-result').get_by_text('exceedance_observed',exact=True).count()>0
+            page.locator('#fr-result input[aria-label="P1-1 선택"]').check()
+            page.locator('#fr-logs').click()
+            page.wait_for_function("document.getElementById('fr-status').textContent.includes('Time Log 등록 완료')")
+            page.locator('#fr-ai').click()
+            page.wait_for_function("document.getElementById('fr-result').textContent.includes('시험점 후보입니다.')")
+            assert [b['stage'] for path,b in requests if path=='ai/flight-review']==['extract','plan','report']
+            assert any(path.endswith('/tool') and b['action']=='statistics' for path,b in requests)
+            assert any(path.endswith('/logs') and b['ids']==['P1-1'] for path,b in requests)
+            browser.close()
+    finally:server.shutdown()
+
+if __name__=='__main__':main()
