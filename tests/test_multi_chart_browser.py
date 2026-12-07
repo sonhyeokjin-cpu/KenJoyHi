@@ -45,6 +45,11 @@ def main():
             page.wait_for_function("charts[0].plot.series.length===11 && charts[0].plot.data[10].length===100")
             assert page.evaluate("charts[0].data.values.length===10")
             assert page.locator('.chart-container').first.locator('.readout-chip').count()==10
+            page.wait_for_function("document.querySelector('.chart-container .readout-value').textContent==='100'")
+            page.evaluate("charts[0].plot.setCursor({left:charts[0].plot.valToPos(4,'x'),top:20})")
+            page.wait_for_function("document.querySelector('.chart-container .readout-time').textContent.startsWith('T ')")
+            page.evaluate("charts[0].plot.setCursor({left:-10,top:-10})")
+            page.wait_for_function("document.querySelector('.chart-container .readout-value').textContent==='100'")
             page.evaluate("document.querySelector('.chart-container [data-mode=dual]').click()")
             assert page.evaluate("charts[0].plot.series[2].scale==='yRight' && !!charts[0].plot.scales.yRight")
             page.evaluate("document.querySelector('.chart-container .readout-chip').click()")
@@ -70,6 +75,7 @@ def main():
             }""")
             page.evaluate("setChartXRange(charts[0],{min:2,max:6})")
             page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6")
+            page.wait_for_function("document.querySelector('.chart-container .readout-value').textContent===Number(charts[0].data.values[0][20]).toLocaleString('en-US',{maximumSignificantDigits:7})")
             for mode in ['overlay','dual','normalized']:
                 page.evaluate("(mode)=>document.querySelector('.chart-container [data-mode='+mode+']').click()",mode)
                 page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6 && Number.isFinite(charts[0].plot.scales.y.min) && charts[0].plot.series[1].idxs[1]>charts[0].plot.series[1].idxs[0]")
