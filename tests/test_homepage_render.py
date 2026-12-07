@@ -35,6 +35,8 @@ class HomepageRenderTests(unittest.TestCase):
                                 self.assertIn(marker, html)
                         self.assertIn('#mrl-dialog .mrl-sheet', html)
                         self.assertIn('js/log-batch.js', html)
+                        self.assertIn('js/multi-chart.js', html)
+                        self.assertLess(html.index('js/multi-chart.js'),html.index('js/main.js'))
                         self.assertIn('js/mrl.js', html)
                         self.assertNotIn('{{ url_for', html)
                         self.assertNotIn('id="cp-trusted"', html)

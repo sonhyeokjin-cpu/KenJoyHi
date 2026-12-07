@@ -216,7 +216,7 @@
         checkRun(snapshot);
         for(const chart of targets){
             setChartXRange(chart,range);
-            if(!chart.manualYScale&&!isFixedScale)chart.plot.setScale('y',{min:null,max:null});
+            if(chart.display?.mode==='normalized')chart.plot.setScale('y',{min:0,max:100});else if(!chart.manualYScale&&!isFixedScale)chart.plot.setScale('y',{min:null,max:null});
             chart.plot.redraw(false,false);
             clearTimeout(chart.statsTimer);
         }
@@ -236,7 +236,7 @@
             if(image.length>1024*1024)image=canvas.toDataURL('image/jpeg',.55);
             if(!image.startsWith('data:image/jpeg;')||image.length>1024*1024)throw Error('Compact screenshot exceeds 1 MiB encoded limit. Narrow the chart view.');
             const metadata=targets.map(c=>({
-                chart:c.id,parameters:c.parameters.slice(),x:plotRange(c,'x'),y:plotRange(c,'y'),
+                chart:c.id,parameters:c.parameters.slice(),display_mode:c.display?.mode||'overlay',series:c.display?.series||[],normalization_bounds:c.normalizationBounds||[],x:plotRange(c,'x'),y:plotRange(c,'y'),...(c.display?.mode==='dual'?{y_right:plotRange(c,'yRight')}:{ }),
                 data_range:c.dataRange,reference_lines:(c.referenceLines||[]).map(l=>({name:l.name,value:l.value})),
                 statistics:c.statisticsEnabled&&c.statistics?.start===range.min&&c.statistics?.end===range.max?c.statistics.results:null
             }));

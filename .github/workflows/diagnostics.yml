@@ -16,6 +16,8 @@ on:
       - 'static/css/styles.css'
       - 'static/js/axis-format.js'
       - 'static/js/main.js'
+      - 'static/js/multi-chart.js'
+      - 'tests/test_multi_chart.js'
       - 'static/js/mrl.js'
       - 'static/js/ai-analysis.js'
       - 'static/js/ai-agent-tools.js'
@@ -50,6 +52,8 @@ on:
       - 'static/css/styles.css'
       - 'static/js/axis-format.js'
       - 'static/js/main.js'
+      - 'static/js/multi-chart.js'
+      - 'tests/test_multi_chart.js'
       - 'static/js/mrl.js'
       - 'static/js/ai-analysis.js'
       - 'static/js/ai-agent-tools.js'
@@ -93,3 +97,4 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_workspace_metadata.py' -v
       - run: node tests/test_log_batch.js
       - run: node tests/test_ui_polish.js
+      - run: node tests/test_multi_chart.js && node tests/test_raw_sample_markers.js

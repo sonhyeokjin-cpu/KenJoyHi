@@ -1,0 +1,75 @@
+"""Browser-level smoke test on actual Flask template, uPlot and CSS.
+No flight data, internet or actual local AI server required.
+"""
+from pathlib import Path
+from threading import Thread
+from flask import Flask, jsonify, render_template
+from werkzeug.serving import make_server
+from playwright.sync_api import sync_playwright
+
+ROOT=Path(__file__).resolve().parents[1]
+app=Flask(__name__,template_folder=str(ROOT/'templates'),static_folder=str(ROOT/'static'))
+
+@app.get('/')
+def home():
+    return render_template('index.html',monaco_available=False,startup_hd_available=False)
+
+@app.route('/api/<path:name>',methods=['GET','POST','PUT','DELETE'])
+def mock_api(name):
+    if name=='parameters' or name=='time_segments':
+        return jsonify([])
+    if name=='config/load':
+        return jsonify(config_data=[])
+    return jsonify({})
+
+def main():
+    server=make_server('127.0.0.1',0,app)
+    thread=Thread(target=server.serve_forever,daemon=True);thread.start()
+    try:
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True)
+            page=browser.new_page(viewport={'width':1600,'height':1000},reduced_motion='reduce')
+            errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+            page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='load')
+            page.wait_for_function("typeof createChart==='function' && typeof WaveLabMultiChart!=='undefined'")
+            page.evaluate("""() => {
+                document.querySelector('[data-tab="plot"]').click();
+                if(!charts.length)createChart();
+                chartLayoutMode='scroll';while(charts.length<12)createChart();
+                const c=charts[0],names=Array.from({length:10},(_,i)=>'CH_'+i);
+                c.parameters=names;
+                const datasets=names.map((_,i)=>({time:Float64Array.from({length:100},(_,j)=>j/10),
+                    value:Float64Array.from({length:100},(_,j)=>(i+1)*100+j*Math.sin(j/8))}));
+                renderChartData(c,names,datasets,{min:0,max:9.9});updateChartTitle(c);updateGridLayout();
+            }""")
+            page.wait_for_function("charts[0].plot.series.length===11 && charts[0].plot.data[10].length===100")
+            assert page.evaluate("charts[0].data.values.length===10")
+            assert page.locator('.chart-container').first.locator('.readout-chip').count()==10
+            page.evaluate("document.querySelector('.chart-container [data-mode=dual]').click()")
+            assert page.evaluate("charts[0].plot.series[2].scale==='yRight' && !!charts[0].plot.scales.yRight")
+            page.evaluate("document.querySelector('.chart-container .readout-chip').click()")
+            assert page.evaluate("charts[0].display.focus==='CH_0' && charts[0].plot.series[1].width===2")
+            page.evaluate("document.querySelector('.chart-container .readout-settings').click()")
+            page.locator('.chart-series-table input[type=color]').first.evaluate("(e)=>{e.value='#123456';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            page.locator('.chart-control-dialog button.primary').click()
+            assert page.evaluate("charts[0].display.series[0].color==='#123456'")
+            page.evaluate("document.querySelector('.chart-container [data-mode=normalized]').click()")
+            assert page.evaluate("charts[0].plot.scales.y.min===0 && charts[0].plot.scales.y.max===100")
+            assert page.evaluate("charts[0].data.values[0][0]===100")
+            assert page.evaluate("charts[0].plot.data[1].every(v=>v===null||(v>=-1e-9&&v<=100+1e-9))")
+            page.wait_for_function("!document.querySelector('.chart-scroll-hint.below').hidden")
+            assert page.evaluate("document.querySelector('.chart-readout').getBoundingClientRect().height<=25")
+            assert page.evaluate("""() => {
+                const a=charts[0].id,b=charts[1].id,dt=new DataTransfer();
+                document.getElementById(a).querySelector('.chart-drag-handle').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,cancelable:true}));
+                document.getElementById(b).dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,cancelable:true}));
+                return charts[0].id===b&&charts[1].id===a;
+            }""")
+            page.evaluate("document.getElementById('plot-area').scrollTop=document.getElementById('plot-area').scrollHeight")
+            page.wait_for_function("!document.querySelector('.chart-scroll-hint.above').hidden && document.querySelector('.chart-scroll-hint.below').hidden")
+            assert not errors,errors
+            browser.close()
+    finally:
+        server.shutdown()
+
+if __name__=='__main__':main()

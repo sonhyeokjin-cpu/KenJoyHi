@@ -20,7 +20,7 @@ function undoScale(scale){
 }
 function captureUndoCharts(){
     return {items:charts.map(c=>({id:c.id,parameters:c.parameters.slice(),x:undoScale(c.plot?.scales?.x),y:undoScale(c.plot?.scales?.y),
-        yAxisFormat:c.yAxisFormat||'auto',manualYScale:c.manualYScale?{...c.manualYScale}:null,initialScale:c.initialScale?{...c.initialScale}:null,
+        display:c.display?JSON.parse(JSON.stringify(c.display)):null,yAxisFormat:c.yAxisFormat||'auto',manualYScale:c.manualYScale?{...c.manualYScale}:null,initialScale:c.initialScale?{...c.initialScale}:null,
         referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
         statsPosition:c.statsPosition?{...c.statsPosition}:null,statisticsEnabled:!!c.statisticsEnabled})),
         selectedChart,selectedCharts:selectedCharts.slice()};
@@ -46,6 +46,8 @@ async function restoreUndoCharts(state){
         if(!c){createChart(item.id);c=charts.find(x=>x.id===item.id);}
         cancelUndoChartTimers(c);
         const changed=JSON.stringify(c.parameters)!==JSON.stringify(item.parameters);
+        const displayChanged=!!item.display&&JSON.stringify(c.display)!==JSON.stringify(item.display);
+        if(item.display)c.display=WaveLabMultiChart.sanitize(item.display,item.parameters);
         c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
         c.statsPosition=item.statsPosition;c.statisticsEnabled=item.statisticsEnabled;
         c.yAxisFormat=item.yAxisFormat||'auto';c.manualYScale=item.manualYScale;c.initialScale=item.initialScale;
@@ -59,8 +61,10 @@ async function restoreUndoCharts(state){
         }else if(c.parameters.length&&item.x&&!rangeContains(c.dataRange,item.x)){
             await updateChartData(c.id,c.parameters,item.x.min,item.x.max,true);
         }
+        if(c.display&&(displayChanged||changed)&&c.displaySignature!==JSON.stringify(c.display))rebuildChartDisplay(c);
         if(item.x)setChartXRange(c,item.x);
-        if(item.manualYScale)c.plot.setScale('y',item.manualYScale);
+        if(c.display?.mode==='normalized')c.plot.setScale('y',{min:0,max:100});
+        else if(item.manualYScale)c.plot.setScale('y',item.manualYScale);
         else if(isFixedScale&&item.y)c.plot.setScale('y',item.y);
         else refreshReferenceAutoScale(c);
         updateChartTitle(c);if(c.parameters.length)queueStatisticsRefresh(c);c.plot.redraw(false,true);
@@ -120,6 +124,7 @@ function workspaceUndoKey(e){
 }
 
 let draggedChartId = null;
+let scrollHints=null;
 let selectedChart = null;
 let selectedCharts = [];  // 여러 차트 선택을 위한 배열
 let charts = [];
@@ -311,10 +316,12 @@ function placeReferenceLabel(x, w, lineY, bounds, occupied, px) {
 }
 function drawReferenceLines(plot, chart, labelRows, px) {
     const {left,top,width,height} = plot.bbox, ctx = plot.ctx;
-    const lines = chart.referenceLines || [];
+    const lines = [...(chart.referenceLines||[])];
+    lines.push(...profileLinesForAxis(chart,'left'));
+    if(chart.display?.mode==='dual')lines.push(...profileLinesForAxis(chart,'right'));
     const visible=[];
     for (const line of lines) {
-        const y = plot.valToPos(line.value,'y',true);
+        const y = plot.valToPos(line.value,line.axis||'y',true);
         if (!Number.isFinite(y) || y < top || y > top+height) continue;
         ctx.save();
         ctx.strokeStyle=line.color; ctx.lineWidth=1.5*px;
@@ -425,11 +432,13 @@ function referenceAutoRange(min, max, lines, height, px=1) {
 }
 function referenceScaleRange(plot, min, max, chartId) {
     const chart=charts.find(c=>c.id===chartId);
-    const range=referenceAutoRange(min,max,chart?.referenceLines,plot.bbox?.height||plot.height||250,plot.pxRatio||window.devicePixelRatio||1);
+    const lines=chart?.display?[...(chart.referenceLines||[]),...profileLinesForAxis(chart,'left')]:chart?.referenceLines;
+    const range=referenceAutoRange(min,max,lines,plot.bbox?.height||plot.height||250,plot.pxRatio||window.devicePixelRatio||1);
     return range||(min==null||max==null?[null,null]:uPlot.rangeNum(min,max,0.1,true));
 }
 function refreshReferenceAutoScale(chart) {
     if(!chart?.plot)return;
+    if(chart.display){applyDisplayScales(chart);chart.plot.redraw(false,false);return;}
     const config=(window.configData||[]).find(c=>c.parameter_name===chart.parameters[0]);
     const fixed=isFixedScale&&config&&config.lo!=null&&config.hi!=null&&String(config.lo).trim()!==''&&String(config.hi).trim()!==''&&validTimeRange(config.lo,config.hi);
     if(!chart.manualYScale&&!fixed)chart.plot.setScale('y',{min:null,max:null});
@@ -553,7 +562,7 @@ function drawChartAnnotations(plot, chartId, background) {
             ctx.fillText(name, labelX + w / 2, labelY + 9 * px, Math.max(1, w - 8 * px));
         }
     }
-    if (!background) drawReferenceLines(plot,chart,labelRows,px);
+    if (!background&&chart.display?.mode!=='normalized') drawReferenceLines(plot,chart,labelRows,px);
     if (!background && chart.statisticsEnabled && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
         chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
         const stats = chart.statistics.results;
@@ -565,10 +574,13 @@ function drawChartAnnotations(plot, chartId, background) {
             const series = plot.series[seriesIndex];
             const stroke = typeof series?.stroke === 'function' ? series.stroke(plot, seriesIndex) : series?.stroke;
             const color = typeof stroke === 'string' && stroke ? stroke : baseSeriesColors[(seriesIndex - 1) % baseSeriesColors.length];
+            if(chart.display?.series[seriesIndex-1]?.hidden)continue;
             const scale = series?.scale || 'y';
             for (const [time, value, hollow] of [[result.min_time,result.min,true],[result.max_time,result.max,false]]) {
                 if (!Number.isFinite(time) || !Number.isFinite(value)) continue;
-                const x = plot.valToPos(time,'x',true), y = plot.valToPos(value,scale,true);
+                const displayed=chart.display?.mode==='normalized'?WaveLabMultiChart.normalized(value,chart.normalizationBounds?.[seriesIndex-1]):value;
+                if(displayed===null)continue;
+                const x = plot.valToPos(time,'x',true), y = plot.valToPos(displayed,scale,true);
                 if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
                 markers.push({x,y,color,hollow});
             }
@@ -673,7 +685,8 @@ async function showChannelQuality() {
 }
 
 // 기본 라인 색상 (파라미터 시리즈용)
-const baseSeriesColors = ['#2196F3', '#FF5722', '#4CAF50'];
+const baseSeriesColors = WaveLabMultiChart.colors;
+const MAX_CHART_PARAMETERS=WaveLabMultiChart.MAX;
 
 function relativeXOrigin(plot) {
     const minimum = Number(plot?.scales?.x?.min);
@@ -731,9 +744,10 @@ function applyLineTransparencyToAllCharts() {
         for (let i = 1; i < chart.plot.series.length; i++) {
             const seriesDef = chart.plot.series[i];
             if (!seriesDef) continue;
-            seriesDef.alpha = alpha;
+            const a=alpha*(chart.display?.focus&&chart.display.focus!==chart.parameters[i-1]?0.22:1);
+            seriesDef.alpha = a;
             if (typeof chart.plot.setSeries === 'function') {
-                chart.plot.setSeries(i, { alpha });
+                chart.plot.setSeries(i, { alpha:a });
             }
         }
         // 강제 리렌더
@@ -1074,7 +1088,7 @@ document.querySelectorAll('.tab').forEach(tab => {
         const analysisToolbar=document.querySelector('.main-content > .toolbar');
         if(analysisToolbar)analysisToolbar.style.display=codeActive?'none':'';
         if(codeActive){
-            plotArea.style.display='none';
+            plotArea.style.display='none';refreshScrollHints();
             notepadArea.style.display='none';
             document.dispatchEvent(new Event('wavelab-code-tab-open'));
             return;
@@ -1093,7 +1107,7 @@ document.querySelectorAll('.tab').forEach(tab => {
             }
             updateGridLayout();
         } else if (tab.dataset.tab === 'file') {
-            plotArea.style.display = 'none';
+            plotArea.style.display = 'none';refreshScrollHints();
             notepadArea.style.display = 'flex';
         }
     });
@@ -1465,7 +1479,7 @@ function updateGridLayout() {
     plotArea.dataset.chartLayout=chartLayoutMode;
     plotArea.classList.toggle('chart-layout-scroll',scroll);
     if(!scroll)plotArea.scrollTop=0;
-    if(chartCount===0||getComputedStyle(plotArea).display==='none')return;
+    if(chartCount===0||getComputedStyle(plotArea).display==='none'){refreshScrollHints();return;}
 
     const areaStyle = getComputedStyle(plotArea);
     const gap = Number.parseFloat(areaStyle.gap) || 5;
@@ -1490,6 +1504,7 @@ function updateGridLayout() {
             container.style.width = `${chartWidth}px`;
             container.style.height = `${chartHeight}px`;
             container.style.order = idx;
+            container.classList.toggle('chart-compact',chartWidth<340);container.classList.toggle('chart-tiny',chartWidth<245||chartHeight<145);
 
             const containerStyle = getComputedStyle(container);
             const borderLeft = Number.parseFloat(containerStyle.borderLeftWidth) || 0;
@@ -1508,7 +1523,8 @@ function updateGridLayout() {
             // The header is a real grid row, so the plot gets a definite
             // pixel height instead of relying on percentage flex sizing.
             const plotWidth = Math.max(1, Math.floor(containerWidth));
-            const plotHeight = Math.max(1, Math.floor(containerHeight - headerHeight));
+            const footerHeight=container.querySelector('.chart-readout')?.getBoundingClientRect().height||0;
+            const plotHeight = Math.max(1, Math.floor(containerHeight - headerHeight-footerHeight));
             plotElement.style.width = `${plotWidth}px`;
             plotElement.style.height = `${plotHeight}px`;
 
@@ -1528,6 +1544,7 @@ function updateGridLayout() {
         });
     };
 
+    refreshScrollHints();
     const firstViewport = { width: plotArea.clientWidth, height: plotArea.clientHeight };
     resizePlots();
     // Grid track sizes settle on the next frame after changing the inline
@@ -1539,7 +1556,7 @@ function updateGridLayout() {
                     plotArea.clientHeight !== firstViewport.height) {
                 updateGridLayout();
             } else {
-                resizePlots();
+                resizePlots();refreshScrollHints();
             }
         });
     }
@@ -1564,6 +1581,7 @@ function resetPlotArea() {
         plotArea.innerHTML = '';
     }
     
+    refreshScrollHints();
     // Reset selection state
     selectedChart = null;
     selectedCharts = [];
@@ -2032,6 +2050,230 @@ window.addEventListener('resize', () => {
 
 // Chart management
 let chartIdSequence=0;
+// Display-only state is keyed by channel, not by the changing slot index.
+function profileLinesForAxis(chart,axis){
+    if(!isFixedScale||chart.display?.mode==='normalized')return [];
+    const name=chart.display?.mode==='dual'?chart.display.series.find(s=>s.axis===axis)?.name:chart.parameters[0];
+    const cfg=(window.configData||[]).find(c=>c.parameter_name===name);if(!cfg)return [];
+    return Array.from({length:6},(_,i)=>{const v=cfg['line'+(i+1)];return v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))?{value:Number(v),color:safeSegmentColor(cfg['line'+(i+1)+'_color']||'#FF0000'),type:'dashed',showLabel:false,axis:axis==='right'?'yRight':'y'}:null;}).filter(Boolean);
+}
+function applyDisplayScales(chart){
+    if(!chart?.plot)return;
+    if(chart.display?.mode==='normalized'){
+        chart.plot.setScale('y',{min:0,max:100});return;
+    }
+    const cfg=name=>(window.configData||[]).find(c=>c.parameter_name===name);
+    const groups=chart.display?.mode==='dual'?['left','right']:['left'];
+    for(const axis of groups){
+        const name=chart.display?.mode==='dual'?chart.display.series.find(s=>s.axis===axis)?.name:chart.parameters[0];
+        const config=cfg(name),manual=axis==='left'?chart.manualYScale:null;
+        const fixed=isFixedScale&&config&&config.lo!=null&&config.hi!=null&&String(config.lo).trim()!==''&&String(config.hi).trim()!==''?validTimeRange(config.lo,config.hi):null;
+        chart.plot.setScale(axis==='left'?'y':'yRight',manual||fixed||{min:null,max:null});
+    }
+}
+function rebuildChartDisplay(chart,sources=null,range=null,prepared=null){
+    if(!chart?.plot)return;
+    const el=document.getElementById(chart.id)?.querySelector('.chart-plot');
+    if(!el)return;
+    const old=chart.plot,previous=rawSampleSources.get(old),x=range||undoScale(old.scales.x);
+    chart.display=WaveLabMultiChart.sanitize(chart.display,chart.parameters);
+    chart.displaySignature=JSON.stringify(chart.display);
+    const data=(prepared||buildPlotData(chart,chart.data.time,chart.data.values,x)).slice(0,MAX_CHART_PARAMETERS+1);
+    chart.suppressRangeReload=true;
+    try{
+        old.destroy();
+        chart.plot=new uPlot(chartDisplayOptions(chart.id,chart.display,el.clientWidth||old.width,el.clientHeight||old.height),data,el);
+        rawSampleSources.set(chart.plot,sources||previous||[]);
+        installStatisticsPanel(chart);
+        for(let i=1;i<=MAX_CHART_PARAMETERS;i++)chart.plot.setSeries(i,{show:i<=chart.parameters.length&&!chart.display.series[i-1]?.hidden&&finiteValueCount(chart.data.values[i-1])>0});
+        if(x)setChartXRange(chart,x);
+        applyDisplayScales(chart);
+        chart.plot.redraw();
+    }finally{chart.suppressRangeReload=false;}
+    refreshChartChrome(chart);
+}
+function changeChartDisplay(id,edit,label){
+    const chart=charts.find(c=>c.id===id);
+    if(!chart||undoBlocked()||chart.isUpdating)return;
+    const before=captureUndoCharts(),next=WaveLabMultiChart.sanitize(chart.display,chart.parameters);
+    edit(next);chart.display=WaveLabMultiChart.sanitize(next,chart.parameters);
+    if(JSON.stringify(chart.display)===chart.displaySignature)return;
+    rebuildChartDisplay(chart);updateChartTitle(chart);rememberChartUndo(label,before);
+}
+function updateChartReadout(chart,u=chart?.plot){
+    if(!chart||!u||u!==chart.plot)return;
+    const footer=document.getElementById(chart.id)?.querySelector('.chart-readout');
+    if(!footer)return;
+    const index=u.cursor?.idx;
+    const valid=Number.isInteger(index)&&index>=0&&u.data?.[0]?.length>index;
+    const time=footer.querySelector('.readout-time');
+    if(time){time.textContent=valid?'T '+formatCursorTime(u,u.data[0][index]):'T —';time.title=time.textContent;}
+    footer.querySelectorAll('.readout-value').forEach(el=>{
+        const i=Number(el.dataset.index),sample=u.cursor?.idxs?.[i+1]??index;
+        const raw=valid?chart.data.values[i]?.[sample]:null;
+        const formatted=isFiniteChartValue(raw)?Number(raw).toLocaleString('en-US',{maximumSignificantDigits:7}):'—';
+        const plotted=valid?u.data?.[i+1]?.[sample]:null;
+        const norm=chart.display?.mode==='normalized'&&isFiniteChartValue(plotted)?' · '+Number(plotted).toFixed(1)+'%':'';
+        el.textContent=formatted;
+        el.parentElement.title=(chart.parameters[i]||'')+': '+formatted+norm+(isFiniteChartValue(raw)?(isRawSampleAt(u,i+1,sample)?' [Raw]':' [Aligned]'):'')+(chart.displaySampled?' · Envelope display':'');
+    });
+}
+function refreshChartChrome(chart){
+    const tile=document.getElementById(chart.id);if(!tile)return;
+    const footer=tile.querySelector('.chart-readout');if(!footer)return;
+    const display=chart.display;
+    tile.querySelectorAll('.chart-mode-switch button').forEach(b=>{
+        const active=b.dataset.mode===display.mode;
+        b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));b.disabled=!chart.parameters.length;
+    });
+    const key=JSON.stringify(display);
+    if(footer.dataset.state!==key){
+        footer.dataset.state=key;footer.replaceChildren();
+        const time=document.createElement('span');time.className='readout-time';time.textContent='T —';footer.append(time);
+        const strip=document.createElement('div');strip.className='readout-strip';
+        for(const [i,s] of display.series.entries()){
+            const chip=document.createElement('button');chip.type='button';chip.className='readout-chip';chip.style.setProperty('--trace-color',s.color);
+            chip.classList.toggle('focused',s.name===display.focus);chip.classList.toggle('hidden-series',s.hidden);
+            chip.setAttribute('aria-label','Focus '+s.name);chip.setAttribute('aria-pressed',String(s.name===display.focus));
+            const dot=document.createElement('span');dot.className='readout-dot';const value=document.createElement('span');value.className='readout-value';value.dataset.index=i;value.textContent='—';
+            const short=document.createElement('span');short.className='readout-index';short.textContent=String(i+1)+(display.mode==='dual'?(s.axis==='right'?'R':'L'):'');
+            chip.append(dot,short,value);
+            chip.onclick=e=>{e.stopPropagation();changeChartDisplay(chart.id,d=>{d.focus=d.focus===s.name?null:s.name;const row=d.series.find(x=>x.name===s.name);if(row)row.hidden=false;},'Focus series');};
+            chip.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();openSeriesManager(chart);};
+            strip.append(chip);
+        }
+        footer.append(strip);
+        const focus=strip.querySelector('.focused');if(focus)strip.scrollLeft=Math.max(0,focus.offsetLeft-strip.offsetLeft);
+        const settings=document.createElement('button');settings.type='button';settings.className='readout-settings';settings.textContent='⋯';settings.title='Manage series: color, visibility, focus, axis';settings.setAttribute('aria-label',settings.title);
+        settings.disabled=!display.series.length;settings.onclick=e=>{e.stopPropagation();openSeriesManager(chart);};footer.append(settings);
+        const wasHidden=footer.hidden;footer.hidden=!display.series.length;
+        if(wasHidden!==footer.hidden&&typeof requestAnimationFrame==='function')requestAnimationFrame(updateGridLayout);
+    }
+    updateChartReadout(chart);
+}
+function makeChartDialog(title){
+    const dialog=document.createElement('dialog');dialog.className='chart-control-dialog';
+    const head=document.createElement('div');head.className='chart-dialog-head';
+    const h=document.createElement('strong');h.textContent=title;
+    const close=document.createElement('button');close.type='button';close.textContent='×';close.title='Close';close.onclick=()=>dialog.close();head.append(h,close);dialog.append(head);
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.addEventListener('keydown',e=>{if(e.key!=='Escape')e.stopPropagation();});
+    document.body.append(dialog);return dialog;
+}
+function openSeriesManager(chart){
+    if(undoBlocked()||chart.isUpdating||!chart.parameters.length)return;
+    const dialog=makeChartDialog('Series · '+chart.parameters.length+' channels');
+    const note=document.createElement('p');note.className='chart-dialog-note';note.textContent=chart.display.mode==='normalized'?'Display = 0–100% of each channel in the visible interval; raw cursor values and analysis are unchanged. Constant channels = 50%.':'Click a value chip to focus a series. Right axis is used only in Dual Y mode.';dialog.append(note);
+    const state=WaveLabMultiChart.sanitize(chart.display,chart.parameters);
+    const table=document.createElement('div');table.className='chart-series-table';
+    for(const label of ['Parameter','Color','Show','Focus','Axis']){const e=document.createElement('strong');e.textContent=label;table.append(e);}
+    for(const s of state.series){
+        const name=document.createElement('span');name.textContent=s.name;name.title=s.name;
+        const color=document.createElement('input');color.type='color';color.value=s.color;color.setAttribute('aria-label','Color '+s.name);color.oninput=()=>s.color=color.value;
+        const visible=document.createElement('input');visible.type='checkbox';visible.checked=!s.hidden;visible.setAttribute('aria-label','Show '+s.name);visible.onchange=()=>{s.hidden=!visible.checked;if(s.hidden&&state.focus===s.name)state.focus=null;};
+        const focus=document.createElement('input');focus.type='radio';focus.name='series-focus';focus.checked=state.focus===s.name;focus.setAttribute('aria-label','Focus '+s.name);focus.onchange=()=>{state.focus=s.name;s.hidden=false;visible.checked=true;};
+        const axis=document.createElement('select');axis.setAttribute('aria-label','Axis '+s.name);for(const a of ['left','right']){const o=document.createElement('option');o.value=a;o.textContent=a==='left'?'L':'R';axis.append(o);}axis.value=s.axis;axis.disabled=state.mode!=='dual';axis.onchange=()=>s.axis=axis.value;
+        table.append(name,color,visible,focus,axis);
+    }
+    dialog.append(table);
+    const actions=document.createElement('div');actions.className='chart-dialog-actions';
+    const reset=document.createElement('button');reset.type='button';reset.textContent='Clear focus';reset.onclick=()=>{state.focus=null;table.querySelectorAll('input[type=radio]').forEach(x=>x.checked=false);};
+    const apply=document.createElement('button');apply.type='button';apply.textContent='Apply';apply.className='primary';apply.onclick=()=>{changeChartDisplay(chart.id,d=>Object.assign(d,state),'Edit chart series');dialog.close();};
+    actions.append(reset,apply);dialog.append(actions);dialog.showModal();
+}
+function openSwapPicker(id,handle){
+    if(undoBlocked())return;
+    const dialog=makeChartDialog('Swap chart position');
+    for(const [i,c] of charts.entries()){
+        if(c.id===id)continue;
+        const b=document.createElement('button');b.type='button';b.className='chart-swap-choice';b.textContent=(i+1)+' · '+(c.parameters.join(' / ')||'Empty chart');b.onclick=()=>{dialog.close();swapChartPositions(id,c.id);handle.focus();};dialog.append(b);
+    }
+    dialog.showModal();
+}
+function refreshScrollHints(){
+    const area=document.getElementById('plot-area');
+    if(!area)return;
+    if(!scrollHints){
+        scrollHints=['above','below'].map(key=>{const el=document.createElement('div');el.className='chart-scroll-hint '+key;el.hidden=true;document.body.append(el);return el;});
+        area.addEventListener('scroll',refreshScrollHints,{passive:true});
+        area.addEventListener('dragover',e=>{if(!draggedChartId||!area.classList.contains('chart-layout-scroll'))return;const r=area.getBoundingClientRect();if(e.clientY<r.top+45)area.scrollTop-=24;else if(e.clientY>r.bottom-45)area.scrollTop+=24;});
+        window.addEventListener('resize',refreshScrollHints);
+    }
+    const r=area.getBoundingClientRect(),active=area.classList.contains('chart-layout-scroll')&&r.width>0&&r.height>0;
+    const counts=active?WaveLabMultiChart.hiddenCounts(charts.map(c=>document.getElementById(c.id)?.getBoundingClientRect()).filter(Boolean),r):{above:0,below:0};
+    scrollHints.forEach((el,i)=>{const n=i?counts.below:counts.above;el.hidden=!active||!n;if(!el.hidden){el.textContent=(i?'▼ ':'▲ ')+n+' more chart'+(n===1?'':'s');el.style.left=(r.left+r.width/2)+'px';el.style.top=(i?r.bottom-25:r.top+3)+'px';}});
+}
+
+function chartDisplayOptions(chartId,display,width,height){
+    return {
+        width: Math.max(1,width),
+        height: Math.max(1,height),
+        legend:{show:false},
+        title: '',
+        cursor: {
+            show: true,
+            points: {
+                fill: (u, i) => sampleCursorColor(u, i, 'fill'),
+                stroke: (u, i) => sampleCursorColor(u, i, 'stroke')
+            },
+            sync: {
+                key: 'shared',
+            },
+            drag: {
+                setScale: true,
+                x: true,
+                y: false,
+            },
+        },
+        scales: {
+            x: {
+                time: false,
+                auto: false,
+            },
+            ...(display.mode==='dual'?{yRight:{auto:true,range:(u,min,max)=>{const c=charts.find(x=>x.id===chartId);return referenceAutoRange(min,max,c?profileLinesForAxis(c,'right'):[],u.bbox?.height||u.height||250,u.pxRatio||1)||(min==null||max==null?[null,null]:uPlot.rangeNum(min,max,.1,true));}}}:{}),
+            y: {
+                auto: true,
+                range: (u,min,max)=>display.mode==='normalized'?[0,100]:referenceScaleRange(u,min,max,chartId),
+            },
+        },
+        axes: [
+            {
+                scale: 'x',
+                label: '',
+                stroke: '#000',
+                size: 30,
+                labelSize: 0,
+                labelGap: 0,
+                padding: 0,
+                space: () => isIrigTime ? 90 : 50,
+                values: formatXAxisValues
+            },
+            { scale: 'y', label: '', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: 0, labelGap: 0, padding: 0, values: (u,ticks)=>display.mode==='normalized'?ticks.map(v=>v+'%'):WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) },
+            ...(display.mode==='dual'?[{scale:'yRight',side:1,stroke:'#B45309',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat)}]:[])
+        ],
+        series: [
+            { label: 'Time', value: formatCursorTime },
+            ...baseSeriesColors.map((stroke,i) => ({
+                label: display.series[i]?.name||'', stroke: display.series[i]?.color||stroke,
+                scale: display.mode==='dual'&&display.series[i]?.axis==='right'?'yRight':'y',
+                show:!!display.series[i]&&!display.series[i].hidden,
+                width:display.focus===display.series[i]?.name?2:1,
+                alpha:(1-lineAlphaPercent/100)*(display.focus&&display.focus!==display.series[i]?.name?0.22:1),
+                points: { show: false, filter: rawSamplePointIndices },
+                value: formatSampleCursorValue
+            }))
+        ],
+        padding: [5, 5, 3, 5],
+        hooks: {
+            setCursor:[u=>updateChartReadout(charts.find(c=>c.id===chartId),u)],
+            drawClear: [u => drawChartAnnotations(u, chartId, true)],
+            draw: [u => drawChartAnnotations(u, chartId, false)],
+            setScale: [(u, scaleKey) => {
+                if (scaleKey === 'x') { scheduleChartRangeReload(chartId, u); queueStatisticsRefresh(charts.find(c=>c.id===chartId)); }
+            }]
+        }
+    };
+    
+}
 function createChart(restoredId=null) {
     const chartId = restoredId || `chart-${Date.now()}-${++chartIdSequence}`;
     const chartContainer = document.createElement('div');
@@ -2041,11 +2283,10 @@ function createChart(restoredId=null) {
     chartContainer.style.order = charts.length; // order 속성 부여
     
     // 드래그 앤 드롭 속성 및 이벤트 추가
-    chartContainer.setAttribute('draggable', 'true');
-    chartContainer.addEventListener('dragstart', handleDragStart);
+    chartContainer.setAttribute('draggable', 'false');
     chartContainer.addEventListener('dragover', handleDragOver);
     chartContainer.addEventListener('drop', handleDrop);
-    chartContainer.addEventListener('dragend', handleDragEnd);
+    chartContainer.addEventListener('dragleave',e=>{if(!chartContainer.contains(e.relatedTarget))chartContainer.classList.remove('drag-over');});
     
     // Shift 키를 누르고 있을 때는 uPlot 줌/드래그(마우스 드래그) 동작을 막음 (chartElement에만 적용)
     chartContainer.addEventListener('mousedown', function(e) {
@@ -2056,7 +2297,8 @@ function createChart(restoredId=null) {
     }, true);
 
     // Double-click resets every populated chart to the same global range.
-    chartContainer.addEventListener('dblclick', () => {
+    chartContainer.addEventListener('dblclick', e => {
+        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout'))return;
         resetAllChartsToGlobalRange().catch(error => {
             console.error('Unable to reset all chart ranges:', error);
             showNotification('전체 차트 시간축 초기화 실패: ' + error.message, 'error');
@@ -2071,14 +2313,21 @@ function createChart(restoredId=null) {
     chartHeader.className = 'chart-header';
     const dragHandle = document.createElement('span');
     dragHandle.className = 'chart-drag-handle';
-    dragHandle.textContent = '••';
-    dragHandle.title = 'Drag to reorder chart';
+    dragHandle.textContent = '⠿';
+    dragHandle.title = 'Drag onto another chart to swap positions';
+    dragHandle.draggable=true;dragHandle.tabIndex=0;dragHandle.setAttribute('role','button');dragHandle.setAttribute('aria-label','Swap chart: drag or press Enter to select a destination');
+    dragHandle.addEventListener('dragstart',handleDragStart);dragHandle.addEventListener('dragend',handleDragEnd);
+    dragHandle.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();openSwapPicker(chartId,dragHandle);}});
     const channelCount = document.createElement('span');
     channelCount.className = 'chart-channel-count';
     channelCount.textContent = 'EMPTY';
     chartHeader.appendChild(dragHandle);
     chartHeader.appendChild(chartTitle);
-    chartHeader.appendChild(channelCount);
+    const modes=document.createElement('div');modes.className='chart-mode-switch';
+    for(const [mode,label,short] of [['overlay','Overlay','Ov'],['dual','Dual Y','Y'],['normalized','Normalized','Norm']]){
+        const b=document.createElement('button');b.type='button';b.dataset.mode=mode;b.dataset.short=short;b.textContent=label;b.title=label;b.setAttribute('aria-label',label);b.onclick=e=>{e.stopPropagation();changeChartDisplay(chartId,d=>{d.mode=mode;},'Chart display mode');};modes.append(b);
+    }
+    chartHeader.appendChild(modes);chartHeader.appendChild(channelCount);
     
     const chartElement = document.createElement('div');
     chartElement.className = 'chart-plot';
@@ -2087,15 +2336,18 @@ function createChart(restoredId=null) {
     
     chartContainer.appendChild(chartHeader);
     chartContainer.appendChild(chartElement);
+    const readout=document.createElement('div');readout.className='chart-readout';chartContainer.appendChild(readout);
     
     // Add context menu listener for deleting parameters
     chartContainer.addEventListener('contextmenu', (e) => {
+        if(e.target.closest('.chart-readout,.chart-mode-switch,.chart-drag-handle'))return;
         e.preventDefault();
         showContextMenu(e, chartId);
     });
 
     // Add click handler for chart selection
     chartContainer.addEventListener('click', (e) => {
+        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout'))return;
         if (e.ctrlKey) {
             // Ctrl+클릭으로 여러 차트 선택
             if (chartContainer.classList.contains('selected')) {
@@ -2132,75 +2384,9 @@ function createChart(restoredId=null) {
     plotArea.appendChild(chartContainer);
     
     // Create uPlot instance with empty data
-    const opts = {
-        width: chartElement.offsetWidth,
-        height: 250,
-        title: '',
-        cursor: {
-            show: true,
-            points: {
-                fill: (u, i) => sampleCursorColor(u, i, 'fill'),
-                stroke: (u, i) => sampleCursorColor(u, i, 'stroke')
-            },
-            sync: {
-                key: 'shared',
-            },
-            drag: {
-                setScale: true,
-                x: true,
-                y: false,
-            },
-        },
-        scales: {
-            x: {
-                time: false,
-                auto: false,
-            },
-            y: {
-                auto: true,
-                range: (u,min,max)=>referenceScaleRange(u,min,max,chartId),
-            },
-        },
-        axes: [
-            {
-                scale: 'x',
-                label: '',
-                stroke: '#000',
-                size: 30,
-                labelSize: 0,
-                labelGap: 0,
-                padding: 0,
-                space: () => isIrigTime ? 90 : 50,
-                values: formatXAxisValues
-            },
-            { scale: 'y', label: '', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: 0, labelGap: 0, padding: 0, values: (u,ticks)=>WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) }
-        ],
-        series: [
-            { label: 'Time', value: formatCursorTime },
-            ...baseSeriesColors.map(stroke => ({
-                label: '', stroke, scale: 'y',
-                points: { show: false, filter: rawSamplePointIndices },
-                value: formatSampleCursorValue
-            }))
-        ],
-        padding: [10, 10, 10, 10],
-        hooks: {
-            drawClear: [u => drawChartAnnotations(u, chartId, true)],
-            draw: [u => drawChartAnnotations(u, chartId, false)],
-            setScale: [(u, scaleKey) => {
-                if (scaleKey === 'x') { scheduleChartRangeReload(chartId, u); queueStatisticsRefresh(charts.find(c=>c.id===chartId)); }
-            }]
-        }
-    };
-    
+    const opts=chartDisplayOptions(chartId,WaveLabMultiChart.sanitize(null,[]),Math.max(100,chartElement.offsetWidth),250);
     // 초기 데이터 설정 (빈 배열로 시작)
-    const initialData = [
-        new Float64Array(0), // 시간 데이터
-        new Float64Array(0), // 값 1
-        new Float64Array(0), // 값 2
-        new Float64Array(0)  // 값 3
-    ];
-    
+    const initialData = Array.from({length:MAX_CHART_PARAMETERS+1},()=>new Float64Array(0));
     const plot = new uPlot(opts, initialData, chartElement);
     
     // 차트 객체 생성 및 초기화
@@ -2208,6 +2394,7 @@ function createChart(restoredId=null) {
         id: chartId,
         plot,
         parameters: [],
+        display:WaveLabMultiChart.sanitize(null,[]),
         currentLevel: 0,
         lastZoom: null,
         updateTimeout: null,
@@ -2230,13 +2417,12 @@ function createChart(restoredId=null) {
         statsPosition: null,
         data: {
             time: new Float64Array(0),
-            values: [new Float64Array(0), new Float64Array(0), new Float64Array(0)]
+            values: []
         }
     };
     
-    charts.push(chartObj);
-    installStatisticsPanel(chartObj);
-    
+    charts.push(chartObj);chartObj.displaySignature=JSON.stringify(chartObj.display);
+    installStatisticsPanel(chartObj);refreshChartChrome(chartObj);
     return chartId;
 }
 
@@ -2279,10 +2465,8 @@ function showContextMenu(event, chartId) {
     divider.className = 'context-menu-divider';
     menu.appendChild(divider);
 
-    menu.appendChild(createMenuItem('Delete Param 1', () => deleteParameter(chartId, 0), chart.parameters.length >= 1, baseSeriesColors[0]));
-    menu.appendChild(createMenuItem('Delete Param 2', () => deleteParameter(chartId, 1), chart.parameters.length >= 2, baseSeriesColors[1]));
-    menu.appendChild(createMenuItem('Delete Param 3', () => deleteParameter(chartId, 2), chart.parameters.length >= 3, baseSeriesColors[2]));
-
+    chart.parameters.forEach((name,i)=>menu.appendChild(createMenuItem('Delete · '+name,()=>deleteParameter(chartId,i),true,chart.display?.series[i]?.color||baseSeriesColors[i])));
+    if(hasParams)menu.appendChild(createMenuItem('Manage series…',()=>openSeriesManager(chart),true));
     const lineDivider=document.createElement('div'); lineDivider.className='context-menu-divider'; menu.appendChild(lineDivider);
     menu.appendChild(createMenuItem('Set Scale', () => openScaleForChart(chart), hasParams));
     menu.appendChild(createMenuItem('Set Line', () => openReferenceLineEditor(chart), hasParams));
@@ -2339,26 +2523,23 @@ async function deleteParameterImpl(chartId, paramIndex) {
         chart.parameters.splice(paramIndex, 1);
     }
     removedParameters.forEach(parameter => chart.rawDataByParameter?.delete(parameter));
+    chart.display=WaveLabMultiChart.sanitize(chart.display,chart.parameters);
     if(!chart.parameters.length){chart.statisticsEnabled=globalStatisticsEnabled;chart.statistics=null;clearTimeout(chart.statsTimer);chart.statisticsVersion=(chart.statisticsVersion||0)+1;}
     else queueStatisticsRefresh(chart);
 
     if (chart.parameters.length === 0) {
         // Clear the chart data
-        const emptyData = [
-            new Float64Array(0),
-            new Float64Array(0),
-            new Float64Array(0),
-            new Float64Array(0)
-        ];
+        removeLimitLineSeries(chart);
+        const emptyData = Array.from({length:MAX_CHART_PARAMETERS+1},()=>new Float64Array(0));
         rawSampleSources.delete(chart.plot);
         chart.plot.setData(emptyData);
         chart.data = {
             time: new Float64Array(0),
-            values: [new Float64Array(0), new Float64Array(0), new Float64Array(0)]
+            values: []
         };
         chart.dataRange = null;
         chart.viewRange = null;
-        chart.renderedParameters = [];
+        chart.renderedParameters = [];chart.displaySampled=false;chart.renderedRequestRange=null;
         chart.rawDataByParameter?.clear();
         
         // Reset title
@@ -2368,6 +2549,7 @@ async function deleteParameterImpl(chartId, paramIndex) {
         
         // Reset Y-axis scale to auto
         chart.plot.setScale('y', { min: null, max: null });
+        rebuildChartDisplay(chart);
 
     } else {
         // Refetch data for remaining parameters
@@ -2636,24 +2818,28 @@ function datasetForRender(data, range = null) {
     return sliced?.time?.length ? sliced : normalized;
 }
 
-function buildPlotData(chart, timeData, valueData) {
+function buildPlotData(chart, timeData, valueData, range=null) {
     const plotData = [timeData];
-    // uPlot requires every series array to have exactly the X length.
-    for (let i = 0; i < 3; i++) {
+    const countSlots=chart.display?MAX_CHART_PARAMETERS:Math.max(0,(chart.plot?.series?.length||4)-1);
+    const empty=new Array(timeData.length).fill(null);
+    const from=range?sampleTimeBound(timeData,range.min):0,to=range?sampleTimeBound(timeData,range.max,true):timeData.length;
+    chart.normalizationBounds=chart.display?.mode==='normalized'?valueData.map(v=>WaveLabMultiChart.bounds(v,from,to)):[];
+    for (let i = 0; i < countSlots; i++) {
         const values = valueData[i] || [];
         // uPlot treats null as a gap. NaN is passed to canvas path
         // calculations as a numeric value and can invalidate a whole series.
+        if(!values.length){plotData.push(empty);continue;}
         const padded = new Array(timeData.length).fill(null);
         const count = Math.min(values.length || 0, timeData.length);
         for (let index = 0; index < count; index++) {
-            if (isFiniteChartValue(values[index])) padded[index] = Number(values[index]);
+            if (isFiniteChartValue(values[index])) padded[index] = chart.display?.mode==='normalized'?WaveLabMultiChart.normalized(Number(values[index]),chart.normalizationBounds[i]):Number(values[index]);
         }
         plotData.push(padded);
     }
 
     // Fixed-scale limit lines are dynamic uPlot series. Keep the data and
     // series definitions in lockstep so setData cannot fail on a stale line.
-    const seriesCount = Math.max(4, chart.plot?.series?.length || 4);
+    const seriesCount = Math.max(countSlots+1, chart.plot?.series?.length || countSlots+1);
     const previousData = chart.plot?.data || [];
     while (plotData.length < seriesCount) {
         const previous = previousData[plotData.length];
@@ -2693,7 +2879,11 @@ function renderChartData(chart, parameterList, datasets, range = null) {
         ? normalizedDatasets.map(data => datasetForRender(data, interiorRange))
         : normalizedDatasets.map(data => datasetForRender(data, requestedRange));
 
-    let timeData = buildSharedTimeAxis(renderDatasets);
+    // Limit the aligned display matrix for dense multi-channel tiles only.
+    const totalSamples=renderDatasets.reduce((n,d)=>n+d.time.length,0);
+    chart.displaySampled=!!chart.display&&parameterList.length>3&&totalSamples>150000;
+    const axisSources=chart.displaySampled?renderDatasets.map(d=>({time:WaveLabMultiChart.envelopeTimes(d.time,d.value,Math.floor(150000/parameterList.length))})):renderDatasets;
+    let timeData = buildSharedTimeAxis(axisSources);
     if (!timeData.length) {
         // A mismatched full-range request must never leave an empty canvas.
         renderDatasets = normalizedDatasets;
@@ -2704,9 +2894,11 @@ function renderChartData(chart, parameterList, datasets, range = null) {
         const source = renderDatasets[index] || { time: [], value: [] };
         return alignSeries(timeData, source.time, source.value, alignmentPolicy, true);
     });
-    const plotData = buildPlotData(chart, timeData, valueData);
-
     chart.data = { time: timeData, values: valueData };
+    if(chart.display)chart.display=WaveLabMultiChart.sanitize(chart.display,parameterList);
+    const plotData = buildPlotData(chart, timeData, valueData,requestedRange);
+    const rebuilt=!!chart.display&&chart.displaySignature!==JSON.stringify(chart.display);
+    if(rebuilt)rebuildChartDisplay(chart,renderDatasets,requestedRange,plotData);
     rawSampleSources.set(chart.plot, renderDatasets);
     const actualRange = datasetRange({ time: timeData });
     const hasOverlap = actualRange && requestedRange &&
@@ -2716,15 +2908,16 @@ function renderChartData(chart, parameterList, datasets, range = null) {
         : actualRange;
     chart.dataRange = actualRange || displayRange;
     chart.renderedParameters = parameterList.slice();
+    chart.renderedRequestRange=requestedRange;
     chartPerformance.renderMs+=performance.now()-renderBegun;
     queueStatisticsRefresh(chart);
 
     chart.suppressRangeReload = true;
     try {
-        chart.plot.setData(plotData);
-        for (let seriesIndex = 1; seriesIndex <= 3; seriesIndex++) {
+        if(!rebuilt)chart.plot.setData(plotData);
+        for (let seriesIndex = 1; seriesIndex <= (chart.display?MAX_CHART_PARAMETERS:chart.plot.series.length-1); seriesIndex++) {
             const assigned = seriesIndex <= parameterList.length &&
-                finiteValueCount(valueData[seriesIndex - 1]) > 0;
+                finiteValueCount(valueData[seriesIndex - 1]) > 0&&!chart.display?.series[seriesIndex-1]?.hidden;
             if (typeof chart.plot.setSeries === 'function') {
                 chart.plot.setSeries(seriesIndex, { show: assigned });
             } else if (chart.plot.series?.[seriesIndex]) {
@@ -2736,7 +2929,8 @@ function renderChartData(chart, parameterList, datasets, range = null) {
         // visible data range in the same render transaction.
         if (displayRange) chart.plot.setScale('x', displayRange);
         const manualYRange = validTimeRange(chart.manualYScale?.min, chart.manualYScale?.max);
-        if (manualYRange) {
+        if(chart.display?.mode==='normalized'){chart.plot.setScale('y',{min:0,max:100});}
+        else if (manualYRange) {
             chart.plot.setScale('y', manualYRange);
         } else if (!isFixedScale) {
             chart.plot.setScale('y', { min: null, max: null });
@@ -2746,6 +2940,7 @@ function renderChartData(chart, parameterList, datasets, range = null) {
         chart.suppressRangeReload = false;
     }
 
+    if(chart.display){applyDisplayScales(chart);refreshChartChrome(chart);}
     if (displayRange) {
         chart.loadedRange = { ...displayRange };
         chart.viewRange = { ...displayRange };
@@ -2769,7 +2964,7 @@ async function synchronizeChartRange(range) {
     await Promise.all(targets.map(chart => {
         const sameParameters = chart.renderedParameters?.length === chart.parameters.length &&
             chart.renderedParameters?.every((parameter, index) => parameter === chart.parameters[index]);
-        if (sameParameters && rangeContains(chart.dataRange, normalized)) {
+        if (sameParameters && rangeContains(chart.dataRange, normalized)&&(!(chart.displaySampled||chart.display?.mode==='normalized')||sameRange(chart.renderedRequestRange,normalized))) {
             chart.viewRange = { ...normalized };
             return Promise.resolve();
         }
@@ -2825,7 +3020,7 @@ async function updateChartData(chartId, parameters, start, end, strict = false) 
     if (!chart || !parameters || parameters.length === 0) return;
 
     const generation=channelCacheGeneration;
-    const parameterList = parameters.slice(0, 3);
+    const parameterList = parameters.slice(0, MAX_CHART_PARAMETERS);
     const requestedRange = validTimeRange(start, end);
     const requestVersion = (chart.dataRequestVersion || 0) + 1;
     chart.dataRequestVersion = requestVersion;
@@ -2835,7 +3030,7 @@ async function updateChartData(chartId, parameters, start, end, strict = false) 
 
     // A zoom/pan wholly inside the rendered raw samples only changes the
     // viewport; uPlot can clip the existing arrays without another setData.
-    if (requestedRange && sameParameters && rangeContains(chart.dataRange, requestedRange)) {
+    if (requestedRange && sameParameters && rangeContains(chart.dataRange, requestedRange)&&(!(chart.displaySampled||chart.display?.mode==='normalized')||sameRange(chart.renderedRequestRange,requestedRange))) {
         // Cancel any stale network response; the current viewport is already cached.
         chart.isUpdating = false;
         chart.loadedRange = { ...requestedRange };
@@ -2909,7 +3104,8 @@ async function updateChart(chartId,parameter,recordUndo=true){
     const c=charts.find(item=>item.id===chartId);
     if(!c||(recordUndo&&undoBlocked()))return;
     if(!recordUndo)return updateChartImpl(chartId,parameter);
-    if(c.parameters.includes(parameter)||c.parameters.length>=3)return;
+    if(c.parameters.includes(parameter))return;
+    if(c.parameters.length>=MAX_CHART_PARAMETERS){showNotification('Maximum 10 channels per chart','error');return;}
     const before=captureUndoCharts(),epoch=beginUndoWork();
     try{await updateChartImpl(chartId,parameter);if(c.parameters.includes(parameter))rememberChartUndo('Add chart parameter',before,epoch);}
     finally{endUndoWork();}
@@ -2919,8 +3115,9 @@ async function updateChartImpl(chartId, parameter) {
     if (!chart) return;
 
     try {
-        if (!chart.parameters.includes(parameter) && chart.parameters.length < 3) {
+        if (!chart.parameters.includes(parameter) && chart.parameters.length < MAX_CHART_PARAMETERS) {
             chart.parameters.push(parameter);
+            chart.display=WaveLabMultiChart.sanitize(chart.display,chart.parameters);
         }
         chart.statisticsEnabled=globalStatisticsEnabled;
 
@@ -4094,7 +4291,7 @@ applyScaleBtn?.addEventListener('click', async () => {
     const requestedYRange = { min: yMin, max: yMax };
     selectedChartIds.forEach(chartId => {
         const chart = charts.find(item => item.id === chartId);
-        if (chart) chart.manualYScale = { ...requestedYRange };
+        if (chart&&chart.display?.mode!=='normalized') chart.manualYScale = { ...requestedYRange };
     });
     applyScaleBtn.disabled = true;
 
@@ -4103,7 +4300,7 @@ applyScaleBtn?.addEventListener('click', async () => {
             charts.forEach(chart => setChartXRange(chart, requestedRange));
             selectedChartIds.forEach(chartId => {
                 const chart = charts.find(item => item.id === chartId);
-                chart?.plot?.setScale('y', requestedYRange);
+                if(chart?.display?.mode!=='normalized')chart?.plot?.setScale('y', requestedYRange);
             });
         };
 
@@ -4134,7 +4331,7 @@ resetYScaleBtn?.addEventListener('click', () => {
     selected.forEach(container => {
         const chart = charts.find(item => item.id === container.id);
         if (chart) chart.manualYScale = null;
-        chart?.plot?.setScale('y', { min: null, max: null });
+        if(chart?.display?.mode==='normalized')chart.plot.setScale('y',{min:0,max:100});else chart?.plot?.setScale('y', { min: null, max: null });
     });
     if (selected.length) showNotification('Selected chart Y axes restored to auto scale.');
 });
@@ -4674,45 +4871,43 @@ function showBitExtractorPopup() {
 
 // 드래그 앤 드롭 관련 변수
 
-function handleDragStart(e) {
-    if (!e.shiftKey) {
-        e.preventDefault();
-        return;
-    }
-    draggedChartId = this.id;
-    this.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move';
-}
-
-function handleDragOver(e) {
-    if (!e.shiftKey) return;
-    e.preventDefault();
-    this.classList.add('drag-over');
-    e.dataTransfer.dropEffect = 'move';
-}
-
-function handleDrop(e) {
-    if (!e.shiftKey) return;
-    e.preventDefault();
-    this.classList.remove('drag-over');
-    if (draggedChartId && draggedChartId !== this.id) {
-        const fromIdx = charts.findIndex(c => c.id === draggedChartId);
-        const toIdx = charts.findIndex(c => c.id === this.id);
-        if (!undoBlocked() && fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
-            rememberChartUndo('Reorder charts');
-            const [moved] = charts.splice(fromIdx, 1);
-            charts.splice(toIdx, 0, moved);
-            updateGridLayout();
+function swapChartPositions(a,b){
+    if(undoBlocked()||a===b||!charts.some(c=>c.id===a)||!charts.some(c=>c.id===b))return;
+    const before=captureUndoCharts(),rects=new Map(charts.map(c=>[c.id,document.getElementById(c.id)?.getBoundingClientRect()]));
+    if(!WaveLabMultiChart.swap(charts,a,b))return;
+    rememberChartUndo('Swap charts',before);updateGridLayout();
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        for(const id of [a,b]){
+            const el=document.getElementById(id),old=rects.get(id),now=el?.getBoundingClientRect();
+            if(old&&now&&el.animate)el.animate([{transform:'translate('+(old.left-now.left)+'px,'+(old.top-now.top)+'px)',opacity:.72},{transform:'translate(0,0)',opacity:1}],{duration:210,easing:'cubic-bezier(.2,.8,.2,1)'});
         }
     }
-    draggedChartId = null;
 }
-
-function handleDragEnd(e) {
-    this.classList.remove('dragging');
-    document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+function handleDragStart(e){
+    if(undoBlocked()){e.preventDefault();return;}
+    draggedChartId=this.closest('.chart-container').id;
+    document.getElementById(draggedChartId)?.classList.add('dragging');
+    e.dataTransfer.setData('application/x-wavelab-chart',draggedChartId);
+    e.dataTransfer.effectAllowed='move';e.stopPropagation();
 }
-
+function handleDragOver(e){
+    if(undoBlocked())return;
+    if(!draggedChartId){if(Array.from(e.dataTransfer.types||[]).includes('text/plain')){e.preventDefault();e.dataTransfer.dropEffect='copy';}return;}
+    if(draggedChartId===this.id)return;
+    e.preventDefault();e.dataTransfer.dropEffect='move';
+    document.querySelectorAll('.chart-container.drag-over').forEach(el=>{if(el!==this)el.classList.remove('drag-over');});
+    this.classList.add('drag-over');
+}
+function handleDrop(e){
+    if(!draggedChartId){const name=e.dataTransfer.getData('text/plain');if(parameters.includes(name)&&!undoBlocked()){e.preventDefault();e.stopPropagation();updateChart(this.id,name);}return;}
+    e.preventDefault();e.stopPropagation();
+    const from=draggedChartId;handleDragEnd();
+    swapChartPositions(from,this.id);
+}
+function handleDragEnd(){
+    draggedChartId=null;
+    document.querySelectorAll('.chart-container.dragging,.chart-container.drag-over').forEach(el=>el.classList.remove('dragging','drag-over'));
+}
 // Configuration dropdown event handling
 document.addEventListener('DOMContentLoaded', function() {
     const configDropdown = document.querySelector('.config-dropdown');
@@ -4948,7 +5143,7 @@ function collectChartInfo() {
                 chart_id: chart.id,
                 chart_order: chartOrder,
                 parameters: chart.parameters,
-                scale_info: {...scaleInfo, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale,yAxisFormat:chart.yAxisFormat||'auto'}
+                scale_info: {...scaleInfo, display:chart.display, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale,yAxisFormat:chart.yAxisFormat||'auto'}
             });
             
             console.log(`Collected chart info for ${chart.id}:`, {
@@ -5009,6 +5204,7 @@ async function restoreChartLayout(chartLayout) {
                     chart.segmentScopeKey=scaleInfo.segmentScopeKey||chartInfo.chart_id||chart.id;
                     chart.referenceLines=normalizeReferenceLines(scaleInfo.referenceLines);
                     chart.yAxisFormat=WaveLabAxisFormat.normalize(scaleInfo.yAxisFormat);
+                    chart.display=WaveLabMultiChart.sanitize(scaleInfo.display,chart.parameters);rebuildChartDisplay(chart);
                     const p=scaleInfo.statsPosition;
                     if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))chart.statsPosition={x:Math.min(1,Math.max(0,p.x)),y:Math.min(1,Math.max(0,p.y))};
                     chart.plot.redraw(false,true);
@@ -5018,7 +5214,10 @@ async function restoreChartLayout(chartLayout) {
                             max: scaleInfo.x.max
                         });
                     }
-                    if(Object.hasOwn(scaleInfo,'manualYScale')){
+                    if(chart.display.mode==='normalized'){
+                        chart.manualYScale=validTimeRange(scaleInfo.manualYScale?.min,scaleInfo.manualYScale?.max);
+                        chart.plot.setScale('y',{min:0,max:100});
+                    }else if(Object.hasOwn(scaleInfo,'manualYScale')){
                         chart.manualYScale=validTimeRange(scaleInfo.manualYScale?.min,scaleInfo.manualYScale?.max);
                         if(chart.manualYScale)chart.plot.setScale('y',chart.manualYScale);
                         else refreshReferenceAutoScale(chart);
@@ -5911,96 +6110,11 @@ function setupToggleEventListeners() {
 }
 
 // Fixed Scale 적용 함수
-function applyFixedScaleToAllCharts() {
-    charts.forEach(chart => {
-        if (chart.parameters.length >= 1) {
-            const param = chart.parameters[0];
-            const config = (window.configData || []).find(c => c.parameter_name === param);
-            
-            if (isFixedScale && config) {
-                // Fixed Scale 적용
-                if (chart.manualYScale)chart.plot.setScale('y',chart.manualYScale);
-                else if (config.lo!=null&&config.hi!=null&&String(config.lo).trim()!==''&&String(config.hi).trim()!==''&&validTimeRange(config.lo,config.hi)) {
-                    chart.plot.setScale('y', { min: Number(config.lo), max: Number(config.hi) });
-                } else refreshReferenceAutoScale(chart);
-                
-                // Line1~6 시리즈 추가
-                addLimitLineSeries(chart, config);
-                
-                // Line1~6이 적용된 파라미터 확인
-                const hasLinesApplied = [];
-                for (let i = 1; i <= 6; i++) {
-                    const lineValue = config[`line${i}`];
-                    if (lineValue !== '' && lineValue !== null && lineValue !== undefined) {
-                        const numericValue = Number(lineValue);
-                        if (isFinite(numericValue)) {
-                            hasLinesApplied.push(i);
-                        }
-                    }
-                }
-                
-                // 시리즈 가시성 설정 - Line1~6이 있으면 모든 파라미터 표시, 없으면 원래 상태 유지
-                if (chart.plot && chart.plot.series) {
-                    chart.plot.series.forEach((series, index) => {
-                        if (index === 0) {
-                            // Time 시리즈는 항상 표시
-                            series.show = true;
-                        } else if (index <= chart.parameters.length) {
-                            // 파라미터 시리즈 (index 1부터)
-                            const paramIndex = index - 1;
-                            const paramName = chart.parameters[paramIndex];
-                            
-                            // Line1~6이 있으면 모든 파라미터 표시, 없으면 원래 상태 유지
-                            if (hasLinesApplied.length > 0) {
-                                series.show = true;
-                            } else {
-                                // 원래 로직 적용 (유효한 데이터가 있는지 확인)
-                                const hasValidData = chart.data && chart.data.values && 
-                                                   chart.data.values[index - 1] && 
-                                                   chart.data.values[index - 1].some(isFiniteChartValue);
-                                series.show = hasValidData;
-                            }
-                        } else {
-                            // Line1~6 시리즈는 항상 표시 (dash 속성으로 식별)
-                            const isLimitLine = series.dash && series.dash.length === 2 && 
-                                              series.dash[0] === 5 && series.dash[1] === 5 && 
-                                              series.width === 1;
-                            series.show = isLimitLine;
-                        }
-                    });
-                }
-                
-                // 차트 제목 업데이트
-                updateChartTitle(chart);
-            } else {
-                // 원래 시리즈 가시성 상태로 복원 (updateChartData에서 설정한 로직과 동일)
-                if (chart.plot && chart.plot.series) {
-                    chart.plot.series.forEach((series, index) => {
-                        if (index === 0) {
-                            // Time 시리즈는 항상 표시
-                            series.show = true;
-                        } else if (index <= chart.parameters.length) {
-                            // 파라미터 시리즈 (index 1부터) - 원래 로직 적용
-                            const hasValidData = chart.data && chart.data.values && 
-                                               chart.data.values[index - 1] && 
-                                               chart.data.values[index - 1].some(isFiniteChartValue);
-                            series.show = hasValidData;
-                        } else {
-                            // Line1~6 시리즈는 제거되므로 표시하지 않음
-                            series.show = false;
-                        }
-                    });
-                }
-                
-                // Line1~6 시리즈 제거
-                removeLimitLineSeries(chart);
-                if(chart.manualYScale)chart.plot.setScale('y',chart.manualYScale);
-                else refreshReferenceAutoScale(chart);
-                
-                // 차트 제목 복원
-                updateChartTitle(chart);
-            }
-        }
+function applyFixedScaleToAllCharts(){
+    charts.forEach(chart=>{
+        if(!chart.parameters.length||!chart.plot)return;
+        removeLimitLineSeries(chart);
+        applyDisplayScales(chart);chart.plot.redraw();updateChartTitle(chart);
     });
 }
 
@@ -6058,9 +6172,10 @@ function updateChartTitle(chart) {
     const titleElement = chartContainer.querySelector('.chart-title');
     const countElement = chartContainer.querySelector('.chart-channel-count');
     if (!titleElement) return;
-
+    if(chart.display)refreshChartChrome(chart);
     if (countElement) {
-        countElement.textContent = chart.parameters.length ? `${chart.parameters.length} CH` : 'EMPTY';
+        countElement.title=chart.parameters.join('\n')+(chart.displaySampled?'\nDisplay envelope active; analysis uses source data.':'');
+        countElement.textContent = chart.parameters.length ? `${chart.parameters.length} CH${chart.displaySampled?' · E':''}` : 'EMPTY';
     }
 
     if (chart.parameters.length === 0) {
@@ -6070,7 +6185,7 @@ function updateChartTitle(chart) {
     
     if (isShowDescription) {
         // Description 표시 모드
-        const seriesColors = ['#2196F3', '#FF5722', '#4CAF50']; // 라인 색상 배열
+        const seriesColors = chart.display?.series.map(s=>s.color)||baseSeriesColors; // 라인 색상 배열
         const coloredTitle = chart.parameters.map((param, index) => {
             const color = seriesColors[index % seriesColors.length];
             
@@ -6087,7 +6202,7 @@ function updateChartTitle(chart) {
         titleElement.innerHTML = coloredTitle;
     } else {
         // 파라미터 이름 표시 모드 (기본)
-        const seriesColors = ['#2196F3', '#FF5722', '#4CAF50']; // 라인 색상 배열
+        const seriesColors = chart.display?.series.map(s=>s.color)||baseSeriesColors; // 라인 색상 배열
         const coloredTitle = chart.parameters.map((param, index) => {
             const color = seriesColors[index % seriesColors.length];
             return `<span style="color: ${color}">${escapeHtml(param)}</span>`;

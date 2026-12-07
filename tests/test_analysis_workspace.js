@@ -172,6 +172,13 @@ async function runWorkspaceTests(source){
  check(profile.parameterDescriptions[0].profile.line1===0,'zero reference value preserved');
  check(profile.parameterDescriptions[0].profile.lo===-10&&!('formula' in profile.parameterDescriptions[0]),'engineering profile saved without formula');
  rejects(()=>pure.sanitizeTemplate({...raw,parameterDescriptions:[{parameter_name:'ACC-X',profile:{lo:10,hi:1}}]}),'invalid fixed range rejected');
+ const names=Array.from({length:10},(_,i)=>'CH_'+i),display={mode:'dual',focus:names[8],series:names.map((name,i)=>({name,color:'#123456',axis:i%2?'right':'left',hidden:i===4}))};
+ const multi=pure.sanitizeTemplate({...raw,charts:[{parameters:names,display}],recipes:[]});
+ check(multi.charts[0].parameters.length===10,'ten channel template supported');
+ check(multi.charts[0].display.mode==='dual'&&multi.charts[0].display.focus===names[8]&&multi.charts[0].display.series[4].hidden,'multi-series settings saved');
+ const reduced=pure.buildChartState(multi,[names[8],names[9]],{min:0,max:5},()=> 'multi');
+ check(reduced.items[0].display.series[0].name===names[8]&&reduced.items[0].display.series[0].color==='#123456','channel keyed settings survive missing labels');
+ rejects(()=>pure.sanitizeTemplate({...raw,charts:[{parameters:[...names,'extra']}]}),'eleven channels rejected');
  return count;
 }
 if(typeof module!=='undefined')module.exports=runWorkspaceTests;

@@ -3223,3 +3223,54 @@ th {
 #mrl-open.mrl-load-button:hover {background:#eaf5fb;color:#075985;}
 /* ID specificity beats the legacy popup/table/form sizing rules. */
 
+
+/* Multi-channel chart: compact header and a bounded, single-line readout. */
+.chart-container { grid-template-rows:31px minmax(0,1fr) auto; }
+.chart-container .chart-header {gap:5px;padding:0 6px;}
+.chart-container .chart-drag-handle {font:700 16px/1 'Segoe UI',sans-serif;letter-spacing:0;padding:3px 2px;color:#8494a7;touch-action:none;}
+.chart-container .chart-drag-handle:hover {color:#2077ab;cursor:grab;}
+.chart-mode-switch {display:inline-flex;align-items:center;flex:0 0 auto;gap:1px;background:#eef2f6;border:1px solid #e0e6ed;border-radius:5px;padding:1px;}
+.chart-mode-switch button {border:0;box-shadow:none;background:transparent;color:#586b80;font:600 9px/1.1 Inter,'Segoe UI',sans-serif;white-space:nowrap;padding:3px 4px;min-height:17px;cursor:pointer;border-radius:3px;}
+.chart-mode-switch button.active {background:#fff;color:#146394;box-shadow:0 1px 3px #314a6722;}
+.chart-mode-switch button:disabled {opacity:.45;cursor:default;}
+.chart-compact .chart-mode-switch button {font-size:0;padding:3px 4px;min-width:17px;}
+.chart-compact .chart-mode-switch button::after {content:attr(data-short);font:700 9px/1 Inter,'Segoe UI',sans-serif;}
+.chart-tiny .chart-header {gap:3px;padding:0 4px;}
+.chart-tiny .chart-mode-switch button {min-width:14px;padding:3px 2px;}
+.chart-tiny .chart-channel-count {padding:2px 3px;letter-spacing:0;}
+.chart-readout {grid-row:3;box-sizing:border-box;display:flex;align-items:center;gap:4px;min-width:0;height:24px;max-height:24px;overflow:hidden;padding:2px 5px;border-top:1px solid #edf1f5;color:#43546a;background:#fbfcfe;font:500 10px/1.1 Inter,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums;}
+.chart-readout[hidden] {display:none!important;}
+.readout-time {white-space:nowrap;flex:0 1 auto;max-width:42%;overflow:hidden;text-overflow:ellipsis;font-weight:650;}
+.readout-strip {display:flex;align-items:center;gap:3px;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;white-space:nowrap;height:20px;}
+.readout-strip::-webkit-scrollbar {height:3px;}
+.readout-strip::-webkit-scrollbar-thumb {background:#c4d1df;border-radius:5px;}
+.chart-readout .readout-chip {display:inline-flex;align-items:center;gap:3px;flex:0 0 auto;border:1px solid transparent;border-radius:4px;background:transparent;box-shadow:none;font:inherit;color:inherit;white-space:nowrap;padding:1px 3px;min-width:0;min-height:15px;cursor:pointer;}
+.chart-readout .readout-chip:hover,.chart-readout .readout-chip.focused {border-color:var(--trace-color);background:#fff;}
+.readout-dot {height:6px;width:6px;border-radius:2px;background:var(--trace-color);flex:none;}
+.readout-index {font-size:9px;color:var(--trace-color);font-weight:700;}
+.readout-chip.hidden-series {opacity:.45;text-decoration:line-through;}
+.chart-readout .readout-settings {border:0;background:transparent;color:#5b7086;flex:none;font:700 16px/1 'Segoe UI',sans-serif;padding:0 3px;min-height:15px;min-width:16px;}
+.chart-compact .chart-readout {font-size:9px;height:21px;max-height:21px;gap:2px;padding:1px 3px;}
+.chart-compact .readout-strip {height:18px;gap:1px;}
+.chart-tiny .chart-readout {height:19px;max-height:19px;}
+.chart-tiny .readout-strip {height:16px;}
+.chart-tiny .readout-time {max-width:37%;}
+.chart-container.dragging {opacity:.58;}
+.chart-container.drag-over {outline:2px dashed #3386c4;outline-offset:-3px;box-shadow:inset 0 0 0 3px #d2e9fc;}
+.chart-scroll-hint {position:fixed;z-index:15;transform:translateX(-50%);pointer-events:none;padding:3px 10px;border:1px solid #b8cbdc;border-radius:12px;color:#315a79;background:#f6fbffeb;box-shadow:0 2px 9px #193b5220;font:600 10px/1.2 Inter,'Segoe UI',sans-serif;white-space:nowrap;}
+.chart-scroll-hint[hidden] {display:none!important;}
+.chart-control-dialog {width:min(620px,92vw);max-height:82vh;overflow:auto;color:#2e465e;background:#f8fafc;border:1px solid #c6d4e2;border-radius:10px;padding:14px;box-shadow:0 12px 42px #142c4844;font:13px/1.4 Inter,'Segoe UI',sans-serif;}
+.chart-control-dialog::backdrop {background:#172b4040;}
+.chart-dialog-head {display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;font-size:15px;}
+.chart-control-dialog button {border:1px solid #c8d5e2;background:white;color:#2c4963;border-radius:5px;padding:6px 10px;cursor:pointer;font:600 12px/1.3 Inter,'Segoe UI',sans-serif;}
+.chart-control-dialog button.primary {background:#246ca6;color:white;border-color:#246ca6;}
+.chart-dialog-note {color:#607489;font-size:11px;}
+.chart-series-table {display:grid;grid-template-columns:minmax(80px,1fr) 48px 40px 45px 50px;gap:5px 7px;align-items:center;background:#fff;border:1px solid #dae3ec;border-radius:6px;padding:8px;}
+.chart-series-table>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.chart-series-table>strong {font-size:11px;color:#64748b;}
+.chart-series-table input[type=color] {width:32px;height:24px;padding:1px;border:1px solid #cbd5e1;background:white;}
+.chart-series-table input[type=checkbox],.chart-series-table input[type=radio] {justify-self:center;width:15px;height:15px;}
+.chart-series-table select {width:48px;padding:3px;}
+.chart-dialog-actions {display:flex;justify-content:flex-end;gap:8px;margin-top:12px;}
+.chart-control-dialog .chart-swap-choice {display:block;width:100%;text-align:left;margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#chart-context-menu {max-height:80vh;overflow-y:auto;}

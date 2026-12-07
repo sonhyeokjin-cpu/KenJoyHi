@@ -136,13 +136,22 @@ async function restoreDescriptions(rows,epoch,undoEpoch){
  updateAllChartTitles();
  return data;
 }
+function sanitizeDisplay(raw,names){
+ const colors=['#2196F3','#FF5722','#4CAF50','#8B5CF6','#B7791F','#008C95','#DB2777','#64748B','#A34718','#365AA4'];
+ const mode=oneOf(raw?.mode,['overlay','dual','normalized'],'overlay');
+ const series=names.map((name,i)=>{
+  const s=Array.isArray(raw?.series)?raw.series.find(x=>x?.name===name):null;
+  return {name,color:typeof s?.color==='string'&&/^#[0-9a-f]{6}$/i.test(s.color)?s.color:colors[i],axis:oneOf(s?.axis,['left','right'],i===0?'left':'right'),hidden:s?.hidden===true};
+ });
+ return {mode,series,focus:series.some(s=>s.name===raw?.focus&&!s.hidden)?raw.focus:null};
+}
 function sanitizeTemplate(raw){
  if(!plain(raw)||raw.format!=='wavelab-workspace'||raw.version!==1)throw Error('Unsupported workspace format/version.');
  const name=text(raw.name,100).trim();
  if(!name)throw Error('Enter a workspace name.');
  if(!Array.isArray(raw.charts)||raw.charts.length<1||raw.charts.length>25)throw Error('Workspace must have 1–25 chart tiles.');
  const charts=raw.charts.map(c=>{
-  if(!plain(c)||!Array.isArray(c.parameters)||c.parameters.length>3)throw Error('Invalid chart tile.');
+  if(!plain(c)||!Array.isArray(c.parameters)||c.parameters.length>10)throw Error('Invalid chart tile.');
   const parameters=c.parameters.map(exactName);
   if(new Set(parameters).size!==parameters.length)throw Error('Duplicate channel in a chart.');
   if(c.referenceLines!==undefined&&(!Array.isArray(c.referenceLines)||c.referenceLines.length>100))throw Error('Too many reference lines.');
@@ -152,7 +161,8 @@ function sanitizeTemplate(raw){
       color:typeof l.color==='string'&&/^#[0-9a-f]{6}$/i.test(l.color)?l.color:'#808080',showLabel:bool(l.showLabel,true),labelAlign:oneOf(l.labelAlign,['left','center','right'],'right')};
   });
   const p=c.statsPosition;
-  return {parameters,yAxisFormat:oneOf(c.yAxisFormat,['auto','raw','k','M','G','m','µ','scientific'],'auto'),manualYScale:safeRange(c.manualYScale),fixedY:safeRange(c.fixedY),referenceLines:lines,
+  const display=c.display===undefined||c.display===null?null:sanitizeDisplay(c.display,parameters);
+  return {parameters,display,yAxisFormat:oneOf(c.yAxisFormat,['auto','raw','k','M','G','m','µ','scientific'],'auto'),manualYScale:safeRange(c.manualYScale),fixedY:safeRange(c.fixedY),referenceLines:lines,
       statsPosition:plain(p)&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:Math.max(0,Math.min(1,p.x)),y:Math.max(0,Math.min(1,p.y))}:null};
  });
  if(!charts.some(c=>c.parameters.length))throw Error('A workspace needs at least one assigned channel.');
@@ -220,7 +230,7 @@ function missingLabels(template,available){
 function buildChartState(template,available,range,makeId){
  const set=new Set(available);
  return {items:template.charts.map(c=>{const id=makeId(),parameters=c.parameters.filter(p=>set.has(p)),complete=parameters.length===c.parameters.length;
-     return {id,parameters,x:range,yAxisFormat:c.yAxisFormat,y:complete?c.fixedY:null,manualYScale:complete?c.manualYScale:null,
+     return {id,parameters,display:c.display?sanitizeDisplay(c.display,parameters):null,x:range,yAxisFormat:c.yAxisFormat,y:complete?c.fixedY:null,manualYScale:complete?c.manualYScale:null,
      initialScale:range,referenceLines:complete?c.referenceLines:[],segmentScopeKey:id,statsPosition:c.statsPosition,statisticsEnabled:template.options.statistics};}),selectedChart:null,selectedCharts:[]};
 }
 function readLibrary(storage){
@@ -311,7 +321,7 @@ function commit(next){
 }
 function captureTemplate(savedRecipes=[],autoRecipes=false,parameterDescriptions=[]){
  return sanitizeTemplate({format:'wavelab-workspace',version:1,name:$('ws-name').value,description:$('ws-description').value,
-  charts:charts.map(c=>({parameters:c.parameters.slice(),yAxisFormat:c.yAxisFormat,manualYScale:c.manualYScale,fixedY:isFixedScale?undoScale(c.plot?.scales?.y):null,
+  charts:charts.map(c=>({parameters:c.parameters.slice(),display:c.display,yAxisFormat:c.yAxisFormat,manualYScale:c.manualYScale,fixedY:isFixedScale?undoScale(c.plot?.scales?.y):null,
   referenceLines:c.referenceLines||[],statsPosition:c.statsPosition})),
   options:captureOptions($('ws-save-ai').checked),recipes:savedRecipes,autoRecipes,parameterDescriptions});
 }
