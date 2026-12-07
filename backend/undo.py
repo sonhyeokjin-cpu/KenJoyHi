@@ -33,6 +33,22 @@ def undo_database_action(path, token):
                 receipt=conn.execute('SELECT kind,payload FROM undo_log_actions WHERE token=?',(token,)).fetchone()
                 if receipt:
                     kind, encoded=receipt
+                    if kind=='workspace_descriptions':
+                        rows=json.loads(encoded)
+                        for pid,name,old,new in rows:
+                            current=conn.execute('SELECT parameter_name,description FROM parameter_config WHERE id=?',(pid,)).fetchone()
+                            if current!=(name,new):raise ValueError('Description changed; cannot undo safely.')
+                        conn.executemany('UPDATE parameter_config SET description=? WHERE id=?',[(old,pid) for pid,name,old,new in rows])
+                        conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
+                        return dict(kind=kind,count=len(rows))
+                    if kind=='created_logs':
+                        rows=[tuple(r) for r in json.loads(encoded)]
+                        for row in rows:
+                            current=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(row[0],)).fetchone()
+                            if current!=row:raise ValueError('A batch Time Log was changed or removed; cannot undo safely.')
+                        conn.executemany('DELETE FROM time_segments WHERE id=?',[(r[0],) for r in rows])
+                        conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
+                        return dict(kind=kind,count=len(rows))
                     row=tuple(json.loads(encoded))
                     current=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(row[0],)).fetchone()
                     if kind=='created_log':

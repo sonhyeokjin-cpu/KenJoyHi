@@ -85,6 +85,34 @@ function sanitizeOptions(v){
  statistics:bool(v.statistics),alpha:num(v.alpha,0,100,0),frequency:sanitizeFrequency(v.frequency),
  ai:plain(v.ai)?{instructions:text(v.ai.instructions,12000),prompt:text(v.ai.prompt,8000),agent:bool(v.ai.agent,true)}:null};
 }
+function sanitizeDescriptions(rows){
+ if(rows===undefined)return [];
+ if(!Array.isArray(rows)||rows.length>100000)throw Error('Invalid parameter descriptions.');
+ const seen=new Set();
+ return rows.map(row=>{
+  if(!plain(row)||typeof row.description!=='string'||row.description.length>8192)throw Error('Invalid parameter description.');
+  const parameter_name=exactName(row.parameter_name);
+  if(seen.has(parameter_name))throw Error('Duplicate parameter description: '+parameter_name);
+  seen.add(parameter_name);return {parameter_name,description:row.description};
+ });
+}
+async function fetchDescriptions(){
+ const response=await fetch('/api/workspace/descriptions',{cache:'no-store'});
+ const data=await response.json();
+ if(!response.ok||!Array.isArray(data.descriptions))throw Error(data.error||'Description 조회 실패');
+ return sanitizeDescriptions(data.descriptions);
+}
+async function restoreDescriptions(rows,epoch,undoEpoch){
+ if(!rows.length)return {count:0,missing:0};
+ const response=await fetch('/api/workspace/descriptions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({descriptions:rows,epoch})});
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error||'Description 복원 실패');
+ if(data.undo_token)rememberDatabaseUndo('Restore Workspace Descriptions',data,null,undoEpoch);
+ window.configData=[];
+ await loadParameters();
+ updateAllChartTitles();
+ return data;
+}
 function sanitizeTemplate(raw){
  if(!plain(raw)||raw.format!=='wavelab-workspace'||raw.version!==1)throw Error('Unsupported workspace format/version.');
  const name=text(raw.name,100).trim();
@@ -108,7 +136,7 @@ function sanitizeTemplate(raw){
  if(raw.recipes!==undefined&&(!Array.isArray(raw.recipes)||raw.recipes.length>50))throw Error('Workspace recipe limit is 50.');
  const recipes=(raw.recipes||[]).map(sanitizeRecipe);
  if(new Set(recipes.map(r=>r.output)).size!==recipes.length)throw Error('Duplicate recipe output.');
- const item={format:'wavelab-workspace',version:1,name,description:text(raw.description,500),charts,options:sanitizeOptions(raw.options),recipes,autoRecipes:recipes.some(r=>r.kind==='derived'||r.kind==='rotor')};
+ const item={format:'wavelab-workspace',version:1,name,description:text(raw.description,500),charts,options:sanitizeOptions(raw.options),recipes,parameterDescriptions:sanitizeDescriptions(raw.parameterDescriptions),autoRecipes:recipes.some(r=>r.kind==='derived'||r.kind==='rotor')};
  if(JSON.stringify(item).length>MAX_BYTES/2)throw Error('Workspace metadata exceeds the size limit.');
  return item;
 }
@@ -258,11 +286,11 @@ function setBusy(value){
 function commit(next){
  writeLibrary(localStorage,next);library=next;
 }
-function captureTemplate(savedRecipes=[],autoRecipes=false){
+function captureTemplate(savedRecipes=[],autoRecipes=false,parameterDescriptions=[]){
  return sanitizeTemplate({format:'wavelab-workspace',version:1,name:$('ws-name').value,description:$('ws-description').value,
   charts:charts.map(c=>({parameters:c.parameters.slice(),yAxisFormat:c.yAxisFormat,manualYScale:c.manualYScale,fixedY:isFixedScale?undoScale(c.plot?.scales?.y):null,
   referenceLines:c.referenceLines||[],statsPosition:c.statsPosition})),
-  options:captureOptions($('ws-save-ai').checked),recipes:savedRecipes,autoRecipes});
+  options:captureOptions($('ws-save-ai').checked),recipes:savedRecipes,autoRecipes,parameterDescriptions});
 }
 function newId(){return globalThis.crypto?.randomUUID?.()||'ws-'+Date.now()+'-'+Math.random().toString(36).slice(2);}
 function select(id){
@@ -320,6 +348,7 @@ function render(){
  preview.append(opts);
  if(plan.length)preview.append(el('p','ws-meta','적용 시 자동 생성: '+plan.map(r=>r.output).join(' → ')));
  if(t.recipes.some(r=>r.kind==='derived'&&!r.inputs))preview.append(el('p','ws-meta','기존 수식의 입력 채널은 적용 시 자동 확인합니다.'));
+ if(t.parameterDescriptions.length)preview.append(el('p','ws-meta','저장된 파라미터 Description: '+t.parameterDescriptions.length+'개 · 동일 이름에 자동 적용'));
  if(t.recipes.length)preview.append(el('p','ws-meta','적용 버튼을 누르면 저장된 계산 수식을 실행합니다. 신뢰할 수 있는 Workspace만 적용하세요.'));
  if(planError)preview.append(el('p','ws-missing',planError));
  if(remaining.length){const warning=el('div','ws-missing');warning.append(el('strong','','현재 데이터에 없는 채널'),el('p','',remaining.join(' · ')),el('p','','누락 채널의 차트는 저장된 Y축 범위와 기준선을 적용하지 않습니다.'));preview.append(warning);}
@@ -347,11 +376,12 @@ async function saveCurrent(update){
   const derived=[...recipes.values()].filter(r=>(r.kind==='derived'||r.kind==='rotor')&&parameters.includes(r.output));
   const includeDerived=derived.length>0;
   const saved=selectSavedRecipes([...recipes.values()],parameters,includeDerived,$('ws-save-recipes').checked);
-  const template=captureTemplate(saved,includeDerived);
+  const parameterDescriptions=await fetchDescriptions();
+  const template=captureTemplate(saved,includeDerived,parameterDescriptions);
   const item={id:old?.id||newId(),updated:new Date().toISOString(),template};
   commit([item,...library.filter(e=>e.id!==item.id)]);selected=item.id;
   const rotorCount=saved.filter(r=>r.kind==='rotor').length;
-  status('Workspace 저장 완료 · 생성 조건 '+saved.length+'개 포함 (Rotor '+rotorCount+'개)');
+  status('Workspace 저장 완료 · 생성 조건 '+saved.length+'개 (Rotor '+rotorCount+'개) · Description '+parameterDescriptions.length+'개');
  }catch(error){status(error.message,true);}
  finally{setBusy(false);render();}
 }
@@ -393,7 +423,7 @@ async function generateRecipe(r){
 async function applyTemplate(t){
  if(busy||undoBlocked())throw Error('Wait for the current analysis.');
  const original=t,before=snapshotState(),epoch=beginUndoWork();setBusy(true);
- let generated=0,layoutStarted=false;
+ let generated=0,layoutStarted=false,descriptionsApplied=false;
  try{
   status('Workspace 입력 채널 확인 중…');
   await loadParameters();
@@ -409,6 +439,8 @@ async function applyTemplate(t){
   await loadParameters();
   for(const r of plan)if(!parameters.includes(r.output))throw Error('생성 채널이 DB에 없습니다: '+r.output);
   const finalMissing=missingLabels(t,parameters);
+  const descResult=await restoreDescriptions(t.parameterDescriptions||[],resolved.epoch,epoch);
+  descriptionsApplied=!!descResult.undo_token;
   layoutStarted=true;isRestoringLayout=true;
   const range=await getGlobalChartRange();
   if(!range)throw Error('Unable to determine current dataset time range.');
@@ -424,11 +456,11 @@ async function applyTemplate(t){
    try{commit(library.map(e=>e.template===original?{...e,template:t}:e));}
    catch(error){console.warn('Workspace legacy migration not persisted:',error.message);}
   }
-  status('Workspace 적용 완료 · 생성 '+generated+'개 · 누락 '+finalMissing.length+'개');
-  dialog.close();showNotification('Workspace 적용 완료: '+t.name+' · 신규 '+generated+'개'+(finalMissing.length?' · 누락 '+finalMissing.length+'개: '+finalMissing.join(', '):''));
+  status('Workspace 적용 완료 · 생성 '+generated+'개 · 누락 '+finalMissing.length+'개 · Description '+descResult.count+'개 (미매칭 '+descResult.missing+'개)');
+  dialog.close();showNotification('Workspace 적용 완료: '+t.name+' · 신규 '+generated+'개 · Description '+descResult.count+'개'+(finalMissing.length?' · 누락 '+finalMissing.length+'개: '+finalMissing.join(', '):''));
  }catch(error){
   if(layoutStarted)try{await restoreState(before);}catch(rollback){status(error.message+' · Restore failed: '+rollback.message,true);return;}
-  status('Workspace not applied: '+error.message+(generated?' · 이미 생성한 '+generated+'개 채널은 유지되며 Ctrl+Z로 개별 취소할 수 있습니다.':''),true);
+  status('Workspace not applied: '+error.message+(generated?' · 이미 생성한 '+generated+'개 채널은 유지되며 Ctrl+Z로 개별 취소할 수 있습니다.':'')+(descriptionsApplied?' · 적용된 Description은 Ctrl+Z로 취소할 수 있습니다.':''),true);
  }finally{isRestoringLayout=false;endUndoWork();setBusy(false);render();}
 }
 function open(){

@@ -57,6 +57,7 @@ async function runWorkspaceTests(source){
   source.replace(anchor,anchor+'Object.assign(window.WaveLabWorkspace,{applyTemplate,generateRecipe,importFile,snapshotState,saveCurrent,open});')+
   '\nreturn {state:()=>({charts,parameters,chartLayoutMode,alignmentPolicy,isRestoringLayout}),api:window.WaveLabWorkspace};'
  )(document,window,storage,events,history,jobs,s=>fail&&s.items.some(x=>x.id!=='old'),message=>{prompts.push(message);return approve;},async(path,opts)=>{
+  if(path==='/api/workspace/descriptions')return {ok:true,json:async()=>opts?.method==='POST'?{count:1,missing:0}:{descriptions:[{parameter_name:'ACC-X',description:'Acceleration'}]}};
   if(path==='/api/workspace/recipes')return {ok:true,json:async()=>({recipes:catalog})};
   if(path!=='/api/workspace/resolve')throw Error('Unexpected API '+path);
   const available=context.state().parameters.slice(),payload=JSON.parse(opts.body);
@@ -161,6 +162,12 @@ async function runWorkspaceTests(source){
  await context.api.saveCurrent(false);
  const savedRotor=pure.readLibrary(storage)[0].template;
  check(savedRotor.recipes.length===3&&savedRotor.recipes.some(r=>r.kind==='rotor'),'save captures rotor and all transitive dependencies');
+ const withDesc=pure.sanitizeTemplate({...raw,recipes:[],parameterDescriptions:[{parameter_name:'ACC-X',description:'Acceleration',formula:'do not store'}]});
+ check(withDesc.parameterDescriptions[0].description==='Acceleration'&&!('formula' in withDesc.parameterDescriptions[0]),'description metadata only');
+ rejects(()=>pure.sanitizeTemplate({...raw,parameterDescriptions:[{parameter_name:'A',description:1}]}),'bad description rejected');
+ await context.api.applyTemplate(withDesc);
+ check(context.state().charts[0].parameters.includes('ACC-X'),'descriptions applied with chart layout');
+ check(pure.readLibrary(storage)[0].template.parameterDescriptions.some(x=>x.parameter_name==='ACC-X'),'save includes descriptions');
  return count;
 }
 if(typeof module!=='undefined')module.exports=runWorkspaceTests;

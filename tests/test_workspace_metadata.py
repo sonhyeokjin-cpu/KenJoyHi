@@ -1,0 +1,47 @@
+import unittest
+import sqlite3
+import tempfile
+from pathlib import Path
+from contextlib import closing
+from datetime import datetime,timezone
+from backend.workspace_metadata import relative_start,save_log_batch,descriptions,apply_descriptions
+from backend.undo import undo_database_action
+
+class MetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.path=Path(self.tmp.name)/'test.db'
+        with closing(sqlite3.connect(self.path)) as c,c:
+            c.execute('CREATE TABLE global_time(id INTEGER,start_time REAL,end_time REAL,time_basis TEXT)')
+            c.execute('INSERT INTO global_time VALUES (1,?,?,?)',(122*86400+3600,123*86400,'day_of_year_seconds'))
+            c.execute('CREATE TABLE time_segments(id INTEGER PRIMARY KEY,name TEXT,start REAL,end REAL,color TEXT,chart_ids TEXT)')
+            c.execute('CREATE TABLE parameters(name TEXT PRIMARY KEY)')
+            c.executemany('INSERT INTO parameters VALUES (?)',[('A_G',),('B_DEG_C',)])
+            c.execute('CREATE TABLE parameter_config(id INTEGER PRIMARY KEY,parameter_name TEXT,description TEXT,type TEXT,formula TEXT,lo REAL)')
+            c.execute("INSERT INTO parameter_config VALUES(1,'A_G','old','Derived','x*2',-20)")
+    def test_log_batch_and_undo(self):
+        rows=[dict(description='Hover test',start_time='123:01:00:01.125'),dict(description='Climb',start_time='123:01:00:30.000',duration=15)]
+        with self.assertRaises(ValueError):
+            save_log_batch(self.path,rows+[dict(description='bad',start_time='invalid')],'#808080',None,lambda:None)
+        with closing(sqlite3.connect(self.path)) as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM time_segments').fetchone()[0],0)
+        receipt=save_log_batch(self.path,rows,'#808080',None,lambda:None)
+        with closing(sqlite3.connect(self.path)) as c:
+            self.assertEqual(c.execute('SELECT name,start,end FROM time_segments ORDER BY id').fetchall(),[('Hover test',1.125,11.125),('Climb',30,45)])
+        self.assertEqual(undo_database_action(self.path,receipt['undo_token'])['count'],2)
+        with closing(sqlite3.connect(self.path)) as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM time_segments').fetchone()[0],0)
+    def test_epoch_year_boundary(self):
+        start=datetime(2025,12,31,23,59,55,tzinfo=timezone.utc).timestamp()
+        self.assertEqual(relative_start('001:00:00:01.250',(start,start+30,'epoch_microseconds')),6.25)
+        self.assertEqual(relative_start('365:23:59:56.125',(start,start+30,'epoch_microseconds')),1.125)
+    def test_descriptions_exact_and_undo(self):
+        self.assertEqual(descriptions(self.path),[dict(parameter_name='A_G',description='old')])
+        result=apply_descriptions(self.path,[dict(parameter_name='A_G',description='Acceleration'),dict(parameter_name='B_DEG_C',description='Temperature'),dict(parameter_name='MISSING',description='none')],lambda:None)
+        self.assertEqual((result['count'],result['missing']),(2,1))
+        with closing(sqlite3.connect(self.path)) as c:
+            self.assertEqual(c.execute("SELECT description,type,formula,lo FROM parameter_config WHERE id=1").fetchone(),('Acceleration','Derived','x*2',-20))
+        undo_database_action(self.path,result['undo_token'])
+        self.assertEqual(descriptions(self.path),[dict(parameter_name='A_G',description='old')])
+
+if __name__=='__main__':unittest.main()

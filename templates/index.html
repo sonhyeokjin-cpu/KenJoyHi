@@ -1590,7 +1590,7 @@
         });
     </script>
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261207-derived-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261207-logs-v1') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='5') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2431,11 +2431,34 @@
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" id="segment-all-charts" checked> Show on all charts</label>
                 <small>Unchecked: only the selected charts at save time.</small>
-                <div class="time-log-actions"><button type="submit" class="btn primary">Save Log</button></div>
+                <div class="time-log-actions"><button type="button" id="log-batch-open" class="btn">일괄 입력</button><button type="submit" class="btn primary">Save Log</button></div>
             </form>
             </div>
         </div>
     </div>
+
+    <style>
+    #log-batch-dialog{width:min(1050px,94vw);max-height:88vh;overflow:auto;padding:18px;border:1px solid #b9cbdc;border-radius:12px;background:#f2f5f9;color:#29435e;box-shadow:0 18px 60px #10284055}
+    #log-batch-dialog h2{margin:0;font-size:18px}
+    #log-batch-dialog .batch-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+    #log-batch-dialog .batch-scroll{overflow:auto;max-height:48vh;background:white;border:1px solid #cfdae5;border-radius:6px}
+    #log-batch-dialog table{border-collapse:collapse;width:100%;font-size:13px}
+    #log-batch-dialog td,#log-batch-dialog th{padding:6px;border-bottom:1px solid #e0e7ef;text-align:left}
+    #log-batch-dialog th{position:sticky;top:0;background:#e8eff7;z-index:1}
+    #log-batch-dialog input,#log-batch-paste{box-sizing:border-box;width:100%;padding:6px;border:1px solid #b9cbdc;border-radius:4px;font:inherit}
+    #log-batch-dialog .batch-error{color:#a12222}
+    #log-batch-status{white-space:pre-wrap;font-size:13px}
+    </style>
+    <dialog id="log-batch-dialog" aria-labelledby="log-batch-title">
+      <div class="batch-bar"><h2 id="log-batch-title">IADS Log · 일괄 입력</h2><span style="flex:1"></span><button type="button" class="btn" id="log-batch-close">닫기</button></div>
+      <p>Excel의 2~3개 열 또는 공백 구분 텍스트를 복사한 뒤 아래 입력 영역이나 테이블에서 Ctrl+V 하세요. Description에 공백이 있어도 인식합니다. Duration 생략 시 10초.</p>
+      <textarea id="log-batch-paste" rows="2" placeholder="예: Hover check    123:10:20:30.125    10" aria-label="IADS Log 붙여넣기"></textarea>
+      <div class="batch-bar"><button type="button" class="btn" id="log-batch-parse">텍스트 반영</button><button type="button" class="btn" id="log-batch-add">행 추가</button><button type="button" class="btn" id="log-batch-clear">전체 삭제</button></div>
+      <div class="batch-scroll"><table><thead><tr><th style="width:36%">Description</th><th>Start time (DDD:HH:MM:SS.mmm)</th><th>Duration (s)</th><th>End time (자동)</th><th>삭제</th></tr></thead><tbody id="log-batch-rows"></tbody></table></div>
+      <p>Set Log에서 선택한 색상과 차트 적용 범위를 공통 사용합니다. 기존 Log는 유지됩니다.</p>
+      <div id="log-batch-status" role="status" aria-live="polite"></div>
+      <div class="batch-bar" style="justify-content:flex-end"><button type="button" class="btn primary" id="log-batch-save">일괄 등록</button></div>
+    </dialog>
 
     <!-- Save Config File Modal -->
     <div id="save-config-modal" class="popup" style="display: none;">
@@ -2533,7 +2556,7 @@
                 <div class="ws-save">
                     <div><h3>Save current workspace</h3><p id="ws-current"></p></div>
                     <div class="ws-save-fields"><label>Workspace name<input id="ws-name" maxlength="100" placeholder="e.g. Rotor vibration"></label><label>Description<input id="ws-description" maxlength="500" placeholder="Purpose / test condition"></label></div>
-                    <div class="ws-save-options"><label><input id="ws-save-ai" type="checkbox"> Include AI instructions &amp; prompt</label><label><input id="ws-save-recipes" type="checkbox" checked> Include Filter calculation recipes · Derived / Rotor always included</label></div>
+                    <div class="ws-save-options"><small>Parameter Description 자동 포함</small><label><input id="ws-save-ai" type="checkbox"> Include AI instructions &amp; prompt</label><label><input id="ws-save-recipes" type="checkbox" checked> Include Filter calculation recipes · Derived / Rotor always included</label></div>
                     <div class="ws-actions"><button id="ws-save" class="ws-primary" type="button">Save as new</button><button id="ws-update" type="button" disabled>Update selected</button></div>
                 </div>
                 <section id="ws-preview" class="ws-preview" aria-label="Selected workspace preview"></section>
@@ -2541,7 +2564,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='7') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='8') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}
@@ -2664,5 +2687,6 @@
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
     <script src="{{ url_for('static', filename='js/mrl.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/log-batch.js', v='1') }}"></script>
 </body>
 </html>

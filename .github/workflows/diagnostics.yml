@@ -18,6 +18,9 @@ on:
       - 'static/js/code-plotting.js'
       - 'static/js/code-plot-agent.js'
       - 'tests/test_mrl.py'
+      - 'tests/test_workspace_metadata.py'
+      - 'tests/test_log_batch.js'
+      - 'static/js/log-batch.js'
       - 'tests/test_ai_analysis.js'
       - 'tests/test_ai_agent_tools.js'
       - 'tests/test_code_plot_agent_refresh.js'
@@ -45,6 +48,9 @@ on:
       - 'static/js/code-plotting.js'
       - 'static/js/code-plot-agent.js'
       - 'tests/test_mrl.py'
+      - 'tests/test_workspace_metadata.py'
+      - 'tests/test_log_batch.js'
+      - 'static/js/log-batch.js'
       - 'tests/test_ai_analysis.js'
       - 'tests/test_ai_agent_tools.js'
       - 'tests/test_code_plot_agent_refresh.js'
@@ -75,3 +81,5 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_mrl.py' -v
       - run: node --check static/js/mrl.js && node --check static/js/code-plotting.js && node --check static/js/code-plot-agent.js
       - run: node tests/test_ai_analysis.js && node tests/test_ai_agent_tools.js && node tests/test_code_plot_agent_refresh.js
+      - run: python -m unittest discover -s tests -p 'test_workspace_metadata.py' -v
+      - run: node tests/test_log_batch.js

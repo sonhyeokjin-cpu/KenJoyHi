@@ -159,7 +159,8 @@ register_diagnostics(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_work
 @app.before_request
 def guard_dataset_workflow():
     global _dataset_workflow_epoch
-    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/mrl/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
+    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/mrl/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/workspace/descriptions', '/api/time_segment/batch', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
+            or (request.method == 'GET' and request.path in ('/api/time_segment/clock','/api/workspace/descriptions'))
             or (request.method == 'DELETE' and request.path.startswith('/api/time_segment/'))):
         if not _dataset_workflow_lock.acquire(blocking=False):
             return jsonify(error='Another database operation is in progress.'), 409
@@ -241,7 +242,7 @@ def not_found_error(error):
 def before_request():
     logger.info(f"Request: {request.method} {request.path}")
     # Avoid recording plotting tokens, user scripts or pasted sensitive data.
-    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/extended-analysis', '/api/workspace', '/api/jobs', '/api/derived', '/api/mrl')):
+    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/extended-analysis', '/api/workspace', '/api/jobs', '/api/derived', '/api/mrl', '/api/time_segment/batch')):
         logger.info(f"Request Headers: {dict(request.headers)}")
         if request.is_json:
             logger.info(f"Request JSON: {request.get_json()}")
@@ -1049,6 +1050,44 @@ def get_global_time_api():
     except Exception as e:
         logger.error(f"Error fetching global time: {str(e)}")
         return jsonify({'error': str(e)}), 500
+
+@app.get('/api/time_segment/clock')
+@app.post('/api/time_segment/batch')
+def iads_log_batch():
+    from backend.workspace_metadata import source_clock,save_log_batch
+    from backend.db import ensure_time_segments_table
+    if (request.headers.get('Origin') not in (None,request.host_url.rstrip('/')) or
+            request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none')):
+        return jsonify(error='Cross-origin request denied'),403
+    try:
+        if request.method=='GET':
+            start,end,basis=source_clock(DB_PATH)
+            return jsonify(start=start,end=end,basis=basis,epoch=_dataset_workflow_epoch)
+        payload=request.get_json(silent=True) or {}
+        if type(payload.get('epoch')) is not int or payload['epoch']!=_dataset_workflow_epoch:
+            return jsonify(error='Dataset changed. Reopen batch input.'),409
+        return jsonify(save_log_batch(DB_PATH,payload.get('rows'),payload.get('color','#808080'),payload.get('chart_ids'),ensure_time_segments_table))
+    except (ValueError,TypeError,OverflowError) as exc:
+        return jsonify(error=str(exc)),400
+
+
+@app.route('/api/workspace/descriptions', methods=['GET','POST'])
+def workspace_descriptions():
+    from backend.workspace_metadata import descriptions,apply_descriptions
+    from backend.db import ensure_parameter_config_table
+    if (request.headers.get('Origin') not in (None,request.host_url.rstrip('/')) or
+            request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none')):
+        return jsonify(error='Cross-origin request denied'),403
+    try:
+        if request.method=='GET':
+            return jsonify(descriptions=descriptions(DB_PATH))
+        payload=request.get_json(silent=True) or {}
+        if type(payload.get('epoch')) is not int or payload['epoch']!=_dataset_workflow_epoch:
+            return jsonify(error='Dataset changed before description restoration.'),409
+        return jsonify(apply_descriptions(DB_PATH,payload.get('descriptions'),ensure_parameter_config_table))
+    except (ValueError,TypeError) as exc:
+        return jsonify(error=str(exc)),400
+
 
 @app.route('/api/time_segment', methods=['POST'])
 def api_save_time_segment():
