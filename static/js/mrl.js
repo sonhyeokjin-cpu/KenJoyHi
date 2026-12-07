@@ -68,7 +68,7 @@ function renderRows(){
   const row=rows[i],tr=document.createElement('tr'),a=document.createElement('td'),b=document.createElement('td'),c=document.createElement('td');
   const code=document.createElement('input');code.value=row['Param Code'];code.maxLength=1024;code.setAttribute('aria-label','Param Code');code.oninput=()=>row['Param Code']=code.value;
   const desc=document.createElement('textarea');desc.rows=1;desc.value=row.Description;desc.maxLength=8192;desc.setAttribute('aria-label','Description');desc.oninput=()=>row.Description=desc.value;
-  const del=document.createElement('button');del.type='button';del.className='btn';del.textContent='삭제';del.onclick=()=>{rows.splice(i,1);renderRows();};
+  const del=document.createElement('button');del.type='button';del.className='btn mrl-delete';del.textContent='Delete';del.setAttribute('aria-label','Delete '+row['Param Code']);del.onclick=()=>{rows.splice(i,1);renderRows();};
   a.append(code);b.append(desc);c.append(del);tr.append(a,b,c);body.append(tr);
  }
  $('mrl-prev').disabled=busy||page===0;$('mrl-next').disabled=busy||page===last;

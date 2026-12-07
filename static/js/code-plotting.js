@@ -58,7 +58,7 @@
         baseline = template.code;
         setCode(template.code);
         $('cp-use-db').checked=false;
-        $('cp-trusted').checked=false;
+
         $('cp-editor-title').textContent = 'PYTHON SCRIPT / ' + template.name;
         syncOptions();
         renderGallery();
@@ -132,7 +132,7 @@
     }
     async function run() {
         if (busy) return;
-        if (!$('cp-trusted').checked) { notice('신뢰할 수 있는 코드를 실행한다는 확인란을 선택하세요.'); return; }
+
         const code=getCode();
         const runSnapshot=snapshot();
         lastRun=null;
@@ -170,7 +170,7 @@
         if(!file)return;
         if(file.size>128*1024){notice('Maximum script size is 128 KiB.');return;}
         if(getCode()!==baseline&&!window.confirm('편집한 코드를 교체할까요?'))return;
-        try { const code=await file.text(); selected=null;baseline=code;setCode(code);$('cp-use-db').checked=false;$('cp-editor-title').textContent=file.name;syncOptions();renderGallery();$('cp-trusted').checked=false;notice('불러온 코드를 검토한 후 실행하세요.'); }
+        try { const code=await file.text(); selected=null;baseline=code;setCode(code);$('cp-use-db').checked=false;$('cp-editor-title').textContent=file.name;syncOptions();renderGallery();notice('불러온 코드를 검토한 후 실행하세요.'); }
         catch(error){notice(error.message);}
     };
     $('cp-save').onclick=()=>download(new Blob([getCode()],{type:'text/x-python;charset=utf-8'}),(selected?.id||'wavelab-plot')+'.py');
@@ -208,7 +208,7 @@
             if(busy)throw Error('A plot is already running.');
             // Reuse a successful approved preview only while code, style and DB revision match.
             if(!matches(lastRun,snapshot()) || !figures.length){
-                if(!$('cp-trusted').checked)throw Error('Review the current code and check the trusted-code box before generating its preview.');
+
                 const selectedIndex=current;
                 await run();
                 if(figures[selectedIndex])showFigure(selectedIndex);
@@ -235,7 +235,7 @@
                 throw Error('Original changed or candidate has no successful preview.');
             if(editor){editor.pushUndoStop();editor.executeEdits('plot-ai',[{range:editor.getModel().getFullModelRange(),text:code}]);editor.pushUndoStop();}
             else setCode(code);
-            $('cp-trusted').checked=false;
+
             figures=result.figures;lastRun=snapshot();showFigure(Math.max(0,Math.min(index,figures.length-1)));
             syncOptions();status('COMPLETED · AI EDIT');notice(result.console||'AI candidate applied. Review code before running again.');
         }
@@ -260,7 +260,7 @@
             $('cp-style').value=item.style||'engineering';
             if(!$('cp-style').value)$('cp-style').value='engineering';
             $('cp-use-db').checked=item.useDB===true;
-            $('cp-trusted').checked=false;
+
             syncOptions();renderGallery();return true;
         }
     });

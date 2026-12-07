@@ -12,9 +12,8 @@ async function runTests(source,agent){
  assert(next.figure.name==='B'&&next.snapshot.code==='B'&&env.runs()===0,'DB-backed applied candidate reused with unchecked trust');
  host.apply('C',next.snapshot,{state:'completed',figures:[{name:'C',formats:{png:'CCCC'}}]},0);
  assert((await host.source()).figure.name==='C'&&env.runs()===0,'second consecutive apply does not rerun');
- env.changeDataset();let rejected=false;try{await host.source();}catch(e){rejected=true;}
- assert(rejected,'changed DB cannot reuse old plot without approval');
- env.setTrusted(true);assert((await host.source()).figure.name==='run'&&env.runs()===1,'changed DB refreshes after approval');
+ env.changeDataset();assert((await host.source()).figure.name==='run'&&env.runs()===1,'changed DB refreshes automatically in local trusted mode');
+ assert(!source.includes('cp-trusted'),'no checkbox dependency');
  const a=agent.indexOf("q('apply').onclick=async()=>"),b=agent.indexOf("q('close').onclick",a);
  const handler=agent.slice(a,b);
  assert(handler.includes('await refreshOriginal()')&&!handler.includes('dialog.close()'),'apply updates left canvas and keeps Agent open');

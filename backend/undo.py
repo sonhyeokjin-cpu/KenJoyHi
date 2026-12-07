@@ -41,6 +41,13 @@ def undo_database_action(path, token):
                         conn.executemany('UPDATE parameter_config SET description=? WHERE id=?',[(old,pid) for pid,name,old,new in rows])
                         conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
                         return dict(kind=kind,count=len(rows))
+                    if kind=='modified_log':
+                        old,new=map(tuple,json.loads(encoded))
+                        current=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(new[0],)).fetchone()
+                        if current!=new:raise ValueError('Time Log has changed; cannot undo safely.')
+                        conn.execute('UPDATE time_segments SET name=?,start=?,end=?,color=?,chart_ids=? WHERE id=?',(*old[1:],old[0]))
+                        conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
+                        return dict(kind=kind,id=old[0])
                     if kind=='created_logs':
                         rows=[tuple(r) for r in json.loads(encoded)]
                         for row in rows:

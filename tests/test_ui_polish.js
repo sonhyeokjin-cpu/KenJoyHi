@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const main=fs.readFileSync('static/js/main.js','utf8');
+const start=main.indexOf('function clearChartSelection(){'),end=main.indexOf('function updateButtonStates()',start);
+const source=main.slice(start,end);
+const build=new Function('let selectedChart="A",selectedCharts=["A","B"],updates=0,handler,removed=0;const undoBlocked=()=>false,updateButtonStates=()=>updates++;const document={querySelectorAll:()=>[{classList:{remove(){removed++;}}},{classList:{remove(){removed++;}}}],querySelector:()=>null,addEventListener:(name,fn)=>handler=fn};'+source+';return {click:interactive=>handler({target:{closest:()=>interactive?{}:null}}),state:()=>({selectedChart,selectedCharts,updates,removed})};');
+const env=build();env.click(true);assert.equal(env.state().selectedCharts.length,2);env.click(false);assert.deepEqual(env.state(),{selectedChart:null,selectedCharts:[],updates:1,removed:2});
+assert(main.includes('Move to Log / Modify / Delete'));
+const block=main.slice(main.indexOf("listDiv.querySelectorAll('.segment-modify-btn')"),main.indexOf("dropdownContent.style.display = 'none';",main.indexOf("listDiv.querySelectorAll('.segment-modify-btn')")));
+assert(block.includes("method:'PUT'")&&block.includes("method:'DELETE'")&&!block.includes('confirm('));
+for(const file of ['static/js/code-plotting.js','static/js/code-plot-tools.js'])assert(!fs.readFileSync(file,'utf8').includes('cp-trusted'));
+console.log('PASS chart deselection, log actions, local code mode');

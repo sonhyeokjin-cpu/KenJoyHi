@@ -37,6 +37,9 @@ class HomepageRenderTests(unittest.TestCase):
                         self.assertIn('js/log-batch.js', html)
                         self.assertIn('js/mrl.js', html)
                         self.assertNotIn('{{ url_for', html)
+                        self.assertNotIn('id="cp-trusted"', html)
+                        self.assertIn('Load MRL', html)
+                        self.assertIn('id="log-save-action"', html)
 
 
 if __name__ == '__main__':

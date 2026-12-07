@@ -161,7 +161,7 @@ def guard_dataset_workflow():
     global _dataset_workflow_epoch
     if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/mrl/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/workspace/descriptions', '/api/time_segment/batch', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
             or (request.method == 'GET' and request.path in ('/api/time_segment/clock','/api/workspace/descriptions'))
-            or (request.method == 'DELETE' and request.path.startswith('/api/time_segment/'))):
+            or (request.method in ('PUT','DELETE') and request.path.startswith('/api/time_segment/'))):
         if not _dataset_workflow_lock.acquire(blocking=False):
             return jsonify(error='Another database operation is in progress.'), 409
         g.dataset_workflow_locked = True
@@ -1116,6 +1116,25 @@ def api_get_time_segments():
     except Exception as e:
         logger.error(f"Error fetching time segments: {str(e)}")
         return jsonify({'error': str(e)}), 500
+
+@app.put('/api/time_segment/<int:segment_id>')
+def api_modify_time_segment(segment_id):
+    from backend.db import modify_time_segment
+    if (request.headers.get('Origin') not in (None,request.host_url.rstrip('/')) or
+            request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none')):
+        return jsonify(error='Cross-origin request denied'),403
+    try:
+        data=request.get_json(silent=True) or {}
+        result=modify_time_segment(segment_id,data.get('name'),float(data.get('start')),float(data.get('end')),
+                                   data.get('color','#808080'),data.get('chart_ids'),track_undo=data.get('track_undo') is True)
+        if result is None:return jsonify(error='Time Log not found'),404
+        return jsonify(success=True,**result)
+    except (ValueError,TypeError,OverflowError) as exc:
+        return jsonify(error=str(exc)),400
+    except Exception as exc:
+        logger.exception('Time Log modification failed')
+        return jsonify(error=str(exc)),500
+
 
 @app.route('/api/time_segment/<int:segment_id>', methods=['DELETE'])
 def api_delete_time_segment(segment_id):

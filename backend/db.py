@@ -404,6 +404,32 @@ def save_time_segment(name, start, end, color='#808080', chart_ids=None, track_u
     finally:
         conn.close()
 
+def modify_time_segment(segment_id, name, start, end, color='#808080', chart_ids=None, track_undo=False):
+    """Modify the existing row atomically and preserve an undo receipt."""
+    import json
+    if not isinstance(name,str) or not name.strip() or len(name)>2048:
+        raise ValueError('Invalid Time Log name')
+    if not np.isfinite(start) or not np.isfinite(end) or start>=end:
+        raise ValueError('Invalid Time Log time range')
+    if not isinstance(color,str) or len(color)!=7 or color[0]!='#' or any(ch not in '0123456789abcdefABCDEF' for ch in color[1:]):
+        raise ValueError('Invalid Time Log color')
+    if chart_ids is not None and (not isinstance(chart_ids,list) or not 1<=len(chart_ids)<=25 or any(not isinstance(x,str) or not x or len(x)>128 for x in chart_ids)):
+        raise ValueError('Invalid chart selection')
+    scope=json.dumps(list(dict.fromkeys(chart_ids))) if chart_ids is not None else None
+    ensure_time_segments_table()
+    with closing(sqlite3.connect(DB_PATH)) as conn,conn:
+        conn.execute('BEGIN IMMEDIATE')
+        old=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(segment_id,)).fetchone()
+        if old is None:return None
+        new=(segment_id,name.strip(),float(start),float(end),color,scope)
+        conn.execute('UPDATE time_segments SET name=?,start=?,end=?,color=?,chart_ids=? WHERE id=?',(*new[1:],segment_id))
+        token=None
+        if track_undo and old!=new:
+            from .undo import log_receipt
+            token=log_receipt(conn,'modified_log',[old,new])
+        return dict(id=segment_id,undo_token=token)
+
+
 def get_time_segments():
     """Fetch all time segments from the database."""
     ensure_time_segments_table()

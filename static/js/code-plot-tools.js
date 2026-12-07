@@ -299,7 +299,7 @@
             const t=ctx.getTemplate?.(),old=ctx.getCode(),selected=[...chosen];
             const next=applyDBBinding(old,t,selected,{...range(),reference:$('cp-db-reference').value,method:$('cp-db-method').value});
             if(old.includes(DB_BEGIN)&&!confirm('Replace the existing managed DB input block? Custom edits inside that block will be replaced.'))return;
-            ctx.setCode(next);ctx.syncOptions();$('cp-use-db').checked=true;$('cp-trusted').checked=false;
+            ctx.setCode(next);ctx.syncOptions();$('cp-use-db').checked=true;
             close('cp-db-dialog');report(t.name+'에 DB 채널을 연결했습니다. 코드와 단위를 검토한 후 Run Plot을 누르세요.');
         });
         function renderChannels(){
@@ -339,7 +339,7 @@
             }else{
                 code='# Independent time/value arrays (no interpolation)\n'+selected.map((n,i)=>'t'+(i+1)+', p'+(i+1)+' = wl.channel('+pyString(n)+', start='+start+', end='+end+')').join('\n');
             }
-            insert(code,'data');$('cp-use-db').checked=true;$('cp-trusted').checked=false;close('cp-db-dialog');report('수동 배열을 삽입했습니다. 플로팅에 t/p 변수를 직접 연결하세요.');
+            insert(code,'data');$('cp-use-db').checked=true;close('cp-db-dialog');report('수동 배열을 삽입했습니다. 플로팅에 t/p 변수를 직접 연결하세요.');
         }
         $('cp-db-raw').onclick=safe(()=>dbInsert(false));
         $('cp-db-align').onclick=safe(()=>dbInsert(true));

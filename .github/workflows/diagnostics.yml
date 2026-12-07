@@ -11,6 +11,9 @@ on:
       - 'templates/diagnostics.html'
       - 'templates/index.html'
       - 'tests/test_homepage_render.py'
+      - 'tests/test_ui_polish.js'
+      - 'static/js/code-plot-tools.js'
+      - 'static/css/styles.css'
       - 'static/js/axis-format.js'
       - 'static/js/main.js'
       - 'static/js/mrl.js'
@@ -42,6 +45,9 @@ on:
       - 'templates/diagnostics.html'
       - 'templates/index.html'
       - 'tests/test_homepage_render.py'
+      - 'tests/test_ui_polish.js'
+      - 'static/js/code-plot-tools.js'
+      - 'static/css/styles.css'
       - 'static/js/axis-format.js'
       - 'static/js/main.js'
       - 'static/js/mrl.js'
@@ -86,3 +92,4 @@ jobs:
       - run: node tests/test_ai_analysis.js && node tests/test_ai_agent_tools.js && node tests/test_code_plot_agent_refresh.js
       - run: python -m unittest discover -s tests -p 'test_workspace_metadata.py' -v
       - run: node tests/test_log_batch.js
+      - run: node tests/test_ui_polish.js

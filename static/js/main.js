@@ -1176,7 +1176,7 @@ fileInput.addEventListener('change', async (e) => {
             if (derivedParaBtn) {
                 derivedParaBtn.disabled = false;
                 derivedParaBtn.classList.remove('disabled');
-                derivedParaBtn.classList.add('primary');
+                derivedParaBtn.classList.remove('primary');
             }
             const timeSegmentBtn = document.getElementById('time-segment-btn');
             if (timeSegmentBtn) {
@@ -1274,7 +1274,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                 if (derivedParaBtn) {
                     derivedParaBtn.disabled = false;
                     derivedParaBtn.classList.remove('disabled');
-                    derivedParaBtn.classList.add('primary');
+                    derivedParaBtn.classList.remove('primary');
                 }
                 const timeSegmentBtn = document.getElementById('time-segment-btn');
                 if (timeSegmentBtn) {
@@ -1415,7 +1415,7 @@ async function loadParameters() {
         if (derivedParaBtn) {
             derivedParaBtn.disabled = false;
             derivedParaBtn.classList.remove('disabled');
-            derivedParaBtn.classList.add('primary');
+            derivedParaBtn.classList.remove('primary');
         }
         if (unitConvertBtn) {
             unitConvertBtn.disabled = false;
@@ -1629,12 +1629,12 @@ window.addEventListener('DOMContentLoaded', () => {
     let timeSegmentBtn = null;
     if (toolbar && !derivedParaBtn) {
         derivedParaBtn = document.createElement('button');
-        derivedParaBtn.className = 'btn btn-primary';
+        derivedParaBtn.className = 'btn';
         derivedParaBtn.id = 'derived-para-btn';
-        derivedParaBtn.textContent = 'Derived ▾';
+        derivedParaBtn.textContent = 'Derived';
         derivedParaBtn.type='button';
         derivedParaBtn.setAttribute('aria-expanded','false');
-        const group=document.createElement('div');group.id='derived-dropdown';group.className='derived-dropdown';
+        const group=document.createElement('div');group.id='derived-dropdown';group.className='filter-dropdown derived-dropdown';
         const menu=document.createElement('div');menu.id='derived-menu';menu.className='derived-menu';menu.hidden=true;
         const newDerived=document.createElement('button');newDerived.type='button';newDerived.id='new-derived-action';newDerived.className='btn';newDerived.textContent='New Derived';
         newDerived.onclick=()=>{if(!derivedParaBtn.disabled&&typeof window.showDerivedPanel==='function')window.showDerivedPanel();};
@@ -1642,7 +1642,9 @@ window.addEventListener('DOMContentLoaded', () => {
         if(unitConvertBtn)menu.appendChild(unitConvertBtn);
         menu.appendChild(newDerived);analysisToolbarGroup.appendChild(group);
         const close=()=>{menu.hidden=true;derivedParaBtn.setAttribute('aria-expanded','false');};
-        derivedParaBtn.onclick=()=>{if(derivedParaBtn.disabled)return;menu.hidden=!menu.hidden;derivedParaBtn.setAttribute('aria-expanded',String(!menu.hidden));};
+        const open=()=>{if(!derivedParaBtn.disabled){menu.hidden=false;derivedParaBtn.setAttribute('aria-expanded','true');}};
+        group.addEventListener('mouseenter',open);group.addEventListener('mouseleave',close);
+        derivedParaBtn.onclick=open;
         menu.addEventListener('click',e=>{if(e.target.closest('button'))close();});
         document.addEventListener('click',e=>{if(!group.contains(e.target))close();});
         document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();derivedParaBtn.focus();}});
@@ -1664,7 +1666,7 @@ window.addEventListener('DOMContentLoaded', () => {
             dropdownContent.className = 'dropdown-content';
             dropdownContent.innerHTML = `
                 <a href="#" data-segment="set">Set Log</a>
-                <a href="#" data-segment="select">Move to Log</a>
+                <a href="#" data-segment="select">Move to Log / Modify / Delete</a>
             `;
             timeSegmentDropdown.appendChild(timeSegmentBtn);
             timeSegmentDropdown.appendChild(dropdownContent);
@@ -1701,6 +1703,8 @@ window.addEventListener('DOMContentLoaded', () => {
                         popup.querySelector('.segment-list')?.remove();
                         popup.querySelector('.popup-header h3').textContent='Set Log';
                         form.style.display='';
+                        document.getElementById('log-batch-open').hidden=false;
+                        document.getElementById('log-save-action').textContent='Save Log';
                         const allChartsInput=document.getElementById('segment-all-charts');
                         allChartsInput.checked=true;
                         nameInput.value = '';
@@ -1761,7 +1765,7 @@ window.addEventListener('DOMContentLoaded', () => {
                             if (!popup) return;
                             popup.style.display = 'flex';
                             // 팝업 타이틀 변경
-                            popup.querySelector('.popup-header h3').textContent = 'Move to Log';
+                            popup.querySelector('.popup-header h3').textContent = 'Move to Log / Modify / Delete';
                             const form = document.getElementById('time-segment-form');
                             form.style.display = 'none';
                             // 기존 목록 제거
@@ -1772,6 +1776,7 @@ window.addEventListener('DOMContentLoaded', () => {
                             listDiv.innerHTML = segments.map(seg =>
                                 `<div class="segment-item">
                                     <button type="button" class="btn segment-select-btn" data-start="${Number(seg.start)}" data-end="${Number(seg.end)}"><span class="segment-log-name">${escapeHtml(seg.name)}</span><span class="segment-log-range segment-log-irig"></span><span class="segment-log-range"></span></button>
+                                    <button type="button" class="btn segment-modify-btn" data-id="${Number(seg.id)}">Modify</button>
                                     <button type="button" class="btn segment-delete-btn" data-id="${Number(seg.id)}" data-name="${escapeHtml(seg.name)}" aria-label="Delete log">Delete</button>
                                 </div>`
                             ).join('');
@@ -1802,36 +1807,56 @@ window.addEventListener('DOMContentLoaded', () => {
                                     listDiv.remove();
                                 };
                             });
-                            // 삭제 버튼 핸들러
-                            listDiv.querySelectorAll('.segment-delete-btn').forEach(btn => {
-                                btn.onclick = () => {
+                            // Edit an existing log in the same synchronized time form.
+                            listDiv.querySelectorAll('.segment-modify-btn').forEach(btn=>{
+                                btn.onclick=()=>{
                                     if(undoBlocked())return;
-                                    const segmentId = Number(btn.dataset.id);
-                                    const segmentName = btn.dataset.name;
-                                    if (confirm(`"${segmentName}" Time Log를 삭제하시겠습니까?`)) {
+                                    const seg=segments.find(s=>Number(s.id)===Number(btn.dataset.id));
+                                    if(!seg)return;
+                                    listDiv.hidden=true;form.style.display='';
+                                    popup.querySelector('.popup-header h3').textContent='Modify Log';
+                                    const name=document.getElementById('segment-name'),start=document.getElementById('segment-start'),end=document.getElementById('segment-end'),all=document.getElementById('segment-all-charts');
+                                    name.value=seg.name;start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
+                                    setSegmentColor(seg.color);updateTimeLogPopupTime();
+                                    document.getElementById('log-batch-open').hidden=true;
+                                    document.getElementById('log-save-action').textContent='Save Changes';
+                                    const back=()=>{
+                                        form.style.display='none';listDiv.hidden=false;
+                                        popup.querySelector('.popup-header h3').textContent='Move to Log / Modify / Delete';
+                                        document.getElementById('log-batch-open').hidden=false;
+                                        document.getElementById('log-save-action').textContent='Save Log';
+                                        popup.querySelector('.close-btn').onclick=()=>{popup.style.display='none';listDiv.remove();form.style.display='';};
+                                    };
+                                    popup.querySelector('.close-btn').onclick=back;
+                                    form.onsubmit=async ev=>{
+                                        ev.preventDefault();if(undoBlocked())return;
+                                        if(!form.reportValidity()||start.value===''||end.value===''||!validTimeRange(start.value,end.value)){alert('Enter a valid time range.');return;}
+                                        const scope=all.checked?null:(Array.isArray(seg.chart_ids)?seg.chart_ids:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id));
+                                        if(scope&&!scope.length){alert('Select populated charts or Show on all charts.');return;}
                                         const epoch=beginUndoWork();
-                                        fetch(`/api/time_segment/${segmentId}?track_undo=1`, {
-                                            method: 'DELETE'
-                                        }).then(res => res.json()).then(data => {
-                                            if (data.success) {
-                                                rememberDatabaseUndo('Delete Time Log',data,null,epoch);
-                                                refreshTimeSegments();
-                                                // 삭제된 세그먼트를 목록에서 제거
-                                                btn.closest('.segment-item').remove();
-                                                // 목록이 비어있으면 팝업 닫기
-                                                if (listDiv.querySelectorAll('.segment-item').length === 0) {
-                                                    popup.style.display = 'none';
-                                                    form.style.display = '';
-                                                    popup.querySelector('.popup-header h3').textContent = 'Set Log';
-                                                    listDiv.remove();
-                                                }
-                                            } else {
-                                                alert('Time Log 삭제 실패: ' + (data.error || 'Unknown error'));
-                                            }
-                                        }).catch(err => {
-                                            alert('Time Log 삭제 실패: ' + err);
-                                        }).finally(endUndoWork);
-                                    }
+                                        try{
+                                            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
+                                            const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Modify failed');
+                                            rememberDatabaseUndo('Modify Time Log',data,null,epoch);await refreshTimeSegments();
+                                            back();popup.style.display='none';listDiv.remove();form.style.display='';
+                                            showNotification('Time Log updated');
+                                        }catch(e){showNotification(e.message,'error');}
+                                        finally{endUndoWork();}
+                                    };
+                                };
+                            });
+                            listDiv.querySelectorAll('.segment-delete-btn').forEach(btn=>{
+                                btn.onclick=async()=>{
+                                    if(undoBlocked())return;
+                                    const epoch=beginUndoWork();
+                                    try{
+                                        const res=await fetch('/api/time_segment/'+Number(btn.dataset.id)+'?track_undo=1',{method:'DELETE'});
+                                        const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Delete failed');
+                                        rememberDatabaseUndo('Delete Time Log',data,null,epoch);
+                                        await refreshTimeSegments();btn.closest('.segment-item').remove();
+                                        if(!listDiv.querySelector('.segment-item')){popup.style.display='none';form.style.display='';listDiv.remove();}
+                                    }catch(e){showNotification(e.message,'error');}
+                                    finally{endUndoWork();}
                                 };
                             });
                         });
@@ -3353,6 +3378,19 @@ function createFFTChart(frequencies, magnitudes, parameter) {
 }
 
 // 버튼 상태 업데이트 함수 수정
+// Blank clicks clear selection without interfering with controls that use it.
+function clearChartSelection(){
+    if(!selectedChart&&!selectedCharts.length)return;
+    selectedChart=null;selectedCharts=[];
+    document.querySelectorAll('.chart-container.selected,.chart-container.multi-selected').forEach(el=>el.classList.remove('selected','multi-selected'));
+    updateButtonStates();
+}
+document.addEventListener('click',e=>{
+    const target=e.target;
+    if(!target?.closest||target.closest('.chart-container,button,a,input,select,textarea,label,[role="button"],dialog,.popup,.context-menu,.analysis-inspector,.parameter-item,.monaco-editor,[contenteditable="true"],.dropdown-content,.derived-menu'))return;
+    if(document.querySelector('dialog[open]')||undoBlocked())return;
+    clearChartSelection();
+});
 function updateButtonStates() {
     updateStatisticsToggle();
     const chart=selectedCharts.length===1 ? charts.find(c=>c.id===selectedCharts[0]) : null;

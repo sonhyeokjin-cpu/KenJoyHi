@@ -34,6 +34,20 @@ class WorkspaceUndoTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as c, c:
             return {r[0] for r in c.execute('SELECT name FROM parameters')}
 
+    def test_modify_log_preserves_id_scope_and_undo(self):
+        original=db.save_time_segment('Hover',1.25,11.25,'#808080',['chart-one'],track_undo=True)
+        updated=db.modify_time_segment(original['id'],'Climb',3.5,23.5,'#224466',['chart-one'],track_undo=True)
+        self.assertEqual(updated['id'],original['id'])
+        self.assertEqual(db.get_time_segments(),[dict(id=original['id'],name='Climb',start=3.5,end=23.5,color='#224466',chart_ids=['chart-one'])])
+        with self.assertRaises(ValueError):
+            db.modify_time_segment(original['id'],'Invalid',5,4)
+        self.assertEqual(undo_database_action(self.path,updated['undo_token'])['kind'],'modified_log')
+        self.assertEqual(db.get_time_segments()[0]['name'],'Hover')
+        deleted=db.delete_time_segment(original['id'],track_undo=True)
+        self.assertEqual(db.get_time_segments(),[])
+        undo_database_action(self.path,deleted['undo_token'])
+        self.assertEqual(db.get_time_segments()[0]['chart_ids'],['chart-one'])
+
     def test_derived_undo_preserves_raw(self):
         result=analysis.derived_channel(dict(name='DERIVED-X',code='result = ch("RAW-X")*2',
                       infer_parameters=True,track_undo=True))
