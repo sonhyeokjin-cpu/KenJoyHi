@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 import numpy as np
 from backend.rotor_analysis import detect_blips, revolution_metrics
-from backend.diagnostics import inspect_channel, detect_events, align_discrete
+from backend.diagnostics import inspect_channel, detect_events, align_discrete, profile_settings, profile_intervals, combine_profile_intervals
 from backend.fault_history import register, history, update
 
 
@@ -93,6 +93,16 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual({f['type'] for f in q['findings']},{'Range High'})
         q=inspect_channel(t,y,dict(detect_missing=True))
         self.assertEqual({f['type'] for f in q['findings']},{'Missing'})
+
+    def test_profile_intersection_different_sample_times(self):
+        s=profile_settings(dict(conditions=[dict(channel='ALT',operator='between',lower=1000,upper=1005),dict(channel='IAS',operator='between',lower=100,upper=105)]))
+        a=profile_intervals(np.arange(7.),np.array([999,1000,1002,1005,1004,1005,1006.]),s['conditions'][:1],'AND')
+        b=profile_intervals(np.arange(.5,7,.5),np.array([99,99,100,102,105,104,np.nan,100,101,102,106,106,106.]),s['conditions'][1:],'AND')
+        np.testing.assert_allclose(combine_profile_intervals(a,b,'AND'),[[1.5,3.],[4.,5.]])
+        np.testing.assert_allclose(combine_profile_intervals(a,b,'OR'),[[1.,5.]])
+        self.assertEqual(len(combine_profile_intervals(a,np.empty((0,2)),'AND')),0)
+        with self.assertRaises(ValueError):
+            profile_settings(dict(conditions=[dict(channel='ALT',operator='between',lower=5,upper=1)]))
 
     def test_blank_event_gap_does_not_split(self):
         t=np.array([0.,.1,1.,1.1])

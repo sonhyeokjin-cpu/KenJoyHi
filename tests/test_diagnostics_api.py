@@ -179,6 +179,26 @@ class DiagnosticsApiTests(unittest.TestCase):
                 return []
             return conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments ORDER BY id').fetchall()
 
+    def test_multi_channel_profile_and_time_log(self):
+        with channel_writers(self.db,['ALT','IAS','RPM']) as writers:
+            writers['ALT'].append(np.arange(8.),np.array([990,1000,1002,1005,1004,1001,1010,1010.]))
+            writers['IAS'].append(np.arange(.5,8.,1.),np.array([99,100,104,105,104,106,106,106.]))
+            writers['RPM'].append(np.arange(8.),np.array([300,300,300,300,300,300,300,300.]))
+        p=dict(kind='event',profile_name='Level Flight',logic='AND',duration=2,
+               conditions=[dict(channel='ALT',operator='between',lower=1000,upper=1005),
+                           dict(channel='IAS',operator='between',lower=100,upper=105),
+                           dict(channel='RPM',operator='>=',threshold=300)])
+        state=self.run_job(p)
+        self.assertEqual(state['status'],'completed',state)
+        f=state['result']['findings']
+        self.assertEqual(len(f),1)
+        self.assertEqual((f[0]['start'],f[0]['end'],f[0]['duration']),(1.5,4.5,3.))
+        response=self.request('POST','time-log',dict(job_id=state['id'],indices=[0]))
+        self.assertEqual(response.status_code,200,response.get_json())
+        self.assertEqual(response.get_json()['count'],1)
+        self.assertEqual(self.run_job({**p,'duration':4})['result']['total_findings'],0)
+        self.assertEqual(self.request('POST','run',{**p,'conditions':[]}).status_code,400)
+
     def test_batch_time_logs_and_legacy_single_selection(self):
         state=self.run_job(dict(kind='event',channels=['pickup'],operator='<',threshold=-100))
         self.assertEqual(state['status'],'completed',state)

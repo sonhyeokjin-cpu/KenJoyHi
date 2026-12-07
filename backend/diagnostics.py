@@ -178,3 +178,81 @@ def detect_events(t,y,p,other=None):
             if duration is None or t[j-1]-t[i]>=duration:
                 result.append(dict(type='Event',start=float(t[i]),end=float(t[j-1]),detail=p['operator']+' '+str(p['threshold'])+(' '+p.get('logic','AND')+' '+str(p.get('other_channel'))+' '+p.get('other_operator','')+' '+str(p.get('other_threshold')) if other is not None else '')))
     return result
+
+
+MAX_PROFILE_CONDITIONS = 20
+
+def profile_settings(p):
+    rows=p.get('conditions')
+    if not isinstance(rows,list) or not 1<=len(rows)<=MAX_PROFILE_CONDITIONS:
+        raise ValueError('Enter 1–20 profile conditions')
+    logic=p.get('logic','AND')
+    if logic not in ('AND','OR'):
+        raise ValueError('Invalid condition logic')
+    name=p.get('profile_name','')
+    if not isinstance(name,str) or len(name)>100:
+        raise ValueError('Invalid profile name')
+    conditions=[]
+    for row in rows:
+        if not isinstance(row,dict) or not isinstance(row.get('channel'),str) or not row['channel']:
+            raise ValueError('Select a channel for every condition')
+        op=row.get('operator')
+        if op=='between':
+            lo,hi=number(row,'lower'),number(row,'upper')
+            if lo>hi:
+                raise ValueError('Profile lower limit exceeds upper limit')
+            conditions.append(dict(channel=row['channel'],operator=op,lower=lo,upper=hi))
+        elif op in ('>','>=','<','<=','==','!='):
+            conditions.append(dict(channel=row['channel'],operator=op,threshold=number(row,'threshold')))
+        else:
+            raise ValueError('Invalid comparison')
+    return dict(conditions=conditions,logic=logic,profile_name=name.strip(),duration=optional(p,'duration',0))
+
+
+def profile_intervals(t,y,conditions,logic):
+    """Closed spans from first to last satisfying acquired sample; no extrapolation."""
+    t,y=axis(t,y)
+    mask=np.ones(len(t),dtype=bool) if logic=='AND' else np.zeros(len(t),dtype=bool)
+    for c in conditions:
+        if c['operator']=='between':
+            current=np.isfinite(y)&(y>=c['lower'])&(y<=c['upper'])
+        else:
+            current=condition_mask(y,c)
+        if logic=='AND':
+            mask&=current
+        else:
+            mask|=current
+    edges=np.flatnonzero(np.diff(np.r_[False,mask,False].astype(np.int8)))
+    return np.column_stack((t[edges[::2]],t[edges[1::2]-1]))
+
+
+def combine_profile_intervals(a,b,logic):
+    """Vectorized intersection or union of sorted, disjoint closed intervals."""
+    if logic=='AND':
+        if not len(a) or not len(b):
+            return np.empty((0,2),dtype=float)
+        def overlaps(left,right,strict):
+            idx=np.searchsorted(right[:,0],left[:,0],side='right')-1
+            valid=idx>=0
+            ix=np.maximum(idx,0)
+            valid&=left[:,0]<=right[ix,1]
+            if strict:
+                valid&=left[:,0]>right[ix,0]
+            return np.column_stack((left[valid,0],np.minimum(left[valid,1],right[ix[valid],1])))
+        out=np.concatenate((overlaps(a,b,False),overlaps(b,a,True)))
+        return out[np.argsort(out[:,0],kind='stable')]
+    out=np.concatenate((a,b))
+    if not len(out):
+        return out
+    out=out[np.argsort(out[:,0],kind='stable')]
+    ends=np.maximum.accumulate(out[:,1])
+    cuts=np.r_[0,np.flatnonzero(out[1:,0]>ends[:-1])+1,len(out)]
+    return np.column_stack((out[cuts[:-1],0],ends[cuts[1:]-1]))
+
+
+def profile_detail(settings):
+    def describe(c):
+        if c['operator']=='between':
+            return f"{c['channel']} ∈ [{c['lower']:g}, {c['upper']:g}]"
+        return f"{c['channel']} {c['operator']} {c['threshold']:g}"
+    return (' '+settings['logic']+' ').join(map(describe,settings['conditions']))
