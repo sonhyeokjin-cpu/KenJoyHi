@@ -9,6 +9,9 @@ on:
       - 'static/css/styles.css'
       - 'templates/index.html'
       - 'tests/test_multi_chart_browser.py'
+      - 'tests/test_flight_review_browser.py'
+      - 'static/js/flight-review.js'
+      - 'static/css/flight-review.css'
       - '.github/workflows/chart-browser.yml'
   pull_request:
     paths:
@@ -18,6 +21,9 @@ on:
       - 'static/css/styles.css'
       - 'templates/index.html'
       - 'tests/test_multi_chart_browser.py'
+      - 'tests/test_flight_review_browser.py'
+      - 'static/js/flight-review.js'
+      - 'static/css/flight-review.css'
       - '.github/workflows/chart-browser.yml'
 permissions:
   contents: read
@@ -32,4 +38,5 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install 'Flask>=3,<4' 'playwright>=1.49,<2'
       - run: python -m playwright install --with-deps chromium
+      - run: python tests/test_flight_review_browser.py
       - run: python tests/test_multi_chart_browser.py
