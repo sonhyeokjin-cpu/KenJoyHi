@@ -718,6 +718,7 @@ function formatCursorTime(plot, value) {
 function redrawRelativeXAxis() {
     charts.forEach(chart => {
         if (typeof chart.plot?.redraw === 'function') chart.plot.redraw(false, true);
+        updateChartReadout(chart);
     });
 }
 
@@ -2132,22 +2133,50 @@ function changeChartDisplay(id,edit,label){
         updateChartData(chart.id,chart.parameters,x.min,x.max).catch(error=>console.error('Chart display refresh failed:',error));
     }
 }
+// Search the original channel's own time axis, not the aligned/envelope
+// plot arrays. Cache the last range so long missing runs are scanned once.
+function firstVisibleRawSample(source,range,cache){
+    if(!source?.time?.length||!range||!Number.isFinite(range.min)||!Number.isFinite(range.max)||range.min>range.max)return null;
+    const previous=cache?.get(source);
+    if(previous&&previous.min===range.min&&previous.max===range.max)return previous.sample;
+    const end=sampleTimeBound(source.time,range.max,true);
+    let sample=null;
+    for(let i=sampleTimeBound(source.time,range.min);i<end;i++){
+        if(isFiniteChartValue(source.value?.[i])){
+            sample={time:source.time[i],value:source.value[i]};break;
+        }
+    }
+    cache?.set(source,{min:range.min,max:range.max,sample});
+    return sample;
+}
 function updateChartReadout(chart,u=chart?.plot){
     if(!chart||!u||u!==chart.plot)return;
     const footer=document.getElementById(chart.id)?.querySelector('.chart-readout');
     if(!footer)return;
-    const index=u.cursor?.idx;
-    const valid=Number.isInteger(index)&&index>=0&&u.data?.[0]?.length>index;
+    const range=undoScale(u.scales?.x);
+    const index=u.cursor?.idx,timestamp=u.data?.[0]?.[index];
+    const valid=Number.isInteger(index)&&index>=0&&Number.isFinite(timestamp)&&
+        !(u.cursor?.left<0)&&!(u.cursor?.top<0)&&!!range&&timestamp>=range.min&&timestamp<=range.max;
     const time=footer.querySelector('.readout-time');
-    if(time){time.textContent=valid?'T '+formatCursorTime(u,u.data[0][index]):'T —';time.title=time.textContent;}
+    if(time){
+        time.textContent=valid?'T '+formatCursorTime(u,timestamp):range?'T₀ '+formatCursorTime(u,range.min):'T —';
+        time.title=valid?time.textContent:range?'Visible range start: '+formatCursorTime(u,range.min)+' · Each channel uses its own first valid acquired sample in this range.':time.textContent;
+    }
+    if(!valid&&!chart.firstReadoutCache)chart.firstReadoutCache=new WeakMap();
     footer.querySelectorAll('.readout-value').forEach(el=>{
         const i=Number(el.dataset.index),sample=u.cursor?.idxs?.[i+1]??index;
-        const raw=valid?chart.data.values[i]?.[sample]:null;
+        const name=chart.parameters[i];
+        const cached=chart.rawDataByParameter?.get(name);
+        const source=chart.readoutSources?.get(name);
+        // Only use a cache belonging to a currently rendered channel.
+        const original=source&&cached&&rangeContains(cached.loadedRange,range)?cached.data:source;
+        const first=valid?null:firstVisibleRawSample(original,range,chart.firstReadoutCache);
+        const raw=valid?chart.data.values[i]?.[sample]:first?.value;
         const formatted=isFiniteChartValue(raw)?((Math.abs(raw)>=1e9||(raw!==0&&Math.abs(raw)<1e-4))?Number(raw).toExponential(6):Number(raw).toLocaleString('en-US',{maximumSignificantDigits:7})):'—';
-        const plotted=valid?u.data?.[i+1]?.[sample]:null;
+        const plotted=valid?u.data?.[i+1]?.[sample]:first?WaveLabMultiChart.normalized(Number(first.value),chart.normalizationBounds?.[i]):null;
         const norm=chart.display?.mode==='normalized'&&isFiniteChartValue(plotted)?' · '+Number(plotted).toFixed(1)+'%':'';
         el.textContent=formatted;
-        el.parentElement.title=(chart.parameters[i]||'')+': '+formatted+norm+(isFiniteChartValue(raw)?(isRawSampleAt(u,i+1,sample)?' [Raw]':' [Aligned]'):'')+(chart.displaySampled?' · Envelope display':'');
+        el.parentElement.title=(name||'')+': '+formatted+norm+(valid?(isFiniteChartValue(raw)?(isRawSampleAt(u,i+1,sample)?' [Raw]':' [Aligned]'):''):(first?' [First raw sample at '+formatCursorTime(u,first.time)+']':' [No valid sample in visible range]'))+(chart.displaySampled?' · Envelope display':'');
     });
 }
 function refreshChartChrome(chart){
@@ -2299,7 +2328,7 @@ function chartDisplayOptions(chartId,display,width,height){
             drawClear: [u => drawChartAnnotations(u, chartId, true)],
             draw: [u => drawChartAnnotations(u, chartId, false)],
             setScale: [(u, scaleKey) => {
-                if (scaleKey === 'x') { scheduleChartRangeReload(chartId, u); queueStatisticsRefresh(charts.find(c=>c.id===chartId)); }
+                if (scaleKey === 'x') { const chart=charts.find(c=>c.id===chartId); updateChartReadout(chart,u); scheduleChartRangeReload(chartId, u); queueStatisticsRefresh(chart); }
             }]
         }
     };
@@ -2553,7 +2582,7 @@ async function deleteParameterImpl(chartId, paramIndex) {
     } else {
         chart.parameters.splice(paramIndex, 1);
     }
-    removedParameters.forEach(parameter => chart.rawDataByParameter?.delete(parameter));
+    removedParameters.forEach(parameter => {chart.rawDataByParameter?.delete(parameter);chart.readoutSources?.delete(parameter);});
     chart.display=WaveLabMultiChart.sanitize(chart.display,chart.parameters);
     if(!chart.parameters.length){chart.statisticsEnabled=globalStatisticsEnabled;chart.statistics=null;clearTimeout(chart.statsTimer);chart.statisticsVersion=(chart.statisticsVersion||0)+1;}
     else queueStatisticsRefresh(chart);
@@ -2887,6 +2916,9 @@ function buildPlotData(chart, timeData, valueData, range=null) {
 function renderChartData(chart, parameterList, datasets, range = null) {
     const renderBegun=performance.now();
     const normalizedDatasets = datasets.map(normalizeTimeSeries);
+    // Retain source references before display-only trimming/alignment, without copying sample arrays.
+    chart.readoutSources=new Map(parameterList.map((name,i)=>[name,normalizedDatasets[i]]));
+    chart.firstReadoutCache=new WeakMap();
     const requestedRange = validTimeRange(range?.min, range?.max);
     const ranges=normalizedDatasets.filter(d=>d.time.length).map(d=>({min:d.time[0],max:d.time[d.time.length-1]}));
     const sourceRange=ranges.length?validTimeRange(Math.min(...ranges.map(r=>r.min)),Math.max(...ranges.map(r=>r.max))):null;

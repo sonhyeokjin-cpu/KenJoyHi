@@ -2,8 +2,8 @@
 function runMultiChartTests(source,helper){
  const module={exports:{}};new Function('module',helper)(module);const M=module.exports;
  const extract=name=>{const i=source.indexOf('function '+name+'('),j=source.indexOf('\n}',i);if(i<0||j<0)throw Error('Missing '+name);return source.slice(i,j+2);};
- const functions=['isFiniteChartValue','sampleTimeBound','buildPlotData','chartDisplayOptions'];
- const env=new Function('WaveLabMultiChart','const MAX_CHART_PARAMETERS=WaveLabMultiChart.MAX,baseSeriesColors=WaveLabMultiChart.colors;let lineAlphaPercent=0,charts=[],isIrigTime=false;const WaveLabAxisFormat={axisSize:()=>42,labels:x=>x};const formatXAxisValues=()=>{},formatCursorTime=()=>{},formatSampleCursorValue=()=>{},rawSamplePointIndices=()=>{},sampleCursorColor=()=>{};\n'+functions.map(extract).join('\n')+'\nreturn {buildPlotData,chartDisplayOptions};')(M);
+ const functions=['isFiniteChartValue','sampleTimeBound','firstVisibleRawSample','buildPlotData','chartDisplayOptions'];
+ const env=new Function('WaveLabMultiChart','const MAX_CHART_PARAMETERS=WaveLabMultiChart.MAX,baseSeriesColors=WaveLabMultiChart.colors;let lineAlphaPercent=0,charts=[],isIrigTime=false;const WaveLabAxisFormat={axisSize:()=>42,labels:x=>x};const formatXAxisValues=()=>{},formatCursorTime=()=>{},formatSampleCursorValue=()=>{},rawSamplePointIndices=()=>{},sampleCursorColor=()=>{};\n'+functions.map(extract).join('\n')+'\nreturn {buildPlotData,chartDisplayOptions,firstVisibleRawSample};')(M);
  let n=0;const check=(ok,label)=>{if(!ok)throw Error(label);n++;};
  const names=Array.from({length:10},(_,i)=>'channel-'+i),state=M.sanitize(null,names);
  check(state.series.length===10&&new Set(state.series.map(s=>s.color)).size===10,'ten distinct colors');
@@ -24,6 +24,14 @@ function runMultiChartTests(source,helper){
  check(raw[0][2]===100&&raw[1][2]===null,'source arrays unchanged');
  check(out[3]===out[10],'unused slot array reused');
  check(M.normalized(0,{min:-1e308,max:1e308})===50,'overflow safe normalization');
+ const first=env.firstVisibleRawSample,cache=new WeakMap(),a={time:[0,1,2,3,4],value:[9,NaN,0,12,15]},b={time:[.5,1.5,2.5,3.5],value:[7,8,9,10]};
+ check(first(a,{min:1,max:3},cache).value===0,'idle readout skips NaN and preserves zero');
+ check(first(b,{min:1,max:3},cache).time===1.5,'native channel timestamps');
+ check(first(a,{min:2.1,max:3},cache).value===12,'zoom uses first in current range');
+ check(first(a,{min:1,max:1.9},cache)===null,'no valid sample does not extrapolate');
+ check(first(a,{min:4,max:4},cache).value===15,'inclusive boundary');
+ check(first(b,{min:4,max:5},cache)===null,'no overlap stays empty');
+ check(first(a,{min:4,max:4},cache)===first(a,{min:4,max:4},cache),'idle range lookup cached');
  const records=[{id:'a'},{id:'b'},{id:'c'},{id:'d'}];check(M.swap(records,'a','d')&&records.map(x=>x.id).join('')==='dbca','true swap, not insertion');
  check(!M.swap(records,'a','a')&&!M.swap(records,'a','z'),'invalid swaps ignored');
  const counts=M.hiddenCounts([{top:-100,bottom:-1},{top:-40,bottom:30},{top:30,bottom:130},{top:130,bottom:200}],{top:0,bottom:120});
