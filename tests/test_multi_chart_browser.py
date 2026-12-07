@@ -57,6 +57,9 @@ def main():
             assert page.evaluate("charts[0].plot.scales.y.min===0 && charts[0].plot.scales.y.max===100")
             assert page.evaluate("charts[0].data.values[0][0]===100")
             assert page.evaluate("charts[0].plot.data[1].every(v=>v===null||(v>=-1e-9&&v<=100+1e-9))")
+            # A native dialog can scroll its opener into view. Check the hint
+            # from the top of the scroll workspace, not the dialog's scroll offset.
+            page.evaluate("document.getElementById('plot-area').scrollTop=0;refreshScrollHints()")
             page.wait_for_function("!document.querySelector('.chart-scroll-hint.below').hidden")
             page.wait_for_function("""() => {
                 const tile=document.getElementById(charts[0].id),strip=tile.querySelector('.readout-strip');

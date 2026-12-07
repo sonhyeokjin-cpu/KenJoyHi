@@ -1500,7 +1500,6 @@ function updateGridLayout() {
     const chartHeight = Math.max(1, Math.floor((contentHeight - gap * (visibleRows - 1)) / visibleRows));
 
     plotArea.style.gridTemplateColumns = Array(cols).fill(`${chartWidth}px`).join(' ');
-    plotArea.style.gridTemplateRows = Array(rows).fill(`${chartHeight}px`).join(' ');
     plotArea.style.gap = `${gap}px`;
 
     const resizePlots = () => {
@@ -1508,7 +1507,6 @@ function updateGridLayout() {
         tiles.forEach((container,idx)=>{
             if(!container)return;
             container.style.width=`${chartWidth}px`;
-            container.style.height=`${chartHeight}px`;
             container.style.order=idx;
             container.classList.toggle('chart-compact',chartWidth<340);
             container.classList.toggle('chart-tiny',chartWidth<245||chartHeight<145);
@@ -1570,7 +1568,7 @@ function updateGridLayout() {
 
     refreshScrollHints();
     const firstViewport = { width: plotArea.clientWidth, height: plotArea.clientHeight };
-    resizePlots();
+    resizePlots();refreshScrollHints();
     // Grid track sizes settle on the next frame after changing the inline
     // dimensions. Re-run the full grid calculation if the viewport was
     // initially measured while the tab was still being laid out.
