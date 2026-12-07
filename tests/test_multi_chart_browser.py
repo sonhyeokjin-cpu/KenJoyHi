@@ -5,7 +5,6 @@ from pathlib import Path
 from threading import Thread
 from flask import Flask, jsonify, render_template
 from werkzeug.serving import make_server
-from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
 app=Flask(__name__,template_folder=str(ROOT/'templates'),static_folder=str(ROOT/'static'))
@@ -23,6 +22,7 @@ def mock_api(name):
     return jsonify({})
 
 def main():
+    from playwright.sync_api import sync_playwright
     server=make_server('127.0.0.1',0,app)
     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
     try:
@@ -62,7 +62,18 @@ def main():
             assert page.evaluate("charts[0].plot.scales.y.min===0 && charts[0].plot.scales.y.max===100")
             assert page.evaluate("charts[0].data.values[0][0]===100")
             assert page.evaluate("charts[0].plot.data[1].every(v=>v===null||(v>=-1e-9&&v<=100+1e-9))")
-            page.wait_for_function("!document.querySelector('.chart-scroll-hint.below').hidden")
+            # Dialog focus restoration can scroll the tile into view. Test the
+            # top-of-scroll state explicitly, not the preceding dialog's focus.
+            page.evaluate("""() => {
+                const area=document.getElementById('plot-area');
+                area.scrollTop=0;
+                updateGridLayout();
+            }""")
+            page.wait_for_function("""() => {
+                const area=document.getElementById('plot-area');
+                return area.scrollTop===0 && area.scrollHeight>area.clientHeight &&
+                    !document.querySelector('.chart-scroll-hint.below').hidden;
+            }""")
             page.wait_for_function("""() => {
                 const tile=document.getElementById(charts[0].id),strip=tile.querySelector('.readout-strip');
                 const chips=[...strip.children].map(e=>e.getBoundingClientRect());
@@ -87,7 +98,7 @@ def main():
                 document.getElementById(b).dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,cancelable:true}));
                 return charts[0].id===b&&charts[1].id===a;
             }""")
-            page.evaluate("document.getElementById('plot-area').scrollTop=document.getElementById('plot-area').scrollHeight")
+            page.evaluate("""() => {const area=document.getElementById('plot-area');area.scrollTop=area.scrollHeight;refreshScrollHints();}""")
             page.wait_for_function("!document.querySelector('.chart-scroll-hint.above').hidden && document.querySelector('.chart-scroll-hint.below').hidden")
             assert not errors,errors
             browser.close()

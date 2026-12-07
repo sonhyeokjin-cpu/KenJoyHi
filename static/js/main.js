@@ -46,8 +46,9 @@ async function restoreUndoCharts(state){
         if(!c){createChart(item.id);c=charts.find(x=>x.id===item.id);}
         cancelUndoChartTimers(c);
         const changed=JSON.stringify(c.parameters)!==JSON.stringify(item.parameters);
-        const displayChanged=JSON.stringify(c.display)!==JSON.stringify(WaveLabMultiChart.sanitize(item.display,item.parameters));
-        c.display=WaveLabMultiChart.sanitize(item.display,item.parameters);
+        const restoredDisplay=(c.display||item.display)?WaveLabMultiChart.sanitize(item.display,item.parameters):null;
+        const displayChanged=!!restoredDisplay&&JSON.stringify(c.display)!==JSON.stringify(restoredDisplay);
+        if(restoredDisplay)c.display=restoredDisplay;
         c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
         c.statsPosition=item.statsPosition;c.statisticsEnabled=item.statisticsEnabled;
         c.yAxisFormat=item.yAxisFormat||'auto';c.manualYScale=item.manualYScale;c.initialScale=item.initialScale;
@@ -1500,7 +1501,6 @@ function updateGridLayout() {
     const chartHeight = Math.max(1, Math.floor((contentHeight - gap * (visibleRows - 1)) / visibleRows));
 
     plotArea.style.gridTemplateColumns = Array(cols).fill(`${chartWidth}px`).join(' ');
-    plotArea.style.gridTemplateRows = Array(rows).fill(`${chartHeight}px`).join(' ');
     plotArea.style.gap = `${gap}px`;
 
     const resizePlots = () => {
@@ -1508,7 +1508,6 @@ function updateGridLayout() {
         tiles.forEach((container,idx)=>{
             if(!container)return;
             container.style.width=`${chartWidth}px`;
-            container.style.height=`${chartHeight}px`;
             container.style.order=idx;
             container.classList.toggle('chart-compact',chartWidth<340);
             container.classList.toggle('chart-tiny',chartWidth<245||chartHeight<145);
@@ -1570,7 +1569,7 @@ function updateGridLayout() {
 
     refreshScrollHints();
     const firstViewport = { width: plotArea.clientWidth, height: plotArea.clientHeight };
-    resizePlots();
+    resizePlots();refreshScrollHints();
     // Grid track sizes settle on the next frame after changing the inline
     // dimensions. Re-run the full grid calculation if the viewport was
     // initially measured while the tab was still being laid out.
@@ -2259,7 +2258,8 @@ function refreshScrollHints(){
         window.addEventListener('resize',refreshScrollHints);
     }
     const r=area.getBoundingClientRect(),active=area.classList.contains('chart-layout-scroll')&&r.width>0&&r.height>0;
-    const counts=active?WaveLabMultiChart.hiddenCounts(charts.map(c=>document.getElementById(c.id)?.getBoundingClientRect()).filter(Boolean),r):{above:0,below:0};
+    const viewport={top:r.top+area.clientTop,bottom:r.top+area.clientTop+area.clientHeight};
+    const counts=active?WaveLabMultiChart.hiddenCounts(charts.map(c=>document.getElementById(c.id)?.getBoundingClientRect()).filter(Boolean),viewport):{above:0,below:0};
     scrollHints.forEach((el,i)=>{const n=i?counts.below:counts.above;el.hidden=!active||!n;if(!el.hidden){el.textContent=(i?'▼ ':'▲ ')+n+' more chart'+(n===1?'':'s');el.style.left=(r.left+r.width/2)+'px';el.style.top=(i?r.bottom-25:r.top+3)+'px';}});
 }
 
@@ -2724,11 +2724,13 @@ async function getGlobalChartRange(referenceRange = null) {
 }
 function setChartXRange(chart, range) {
     if (!chart?.plot) return;
+    const wasSuppressed=chart.suppressRangeReload;
     chart.suppressRangeReload = true;
     try {
-        chart.plot.setScale('x', range);
+        if(typeof chart.plot.batch==='function')chart.plot.batch(()=>chart.plot.setScale('x',range));
+        else chart.plot.setScale('x', range);
     } finally {
-        chart.suppressRangeReload = false;
+        chart.suppressRangeReload = wasSuppressed;
     }
     chart.lastZoom = { ...range };
 }
