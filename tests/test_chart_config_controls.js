@@ -22,7 +22,7 @@ function runControlTests(source, uplotSource) {
         check(a.cols===(n<=4?2:n<=9?3:n<=20?4:5)&&a.rows===(n<=4?2:n<=9?3:n<=16?4:5)&&a.visibleRows===a.rows&&!a.scroll,'auto grid '+n);
     }
     check(source.includes('gap * (visibleRows - 1)) / visibleRows'),'row height based on visible rows');
-    check(source.includes("plotArea.classList.toggle('chart-layout-scroll',scroll)"),'only scroll mode enables scroll class');
+    check(source.includes("plotArea.classList.toggle('chart-layout-scroll',scroll||adaptive)"),'only scroll mode enables scroll class');
     const lines=[{name:'Upper',value:150,showLabel:true},{name:'Lower',value:-10,showLabel:true}];
     const range=f.referenceAutoRange(10,20,lines,300,1);
     check(range[0]<-10&&range[1]>150,'include data and both reference lines');

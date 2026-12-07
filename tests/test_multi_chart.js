@@ -12,7 +12,7 @@ function runMultiChartTests(source,helper){
  const opts=env.chartDisplayOptions('a',state,400,220);
  check(opts.series.length===11&&opts.axes.length===3&&!!opts.scales.yRight,'dual y axes and ten channels');
  check(opts.series[4].stroke==='#123456'&&opts.series[5].show===false,'custom color and hidden state');
- check(opts.series[8].width===2&&opts.series[1].alpha===.22&&opts.series[8].alpha===1,'focus styles');
+ check(opts.series[8].width===2&&opts.series[1].alpha===.65&&opts.series[8].alpha===1,'focus styles');
  check(opts.series[1].scale==='y'&&opts.series[2].scale==='yRight','series axis assignment');
  check(opts.legend.show===false,'native multirow legend disabled');
  const reduced=M.sanitize(state,[names[7],names[3]]);check(reduced.focus===names[7]&&reduced.series[1].color==='#123456','metadata keyed by exact name');

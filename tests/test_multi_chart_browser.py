@@ -36,7 +36,7 @@ def main():
                 document.querySelector('[data-tab="plot"]').click();
                 if(!charts.length)createChart();
                 chartLayoutMode='scroll';while(charts.length<12)createChart();
-                const c=charts[0],names=Array.from({length:10},(_,i)=>'CH_'+i);
+                const c=charts[0],names=Array.from({length:10},(_,i)=>'LONG_PARAMETER_NAME_FOR_WRAP_'+i);
                 c.parameters=names;
                 const datasets=names.map((_,i)=>({time:Float64Array.from({length:100},(_,j)=>j/10),
                     value:Float64Array.from({length:100},(_,j)=>(i+1)*100+j*Math.sin(j/8))}));
@@ -48,7 +48,7 @@ def main():
             page.evaluate("document.querySelector('.chart-container [data-mode=dual]').click()")
             assert page.evaluate("charts[0].plot.series[2].scale==='yRight' && !!charts[0].plot.scales.yRight")
             page.evaluate("document.querySelector('.chart-container .readout-chip').click()")
-            assert page.evaluate("charts[0].display.focus==='CH_0' && charts[0].plot.series[1].width===2")
+            assert page.evaluate("charts[0].display.focus==='LONG_PARAMETER_NAME_FOR_WRAP_0' && charts[0].plot.series[1].width===2")
             page.evaluate("document.querySelector('.chart-container .readout-settings').click()")
             page.locator('.chart-series-table input[type=color]').first.evaluate("(e)=>{e.value='#123456';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             page.locator('.chart-control-dialog button.primary').click()
@@ -58,7 +58,23 @@ def main():
             assert page.evaluate("charts[0].data.values[0][0]===100")
             assert page.evaluate("charts[0].plot.data[1].every(v=>v===null||(v>=-1e-9&&v<=100+1e-9))")
             page.wait_for_function("!document.querySelector('.chart-scroll-hint.below').hidden")
-            assert page.evaluate("document.querySelector('.chart-readout').getBoundingClientRect().height<=25")
+            page.wait_for_function("""() => {
+                const tile=document.getElementById(charts[0].id),strip=tile.querySelector('.readout-strip');
+                const chips=[...strip.children].map(e=>e.getBoundingClientRect());
+                return getComputedStyle(strip).flexWrap==='wrap' &&
+                    strip.scrollWidth<=strip.clientWidth+1 &&
+                    new Set(chips.map(r=>Math.round(r.top))).size>1 &&
+                    tile.getBoundingClientRect().height===document.getElementById(charts[1].id).getBoundingClientRect().height &&
+                    tile.getBoundingClientRect().height>document.getElementById(charts[3].id).getBoundingClientRect().height &&
+                    tile.querySelector('.chart-title').textContent.includes(', ');
+            }""")
+            page.evaluate("setChartXRange(charts[0],{min:2,max:6})")
+            page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6")
+            for mode in ['overlay','dual','normalized']:
+                page.evaluate("(mode)=>document.querySelector('.chart-container [data-mode='+mode+']').click()",mode)
+                page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6 && Number.isFinite(charts[0].plot.scales.y.min) && charts[0].plot.series[1].idxs[1]>charts[0].plot.series[1].idxs[0]")
+            page.evaluate("document.querySelector('.chart-container .readout-chip').click()")
+            page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6 && Number.isFinite(charts[0].plot.scales.y.min)")
             assert page.evaluate("""() => {
                 const a=charts[0].id,b=charts[1].id,dt=new DataTransfer();
                 document.getElementById(a).querySelector('.chart-drag-handle').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,cancelable:true}));

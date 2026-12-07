@@ -46,8 +46,8 @@ async function restoreUndoCharts(state){
         if(!c){createChart(item.id);c=charts.find(x=>x.id===item.id);}
         cancelUndoChartTimers(c);
         const changed=JSON.stringify(c.parameters)!==JSON.stringify(item.parameters);
-        const displayChanged=!!item.display&&JSON.stringify(c.display)!==JSON.stringify(item.display);
-        if(item.display)c.display=WaveLabMultiChart.sanitize(item.display,item.parameters);
+        const displayChanged=JSON.stringify(c.display)!==JSON.stringify(WaveLabMultiChart.sanitize(item.display,item.parameters));
+        c.display=WaveLabMultiChart.sanitize(item.display,item.parameters);
         c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
         c.statsPosition=item.statsPosition;c.statisticsEnabled=item.statisticsEnabled;
         c.yAxisFormat=item.yAxisFormat||'auto';c.manualYScale=item.manualYScale;c.initialScale=item.initialScale;
@@ -61,7 +61,7 @@ async function restoreUndoCharts(state){
         }else if(c.parameters.length&&item.x&&!rangeContains(c.dataRange,item.x)){
             await updateChartData(c.id,c.parameters,item.x.min,item.x.max,true);
         }
-        if(c.display&&(displayChanged||changed)&&c.displaySignature!==JSON.stringify(c.display))rebuildChartDisplay(c);
+        if(c.display&&(displayChanged||changed)&&c.displaySignature!==JSON.stringify(c.display))rebuildChartDisplay(c,null,item.x);
         if(item.x)setChartXRange(c,item.x);
         if(c.display?.mode==='normalized')c.plot.setScale('y',{min:0,max:100});
         else if(item.manualYScale)c.plot.setScale('y',item.manualYScale);
@@ -744,7 +744,7 @@ function applyLineTransparencyToAllCharts() {
         for (let i = 1; i < chart.plot.series.length; i++) {
             const seriesDef = chart.plot.series[i];
             if (!seriesDef) continue;
-            const a=alpha*(chart.display?.focus&&chart.display.focus!==chart.parameters[i-1]?0.22:1);
+            const a=alpha*(chart.display?.focus&&chart.display.focus!==chart.parameters[i-1]?0.65:1);
             seriesDef.alpha = a;
             if (typeof chart.plot.setSeries === 'function') {
                 chart.plot.setSeries(i, { alpha:a });
@@ -1471,14 +1471,20 @@ function chartGridSpec(count,mode){
     if(count<=20)return {cols:4,rows:5,visibleRows:5,scroll:false};
     return {cols:5,rows:5,visibleRows:5,scroll:false};
 }
+let chartChromeLayoutFrame=null;
+function scheduleChartChromeLayout(){
+    if(chartChromeLayoutFrame!==null||typeof requestAnimationFrame!=='function')return;
+    chartChromeLayoutFrame=requestAnimationFrame(()=>{chartChromeLayoutFrame=null;updateGridLayout();});
+}
 function updateGridLayout() {
     const plotArea = document.getElementById('plot-area');
     const chartCount = charts.length;
     if (!plotArea) return;
     const {cols,rows,visibleRows,scroll}=chartGridSpec(chartCount,chartLayoutMode);
     plotArea.dataset.chartLayout=chartLayoutMode;
-    plotArea.classList.toggle('chart-layout-scroll',scroll);
-    if(!scroll)plotArea.scrollTop=0;
+    const adaptive=chartLayoutMode==='scroll';
+    plotArea.classList.toggle('chart-layout-scroll',scroll||adaptive);
+    if(!adaptive)plotArea.scrollTop=0;
     if(chartCount===0||getComputedStyle(plotArea).display==='none'){refreshScrollHints();return;}
 
     const areaStyle = getComputedStyle(plotArea);
@@ -1497,15 +1503,32 @@ function updateGridLayout() {
     plotArea.style.gap = `${gap}px`;
 
     const resizePlots = () => {
+        const tiles=charts.map(chart=>document.getElementById(chart.id));
+        tiles.forEach((container,idx)=>{
+            if(!container)return;
+            container.style.width=`${chartWidth}px`;
+            container.style.height=`${chartHeight}px`;
+            container.style.order=idx;
+            container.classList.toggle('chart-compact',chartWidth<340);
+            container.classList.toggle('chart-tiny',chartWidth<245||chartHeight<145);
+        });
+        const heights=Array(rows).fill(chartHeight);
+        if(adaptive){
+            tiles.forEach((container,idx)=>{
+                if(!container)return;
+                const header=container.querySelector('.chart-header')?.getBoundingClientRect().height||0;
+                const footer=container.querySelector('.chart-readout')?.getBoundingClientRect().height||0;
+                const baseline=container.classList.contains('chart-tiny')?19:container.classList.contains('chart-compact')?21:24;
+                const extra=Math.max(0,header-31)+Math.max(0,footer-baseline);
+                const row=Math.floor(idx/cols);
+                heights[row]=Math.max(heights[row],chartHeight+Math.ceil(extra),Math.ceil(header+footer+112));
+            });
+        }
+        plotArea.style.gridTemplateRows=heights.map(h=>`${h}px`).join(' ');
+        tiles.forEach((container,idx)=>{if(container)container.style.height=`${heights[Math.floor(idx/cols)]}px`;});
         charts.forEach((chart, idx) => {
-            const container = document.getElementById(chart.id);
+            const container = tiles[idx];
             if (!container) return;
-
-            container.style.width = `${chartWidth}px`;
-            container.style.height = `${chartHeight}px`;
-            container.style.order = idx;
-            container.classList.toggle('chart-compact',chartWidth<340);container.classList.toggle('chart-tiny',chartWidth<245||chartHeight<145);
-
             const containerStyle = getComputedStyle(container);
             const borderLeft = Number.parseFloat(containerStyle.borderLeftWidth) || 0;
             const borderRight = Number.parseFloat(containerStyle.borderRightWidth) || 0;
@@ -2075,7 +2098,7 @@ function rebuildChartDisplay(chart,sources=null,range=null,prepared=null){
     if(!chart?.plot)return;
     const el=document.getElementById(chart.id)?.querySelector('.chart-plot');
     if(!el)return;
-    const old=chart.plot,previous=rawSampleSources.get(old),x=range||undoScale(old.scales.x);
+    const old=chart.plot,previous=rawSampleSources.get(old),x=range||undoScale(old.scales.x)||chart.lastZoom||chart.viewRange||chart.loadedRange||datasetRange({time:chart.data.time});
     chart.display=WaveLabMultiChart.sanitize(chart.display,chart.parameters);
     chart.displaySignature=JSON.stringify(chart.display);
     const data=(prepared||buildPlotData(chart,chart.data.time,chart.data.values,x)).slice(0,MAX_CHART_PARAMETERS+1);
@@ -2085,10 +2108,15 @@ function rebuildChartDisplay(chart,sources=null,range=null,prepared=null){
         chart.plot=new uPlot(chartDisplayOptions(chart.id,chart.display,el.clientWidth||old.width,el.clientHeight||old.height),data,el);
         rawSampleSources.set(chart.plot,sources||previous||[]);
         installStatisticsPanel(chart);
-        for(let i=1;i<=MAX_CHART_PARAMETERS;i++)chart.plot.setSeries(i,{show:i<=chart.parameters.length&&!chart.display.series[i-1]?.hidden&&finiteValueCount(chart.data.values[i-1])>0});
-        if(x)setChartXRange(chart,x);
-        applyDisplayScales(chart);
-        chart.plot.redraw();
+        // Commit pending X and Y scales before a redraw can overwrite them.
+        chart.plot.batch(()=>{
+            for(let i=1;i<=MAX_CHART_PARAMETERS;i++)chart.plot.setSeries(i,{show:i<=chart.parameters.length&&!chart.display.series[i-1]?.hidden&&finiteValueCount(chart.data.values[i-1])>0});
+            if(x)chart.plot.setScale('x',x);
+            applyDisplayScales(chart);
+            chart.plot.redraw(false,true);
+        });
+        if(x){chart.lastZoom={...x};chart.viewRange={...x};}
+        queueStatisticsRefresh(chart);
     }finally{chart.suppressRangeReload=false;}
     refreshChartChrome(chart);
 }
@@ -2099,6 +2127,10 @@ function changeChartDisplay(id,edit,label){
     edit(next);chart.display=WaveLabMultiChart.sanitize(next,chart.parameters);
     if(JSON.stringify(chart.display)===chart.displaySignature)return;
     rebuildChartDisplay(chart);updateChartTitle(chart);rememberChartUndo(label,before);
+    const x=chart.viewRange;
+    if(x&&chart.parameters.length&&(!rangeContains(chart.dataRange,x)||(chart.displaySampled&&!sameRange(chart.renderedRequestRange,x)))){
+        updateChartData(chart.id,chart.parameters,x.min,x.max).catch(error=>console.error('Chart display refresh failed:',error));
+    }
 }
 function updateChartReadout(chart,u=chart?.plot){
     if(!chart||!u||u!==chart.plot)return;
@@ -2111,7 +2143,7 @@ function updateChartReadout(chart,u=chart?.plot){
     footer.querySelectorAll('.readout-value').forEach(el=>{
         const i=Number(el.dataset.index),sample=u.cursor?.idxs?.[i+1]??index;
         const raw=valid?chart.data.values[i]?.[sample]:null;
-        const formatted=isFiniteChartValue(raw)?Number(raw).toLocaleString('en-US',{maximumSignificantDigits:7}):'—';
+        const formatted=isFiniteChartValue(raw)?((Math.abs(raw)>=1e9||(raw!==0&&Math.abs(raw)<1e-4))?Number(raw).toExponential(6):Number(raw).toLocaleString('en-US',{maximumSignificantDigits:7})):'—';
         const plotted=valid?u.data?.[i+1]?.[sample]:null;
         const norm=chart.display?.mode==='normalized'&&isFiniteChartValue(plotted)?' · '+Number(plotted).toFixed(1)+'%':'';
         el.textContent=formatted;
@@ -2143,11 +2175,10 @@ function refreshChartChrome(chart){
             strip.append(chip);
         }
         footer.append(strip);
-        const focus=strip.querySelector('.focused');if(focus)strip.scrollLeft=Math.max(0,focus.offsetLeft-strip.offsetLeft);
         const settings=document.createElement('button');settings.type='button';settings.className='readout-settings';settings.textContent='⋯';settings.title='Manage series: color, visibility, focus, axis';settings.setAttribute('aria-label',settings.title);
         settings.disabled=!display.series.length;settings.onclick=e=>{e.stopPropagation();openSeriesManager(chart);};footer.append(settings);
-        const wasHidden=footer.hidden;footer.hidden=!display.series.length;
-        if(wasHidden!==footer.hidden&&typeof requestAnimationFrame==='function')requestAnimationFrame(updateGridLayout);
+        footer.hidden=!display.series.length;
+        scheduleChartChromeLayout();
     }
     updateChartReadout(chart);
 }
@@ -2257,7 +2288,7 @@ function chartDisplayOptions(chartId,display,width,height){
                 scale: display.mode==='dual'&&display.series[i]?.axis==='right'?'yRight':'y',
                 show:!!display.series[i]&&!display.series[i].hidden,
                 width:display.focus===display.series[i]?.name?2:1,
-                alpha:(1-lineAlphaPercent/100)*(display.focus&&display.focus!==display.series[i]?.name?0.22:1),
+                alpha:(1-lineAlphaPercent/100)*(display.focus&&display.focus!==display.series[i]?.name?0.65:1),
                 points: { show: false, filter: rawSamplePointIndices },
                 value: formatSampleCursorValue
             }))
@@ -2935,7 +2966,7 @@ function renderChartData(chart, parameterList, datasets, range = null) {
         } else if (!isFixedScale) {
             chart.plot.setScale('y', { min: null, max: null });
         }
-        if (typeof chart.plot.redraw === 'function') chart.plot.redraw();
+        if (typeof chart.plot.redraw === 'function') chart.plot.redraw(false,true);
     } finally {
         chart.suppressRangeReload = false;
     }
@@ -2991,7 +3022,7 @@ function scheduleChartRangeReload(chartId, plot) {
     const chart = charts.find(item => item.id === chartId);
     const min = Number(plot?.scales?.x?.min);
     const max = Number(plot?.scales?.x?.max);
-    if (!chart?.parameters?.length || suppressChartRangeReload || chart.suppressRangeReload ||
+    if (!chart?.parameters?.length || chart.plot!==plot || suppressChartRangeReload || chart.suppressRangeReload ||
         chart.isUpdating || !Number.isFinite(min) || !Number.isFinite(max) || min >= max) return;
 
     const requestedRange = { min, max };
@@ -6114,7 +6145,7 @@ function applyFixedScaleToAllCharts(){
     charts.forEach(chart=>{
         if(!chart.parameters.length||!chart.plot)return;
         removeLimitLineSeries(chart);
-        applyDisplayScales(chart);chart.plot.redraw();updateChartTitle(chart);
+        applyDisplayScales(chart);chart.plot.redraw(false,true);updateChartTitle(chart);
     });
 }
 
@@ -6172,6 +6203,7 @@ function updateChartTitle(chart) {
     const titleElement = chartContainer.querySelector('.chart-title');
     const countElement = chartContainer.querySelector('.chart-channel-count');
     if (!titleElement) return;
+    scheduleChartChromeLayout();
     if(chart.display)refreshChartChrome(chart);
     if (countElement) {
         countElement.title=chart.parameters.join('\n')+(chart.displaySampled?'\nDisplay envelope active; analysis uses source data.':'');
@@ -6197,7 +6229,7 @@ function updateChartTitle(chart) {
             const displayText = description && description.trim() !== '' ? description : param;
             
             return `<span style="color: ${color}">${escapeHtml(displayText)}</span>`;
-        }).join(' vs ');
+        }).join(', ');
         
         titleElement.innerHTML = coloredTitle;
     } else {
@@ -6206,7 +6238,7 @@ function updateChartTitle(chart) {
         const coloredTitle = chart.parameters.map((param, index) => {
             const color = seriesColors[index % seriesColors.length];
             return `<span style="color: ${color}">${escapeHtml(param)}</span>`;
-        }).join(' vs ');
+        }).join(', ');
         
         titleElement.innerHTML = coloredTitle;
     }
