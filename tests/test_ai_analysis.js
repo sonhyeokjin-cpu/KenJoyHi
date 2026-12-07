@@ -49,14 +49,14 @@ async function runAiTests(source){
             setChartXRange:(c,range)=>{c.plot.scales.x={...range};},
             requestAnimationFrame:fn=>fn(),clearTimeout:()=>{},performMinMaxAnalysis:async()=>{},
             html2canvas:async(area,options)=>{
-                captures.push({...chart.plot.scales.x});
+                captures.push({...chart.plot.scales.x,scale:options.scale});
                 if(options.onclone){const clone=makeClone();options.onclone(clone.doc);
                     cloneCaptures.push({ids:clone.children.filter(c=>c.style.display!=='none').map(c=>c.id),
                         height:options.height,width:options.width,rows:clone.area.style.gridTemplateRows,
                         overflow:clone.area.style.overflow,scrollTop:clone.area.scrollTop,
                         ancestorOverflow:clone.area.parentElement.style.overflow});
                 }
-                return {toDataURL:()=> 'data:image/png;base64,TEST'+captures.length,remove(){}};
+                return {toDataURL:()=> 'data:image/jpeg;base64,TEST'+captures.length,remove(){}};
             }
         };
         new Function(...Object.keys(env),source)(...Object.values(env));
@@ -69,7 +69,8 @@ async function runAiTests(source){
     check(r.calls.map(c=>c.stage).join(',')==='segment,segment,final','chronological stage sequence');
     check(r.captures.map(c=>c.min).join(',')==='10,30,0','capture chronological and full range');
     check(r.captures[2].max===100,'full end');
-    check(r.calls.every(c=>c.image.startsWith('data:image/png;base64,')),'one image field per vision request');
+    check(r.captures.every(c=>c.scale<=1),'compact screenshot does not upscale');
+    check(r.calls.every(c=>c.image.startsWith('data:image/jpeg;base64,')),'one image field per vision request');
     check(r.calls[1].context.includes('second')&&!r.calls[1].context.includes('Report 1'),'independent segment requests');
     check(r.calls[2].context.includes('Report 1')&&r.calls[2].context.includes('Report 2'),'final receives prior text');
     check(!r.calls[2].context.includes('data:image/'),'no prior images in final context');

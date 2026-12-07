@@ -241,6 +241,10 @@
         .segment-palette button { width:28px; height:28px; border:1px solid #64748b; border-radius:4px; cursor:pointer; }
         .segment-palette button[aria-pressed="true"] { outline:2px solid #0284c7; outline-offset:2px; }
         .segment-palette button:focus-visible, .segment-color-tile:focus-visible { outline:2px solid #0284c7; outline-offset:2px; }
+        .derived-dropdown{position:relative;display:inline-flex;flex:0 0 auto}
+        .derived-menu{position:absolute;left:0;top:100%;min-width:155px;background:white;border:1px solid #cbd5e1;border-radius:6px;box-shadow:0 6px 18px #0002;z-index:2100;padding:4px}
+        .derived-menu[hidden]{display:none}
+        .derived-menu .btn{display:block;width:100%;text-align:left;white-space:nowrap;margin:2px 0}
         .toolbar-select select { border:1px solid #cbd5e1; border-radius:4px; padding:5px 7px; background:#fff; }
         .job-status { min-width:90px; font-size:12px; color:#1976d2; }
         .quality-summary { margin-bottom:12px; color:#475569; font-size:13px; }
@@ -1109,6 +1113,7 @@
                         <input id="parameter-search-input" type="search" placeholder="Search parameter or description" autocomplete="off" aria-label="Search parameters">
                         <button id="clear-parameter-search" type="button" aria-label="Clear parameter search">×</button>
                     </div>
+                    <button id="mrl-open" class="btn" type="button" style="margin:5px 0;width:100%">MRL 불러오기</button>
                     <div class="parameter-list-meta">
                         <span>AVAILABLE PARAMETERS</span>
                         <span id="parameter-result-count">0</span>
@@ -1585,7 +1590,7 @@
         });
     </script>
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261206-workspace-v3') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261207-derived-v1') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='5') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2467,8 +2472,8 @@
         </form>
     </dialog>
     <script src="{{ url_for('static', filename='js/code-plot-tools.js', v='4') }}"></script>
-    <script src="{{ url_for('static', filename='js/code-plotting.js', v='5') }}"></script>
-    <script src="{{ url_for('static', filename='js/code-plot-agent.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plotting.js', v='6') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plot-agent.js', v='3') }}"></script>
     <dialog id="ai-setup-dialog" class="wl-ai-dialog" aria-labelledby="ai-setup-title">
         <form id="ai-setup-form">
             <h2 id="ai-setup-title">AI agent setup</h2>
@@ -2510,8 +2515,8 @@
         </div>
         <footer><div id="ai-status" role="status" aria-live="polite">Ready</div><small>AI 결과는 참고용입니다. 원시 데이터와 시험기준을 통해 별도 검증해야 합니다.</small></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='4') }}"></script>
+    <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='5') }}"></script>
     <dialog id="workspace-library" aria-labelledby="workspace-library-title">
         <header class="ws-header">
             <div class="ws-heading"><span class="ws-eyebrow">WAVELAB / ANALYSIS LIBRARY</span><h2 id="workspace-library-title">Analysis Workspace</h2><p>재사용 가능한 분석 환경 · 원본 데이터와 독립</p></div>
@@ -2624,5 +2629,40 @@
         });
     })();
     </script>
+    <style>
+    #mrl-dialog{width:min(1000px,94vw);max-height:88vh;overflow:auto;padding:18px;border:1px solid #b9cbdc;border-radius:12px;background:#f2f5f9;color:#29435e;box-shadow:0 18px 60px #10284055}
+    #mrl-dialog h2{margin:0;font-size:18px}
+    #mrl-dialog .mrl-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+    #mrl-dialog .mrl-grow{flex:1}
+    #mrl-dialog .mrl-scroll{max-height:50vh;overflow:auto;background:white;border:1px solid #cfdae5;border-radius:6px}
+    #mrl-dialog table{border-collapse:collapse;width:100%;font-size:13px}
+    #mrl-dialog th,#mrl-dialog td{padding:6px;border-bottom:1px solid #e0e7ef;text-align:left;vertical-align:top}
+    #mrl-dialog th{position:sticky;top:0;background:#e8eff7;z-index:1}
+    #mrl-dialog input:not([type=checkbox]),#mrl-dialog select,#mrl-dialog textarea{box-sizing:border-box;width:100%;padding:6px;border:1px solid #b9cbdc;border-radius:4px;color:#29435e;background:white;font:inherit}
+    #mrl-dialog textarea{resize:vertical;min-height:36px}
+    #mrl-dialog .mrl-sheet{display:grid;grid-template-columns:minmax(100px,1fr) 80px repeat(3,minmax(110px,1fr));gap:8px;align-items:center;padding:8px;border-bottom:1px solid #e0e7ef}
+    #mrl-dialog .mrl-sheet select{min-width:0}
+    #mrl-dialog .mrl-note{font-size:12px;color:#5b7086;line-height:1.5}
+    #mrl-status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:150px;overflow:auto}
+    @media(max-width:650px){#mrl-dialog .mrl-sheet{grid-template-columns:1fr 1fr}}
+    </style>
+    <dialog id="mrl-dialog" aria-labelledby="mrl-title">
+      <div class="mrl-bar"><h2 id="mrl-title">MRL · 파라미터 설명 관리</h2><span class="mrl-grow"></span><button id="mrl-close" class="btn" type="button">닫기</button></div>
+      <div class="mrl-bar"><button id="mrl-load" class="btn" type="button">XLSX / JSON 불러오기</button><span id="mrl-filename" class="mrl-note"></span><input id="mrl-file" type="file" accept=".xlsx,.json" hidden style="display:none"></div>
+      <section id="mrl-mapping" hidden>
+        <p class="mrl-note">시트별로 헤더 행, Param Code 열, Description 열을 지정하세요. 사용하지 않을 시트는 선택 해제할 수 있습니다. 헤더는 처음 20행에서 선택합니다.</p>
+        <div id="mrl-sheets" class="mrl-scroll"></div>
+        <div class="mrl-bar"><button id="mrl-convert" class="btn primary" type="button">통합 JSON 생성 및 편집</button></div>
+      </section>
+      <section id="mrl-editor" hidden>
+        <p class="mrl-note">MRL은 코드·설명 목록입니다. 추가/삭제는 목록에만 적용됩니다. DB 적용 시 매칭된 설명만 변경하며 계측 데이터와 다른 Configuration 항목은 유지합니다.</p>
+        <div class="mrl-bar"><input id="mrl-search" placeholder="코드 또는 설명 검색" style="flex:1;min-width:140px;width:auto"><button id="mrl-add" class="btn" type="button">신규 파라미터</button><button id="mrl-export" class="btn" type="button">JSON 저장</button></div>
+        <div class="mrl-scroll"><table><thead><tr><th style="width:32%">Param Code</th><th>Description</th><th style="width:70px">삭제</th></tr></thead><tbody id="mrl-rows"></tbody></table></div>
+        <div class="mrl-bar"><button id="mrl-prev" class="btn" type="button">이전</button><span id="mrl-count"></span><button id="mrl-next" class="btn" type="button">다음</button><span class="mrl-grow"></span><button id="mrl-apply" class="btn primary" type="button">현재 DB에 적용</button></div>
+      </section>
+      <div id="mrl-status" role="status" aria-live="polite"></div>
+      <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
+    </dialog>
+    <script src="{{ url_for('static', filename='js/mrl.js', v='1') }}"></script>
 </body>
 </html>

@@ -10,3 +10,7 @@ Manual acceptance: Matplotlib and Plotly, multiple figures, each drawing tool, t
 
 ## Expanded annotation tools
 Select / Move drags existing objects including text/legend boxes. Brush uses adjustable width, opacity and style. Eraser removes whole annotation objects only (never modifies the original plot). Horizontal/vertical lines, double arrows, X/Y bands and editable text boxes are supported. Set options before drawing or use Apply style to selection. Undo/Redo restore drawing edits. The top-right X closes the dialog without applying a candidate; it is disabled while an operation is pending. The original image is always redrawn; selection outlines are excluded from the AI image.
+
+## Consecutive edits
+
+Apply promotes the successfully previewed script and figure to the active Code Plotting workspace and refreshes Original / visual instructions in the open Agent. Marks and prompt are cleared for the next edit. Reopening reuses a successful plot if code, style and relevant DB revision match; if the dataset or code changes, review and approve a fresh execution. Plotly iframe capture retries while the new figure loads. Local Python execution still requires approval for a new run or candidate preview.

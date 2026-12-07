@@ -72,7 +72,7 @@ function spectrumFigure(result,action,document){
     for(const peak of band.peaks){ctx.beginPath();ctx.arc(x(peak.frequency_hz),y(peak.magnitude),4,0,Math.PI*2);ctx.fill();}
     ctx.fillStyle='#172638';ctx.textAlign='center';ctx.fillText('Frequency (Hz)',(left+right)/2,750);
     ctx.save();ctx.translate(22,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText('Magnitude (WaveLab convention)',0,0);ctx.restore();
-    const image=canvas.toDataURL('image/png');canvas.width=canvas.height=0;
+    const image=canvas.toDataURL('image/jpeg',.78);canvas.width=canvas.height=0;
     const metadata={parameter:action.parameter,requested_time:[action.start,action.end],used_time:actual,
         sample_count:n,available_sample_count:result.available_sample_count,sampling_frequency_hz:fs,
         frequency_resolution_hz:band.df,nyquist_hz:band.nyquist,displayed_band_hz:[band.min,band.max],

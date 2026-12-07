@@ -160,11 +160,14 @@ function loadImage(uri){return new Promise((resolve,reject)=>{const img=new Imag
 function capture(frame){
  return new Promise((resolve,reject)=>{
   if(!frame?.contentWindow){reject(Error('Plotly preview unavailable.'));return;}
-  const win=frame.contentWindow,id=crypto.randomUUID(),timer=setTimeout(()=>finish(Error('Plotly preview not ready. Try again.')),10000);
-  function finish(error,image){clearTimeout(timer);window.removeEventListener('message',receive);error?reject(error):resolve(image);}
+  const win=frame.contentWindow,id=crypto.randomUUID(),timer=setTimeout(()=>finish(Error('Plotly preview not ready. Try again.')),15000);
+  const send=()=>win.postMessage({type:'wavelab-plot-snapshot',id},'*');
+  const retry=setInterval(send,500);
+  function finish(error,image){clearTimeout(timer);clearInterval(retry);window.removeEventListener('message',receive);error?reject(error):resolve(image);}
   function receive(e){const d=e.data;if(e.source!==win||e.origin!=='null'||d?.type!=='wavelab-plot-snapshot-result'||d.id!==id)return;
-   if(d.error||typeof d.image!=='string'||!d.image.startsWith('data:image/png;base64,'))finish(Error(d.error||'Invalid Plotly snapshot'));else finish(null,d.image);}
-  window.addEventListener('message',receive);win.postMessage({type:'wavelab-plot-snapshot',id},'*');
+   if(d.error)return; // Retry while the new Plotly iframe is laying out.
+   if(typeof d.image!=='string'||!d.image.startsWith('data:image/png;base64,'))finish(Error('Invalid Plotly snapshot'));else finish(null,d.image);}
+  window.addEventListener('message',receive);send();
  });
 }
 async function ai(path,body){
@@ -173,16 +176,20 @@ async function ai(path,body){
  if(body){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
  const r=await fetch('/api/ai/'+path,options),d=await r.json();if(!r.ok)throw Error(d.error||'AI request failed');return d;
 }
+async function refreshOriginal(){
+  source=await host.source();
+  const uri=source.figure.formats.png?'data:image/png;base64,'+source.figure.formats.png:await capture(source.frame);
+  original=await loadImage(uri);
+  const scale=Math.min(1,1600/Math.max(original.width,original.height));
+  canvas.width=Math.max(1,Math.round(original.width*scale));canvas.height=Math.max(1,Math.round(original.height*scale));
+  paint();
+}
 trigger.onclick=async()=>{
  if(pending||dialog.open)return;
  source=null;original=null;marks=[];draft=null;gesture=null;selected=-1;history=[];future=[];invalidate();q('prompt').value='';canvas.width=canvas.height=1;
  pending=true;controls();status('Loading current figure…');dialog.showModal();
  try{
-  source=await host.source();
-  const uri=source.figure.formats.png?'data:image/png;base64,'+source.figure.formats.png:await capture(source.frame);
-  original=await loadImage(uri);
-  const scale=Math.min(1,1600/Math.max(original.width,original.height));
-  canvas.width=Math.max(1,Math.round(original.width*scale));canvas.height=Math.max(1,Math.round(original.height*scale));paint();status('Draw visual instructions and/or enter a prompt.');
+  await refreshOriginal();status('Draw visual instructions and/or enter a prompt.');
  }catch(e){status(e.message);}finally{pending=false;controls();}
 };
 q('generate').onclick=async()=>{
@@ -218,7 +225,17 @@ q('render').onclick=async()=>{
  }catch(e){status(e.message);}finally{pending=false;activeRender=false;controls();}
 };
 q('stop').onclick=()=>host.stop();
-q('apply').onclick=()=>{try{host.apply(candidate,source.snapshot,result,Number(q('fig').value));dialog.close();}catch(e){status(e.message);}};
+q('apply').onclick=async()=>{
+ if(pending)return;
+ pending=true;controls();
+ try{
+  host.apply(candidate,source.snapshot,result,Number(q('fig').value));
+  original=null;marks=[];draft=null;gesture=null;selected=-1;history=[];future=[];q('prompt').value='';invalidate();
+  await refreshOriginal();
+  status('Applied. Original updated — add new visual instructions or close.');
+ }catch(e){status(e.message);}
+ finally{pending=false;controls();}
+};
 q('close').onclick=q('x').onclick=()=>{if(!pending)dialog.close();};
 dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
 dialog.addEventListener('close',()=>{clearPreview();source=null;original=null;candidate=null;result=null;draft=null;marks=[];gesture=null;selected=-1;history=[];future=[];q('code').textContent='';canvas.width=canvas.height=1;controls();});

@@ -165,6 +165,8 @@
         for(let i=0;i<targets.length;i+=9)pages.push(targets.slice(i,i+9));
         return pages;
     }
+    // Bound pixel count, not just JPEG size (vision token cost depends on dimensions).
+    const captureScale=(w,h)=>Math.min(1,1440/w,900/h);
     function pageCaptureOptions(area,targets){
         const first=$(targets[0].id);
         const rect=first?.getBoundingClientRect();
@@ -175,7 +177,7 @@
         const rows=Math.ceil(targets.length/3);
         const width=area.clientWidth,height=Math.ceil(rows*rect.height+(rows-1)*gap+paddingTop+paddingBottom);
         const ids=targets.map(c=>c.id);
-        return {width,height,scale:Math.min(2,3200/width,2400/height),backgroundColor:'#fff',logging:false,useCORS:false,
+        return {width,height,scale:captureScale(width,height),backgroundColor:'#fff',logging:false,useCORS:false,
             onclone(clonedDocument){
                 const cloned=clonedDocument.getElementById('plot-area');
                 if(!cloned)throw Error('Chart capture clone unavailable.');
@@ -224,15 +226,15 @@
         if(targets.some(c=>c.isUpdating||!same(plotRange(c,'x'),range)))throw Error('Chart range was not ready for capture.');
         const area=$('plot-area');
         if(!area.clientWidth||!area.clientHeight)throw Error('Open the Parameters tab with visible charts.');
-        // Keep text legible while bounding image size; PNG first, JPEG fallback.
-        const scale=Math.min(2,3200/area.clientWidth,2400/area.clientHeight);
+        // Compact local-model capture; numerical evidence remains unchanged.
+        const scale=captureScale(area.clientWidth,area.clientHeight);
         const options=snapshot.pagedCapture?pageCaptureOptions(area,targets):{scale,backgroundColor:'#fff',logging:false,useCORS:false};
         const canvas=await html2canvas(area,options);
         try{
             checkRun(snapshot);
-            let image=canvas.toDataURL('image/png');
-            if(image.length>8*1024*1024)image=canvas.toDataURL('image/jpeg',.92);
-            if(!image.startsWith('data:image/')||image.length>8*1024*1024)throw Error('Screenshot exceeds image limit.');
+            let image=canvas.toDataURL('image/jpeg',.78);
+            if(image.length>1024*1024)image=canvas.toDataURL('image/jpeg',.55);
+            if(!image.startsWith('data:image/jpeg;')||image.length>1024*1024)throw Error('Compact screenshot exceeds 1 MiB encoded limit. Narrow the chart view.');
             const metadata=targets.map(c=>({
                 chart:c.id,parameters:c.parameters.slice(),x:plotRange(c,'x'),y:plotRange(c,'y'),
                 data_range:c.dataRange,reference_lines:(c.referenceLines||[]).map(l=>({name:l.name,value:l.value})),

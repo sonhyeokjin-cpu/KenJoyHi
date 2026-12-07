@@ -159,7 +159,7 @@ register_diagnostics(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_work
 @app.before_request
 def guard_dataset_workflow():
     global _dataset_workflow_epoch
-    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
+    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/mrl/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
             or (request.method == 'DELETE' and request.path.startswith('/api/time_segment/'))):
         if not _dataset_workflow_lock.acquire(blocking=False):
             return jsonify(error='Another database operation is in progress.'), 409
@@ -241,7 +241,7 @@ def not_found_error(error):
 def before_request():
     logger.info(f"Request: {request.method} {request.path}")
     # Avoid recording plotting tokens, user scripts or pasted sensitive data.
-    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/extended-analysis', '/api/workspace', '/api/jobs', '/api/derived')):
+    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/extended-analysis', '/api/workspace', '/api/jobs', '/api/derived', '/api/mrl')):
         logger.info(f"Request Headers: {dict(request.headers)}")
         if request.is_json:
             logger.info(f"Request JSON: {request.get_json()}")
@@ -1584,6 +1584,44 @@ def apply_config():
     except Exception as exc:
         logger.exception("Configuration apply failed")
         return jsonify(success=False, error=str(exc)), 500
+
+@app.before_request
+def guard_mrl_requests():
+    if request.path.startswith('/api/mrl/'):
+        if (request.headers.get('Origin') not in (None,request.host_url.rstrip('/'))
+                or request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none')):
+            return jsonify(error='Cross-origin request denied'),403
+        if request.content_length is not None and request.content_length>26*1024*1024:
+            return jsonify(error='MRL file exceeds size limit'),413
+
+
+@app.post('/api/mrl/inspect')
+@app.post('/api/mrl/convert')
+def mrl_workbook():
+    from backend.mrl import inspect_workbook,convert_workbook,MAX_FILE
+    try:
+        import json
+        f=request.files.get('file')
+        if f is None or not (f.filename or '').lower().endswith('.xlsx'):
+            raise ValueError('XLSX 파일을 선택하세요.')
+        raw=f.stream.read(MAX_FILE+1)
+        if request.path.endswith('/inspect'):
+            return jsonify(sheets=inspect_workbook(raw))
+        return jsonify(rows=convert_workbook(raw,json.loads(request.form.get('mappings','[]'))))
+    except Exception as exc:
+        return jsonify(error=str(exc)),400
+
+
+@app.post('/api/mrl/apply')
+def mrl_apply():
+    from backend.mrl import apply_descriptions
+    from backend.db import ensure_parameter_config_table
+    try:
+        payload=request.get_json(silent=True) or {}
+        return jsonify(apply_descriptions(DB_PATH,payload.get('rows'),ensure_parameter_config_table))
+    except Exception as exc:
+        return jsonify(error=str(exc)),400
+
 
 @app.route('/api/config/load', methods=['GET'])
 def load_config():

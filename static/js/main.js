@@ -1629,11 +1629,22 @@ window.addEventListener('DOMContentLoaded', () => {
         derivedParaBtn = document.createElement('button');
         derivedParaBtn.className = 'btn btn-primary';
         derivedParaBtn.id = 'derived-para-btn';
-        derivedParaBtn.textContent = 'New Derived';
-        derivedParaBtn.onclick = function() {
-            if (typeof window.showDerivedPanel === 'function') window.showDerivedPanel();
-        };
-        analysisToolbarGroup.appendChild(derivedParaBtn);
+        derivedParaBtn.textContent = 'Derived ▾';
+        derivedParaBtn.type='button';
+        derivedParaBtn.setAttribute('aria-expanded','false');
+        const group=document.createElement('div');group.id='derived-dropdown';group.className='derived-dropdown';
+        const menu=document.createElement('div');menu.id='derived-menu';menu.className='derived-menu';menu.hidden=true;
+        const newDerived=document.createElement('button');newDerived.type='button';newDerived.id='new-derived-action';newDerived.className='btn';newDerived.textContent='New Derived';
+        newDerived.onclick=()=>{if(!derivedParaBtn.disabled&&typeof window.showDerivedPanel==='function')window.showDerivedPanel();};
+        group.append(derivedParaBtn,menu);
+        if(unitConvertBtn)menu.appendChild(unitConvertBtn);
+        menu.appendChild(newDerived);analysisToolbarGroup.appendChild(group);
+        const close=()=>{menu.hidden=true;derivedParaBtn.setAttribute('aria-expanded','false');};
+        derivedParaBtn.onclick=()=>{if(derivedParaBtn.disabled)return;menu.hidden=!menu.hidden;derivedParaBtn.setAttribute('aria-expanded',String(!menu.hidden));};
+        menu.addEventListener('click',e=>{if(e.target.closest('button'))close();});
+        document.addEventListener('click',e=>{if(!group.contains(e.target))close();});
+        document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();derivedParaBtn.focus();}});
+
 
         // Time Segment 드롭다운 생성
         if (!document.getElementById('time-segment-dropdown')) {
@@ -1840,7 +1851,9 @@ window.addEventListener('DOMContentLoaded', () => {
         utilityAppsBtn.textContent = 'BIT Extractor';
         utilityAppsBtn.style.whiteSpace = 'nowrap';
         utilityAppsBtn.addEventListener('click', showBitExtractorPopup);
-        dataToolbarGroup.appendChild(utilityAppsBtn);
+        const derivedMenu=document.getElementById('derived-menu');
+        if(derivedMenu)derivedMenu.insertBefore(utilityAppsBtn,document.getElementById('new-derived-action'));
+        else dataToolbarGroup.appendChild(utilityAppsBtn);
 
     }
 

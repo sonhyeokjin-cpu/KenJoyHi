@@ -32,7 +32,7 @@ async function runAgentTests(helperSource,workflowSource){
     check(!A.validImage('https://outside.invalid/x.png')&&!A.validImage('data:image/svg+xml;base64,AAAA'),'reject external and SVG images');
     const meta=A.evidenceTable(JSON.stringify({tool:'statistics',parameter:'A',range_seconds:{min:10,max:20},exact_raw_statistics:{count:10,valid_count:9,missing_count:1,min:0,max:9,min_time:12,max_time:15,average:3}}));
     check(A.validTable(meta)&&meta.rows.some(r=>r[1]==='0 / 12'),'exact zero and time preserved');
-    const image='data:image/png;base64,AAAA';
+    const image='data:image/jpeg;base64,AAAA';
     function element(tag='div'){
         return {tag,value:'',textContent:'',disabled:false,children:[],clientWidth:800,clientHeight:500,
             addEventListener(){},setAttribute(){},showModal(){this.open=true;},close(){this.open=false;},
