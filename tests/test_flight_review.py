@@ -45,6 +45,13 @@ class FlightReview(unittest.TestCase):
         r=f.review(f.normalize_card(d,self.data),self.data,[],0,20)
         p=r['points'][0];self.assertEqual(p['status'],'candidate')
         self.assertEqual(p['candidates'][0]['evaluation_status'],'exceedance_observed')
+    def test_stability_rate_splits_candidate(self):
+        d=card();d['points'][0]['conditions'][0]['max_rate_per_s']=.5
+        y=np.full(21,100.);y[7:]=101.
+        self.data['IAS']=(self.t,y)
+        r=f.review(f.normalize_card(d,self.data),self.data,[],0,20)
+        self.assertEqual(r['points'][0]['candidates'][0]['start'],9)
+        self.assertEqual(r['points'][0]['total_candidates'],1)
     def test_gap_split_and_unknown(self):
         t=np.r_[np.arange(5.),np.arange(10.,21.)]
         self.data['IAS']=(t,np.full(len(t),100.))

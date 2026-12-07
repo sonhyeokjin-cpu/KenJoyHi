@@ -47,6 +47,7 @@ def conditions(value, names):
         c['unit']=text(original.get('unit',''),'unit',40)
         gap=number(original.get('max_gap_s'),'max gap',1e-9,86400,True)
         c['max_gap_s']=gap
+        c['max_rate_per_s']=number(original.get('max_rate_per_s'),'maximum absolute rate per second',0,None,True)
     return out
 
 
@@ -152,12 +153,13 @@ def gap_policy(t,explicit):
     return 3*float(np.median(np.diff(t)))
 
 
-def spans(t,mask,gap):
+def spans(t,mask,gap,edge_ok=None):
     """Closed first/last satisfying samples, split at missing samples and large timestamp gaps."""
     if not len(t):
         return np.empty((0,2))
     mask=np.asarray(mask,dtype=bool)
     connected=(np.diff(t)<=gap)&mask[:-1]&mask[1:]
+    if edge_ok is not None:connected&=edge_ok
     starts=np.flatnonzero(mask&np.r_[True,~connected])
     ends=np.flatnonzero(mask&np.r_[~connected,True])
     return np.column_stack((t[starts],t[ends]))
@@ -183,7 +185,9 @@ def duration(sp):
 def get_spans(data,c,valid_only=False):
     t,y=data[c['channel']]
     g=gap_policy(t,c['max_gap_s'])
-    return spans(t,np.isfinite(y) if valid_only else predicate(y,c),g)
+    max_rate=c.get('max_rate_per_s')
+    edge_ok=None if valid_only or max_rate is None else np.abs(np.diff(y))/np.diff(t)<=max_rate
+    return spans(t,np.isfinite(y) if valid_only else predicate(y,c),g,edge_ok)
 
 
 def combine(data,conditions,valid_only=False):
@@ -231,7 +235,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 row['reason']='Missing/unread channels: '+', '.join(missing);continue
             covered=combine(data,p['conditions'],True)
             matched=combine(data,p['conditions'])
-            row['effective_gaps_s']={c['channel']:gap_policy(data[c['channel']][0],c['max_gap_s']) for c in p['conditions']}
+            row['effective_gaps_s']=[dict(channel=c['channel'],gap_s=gap_policy(data[c['channel']][0],c['max_gap_s']),max_rate_per_s=c.get('max_rate_per_s')) for c in p['conditions']]
             row['coverage_s']=duration(covered)
             row['coverage_fraction']=min(1.,duration(covered)/(end-start))
             if not len(matched):
@@ -412,6 +416,7 @@ def compact_evidence(result):
     ranked=sorted(result['events'],key=lambda e:(e['kind']!='limit',-e['duration'],e['id']))
     return dict(version=VERSION,range=result['range'],card_title=result['card']['title'],
         revision=result['card']['revision'],aircraft=result['card']['aircraft'],points=points,
+        point_criteria=[dict(id=p['id'],conditions=p['conditions'],settle_s=p['settle_s'],dwell_s=p['dwell_s'],evaluation_limit_ids=p['evaluation_limit_ids']) for p in result['card']['points']],
         phases=[{k:v for k,v in r.items() if k!='candidates'} for r in result['phases']],
         limits=result['limits'],monitors=result['monitors'],events=ranked[:30],event_count=len(ranked),
         ai_omitted_events=max(0,len(ranked)-30),omitted_details=result['omitted_details'],
