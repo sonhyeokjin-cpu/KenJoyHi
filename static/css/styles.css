@@ -3274,3 +3274,15 @@ th {
 .chart-dialog-actions {display:flex;justify-content:flex-end;gap:8px;margin-top:12px;}
 .chart-control-dialog .chart-swap-choice {display:block;width:100%;text-align:left;margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 #chart-context-menu {max-height:80vh;overflow-y:auto;}
+
+/* Wrapping chrome; scroll layout expands each row to its largest tile. */
+.chart-container {grid-template-rows:max-content minmax(0,1fr) max-content;}
+.chart-container .chart-header {height:auto;min-height:31px;padding-block:4px;overflow:visible;}
+.chart-container .chart-title {white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;}
+.chart-container .chart-readout {height:auto;max-height:none;min-height:24px;align-items:flex-start;overflow:visible;}
+.chart-container.chart-compact .chart-readout {min-height:21px;}
+.chart-container.chart-tiny .chart-readout {min-height:19px;}
+.chart-container .readout-strip {height:auto;flex-wrap:wrap;overflow:visible;white-space:normal;align-content:flex-start;}
+.chart-container .readout-time {flex:0 1 13ch;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;line-height:1.25;}
+.chart-container .readout-value {display:inline-block;width:11ch;text-align:right;white-space:nowrap;}
+.chart-container .chart-readout .readout-chip {max-width:100%;min-height:15px;}

@@ -163,6 +163,7 @@ function sanitizeTemplate(raw){
   const p=c.statsPosition;
   const display=c.display===undefined||c.display===null?null:sanitizeDisplay(c.display,parameters);
   return {parameters,display,yAxisFormat:oneOf(c.yAxisFormat,['auto','raw','k','M','G','m','µ','scientific'],'auto'),manualYScale:safeRange(c.manualYScale),fixedY:safeRange(c.fixedY),referenceLines:lines,
+      ...(typeof c.statisticsEnabled==='boolean'?{statisticsEnabled:c.statisticsEnabled}:{}),
       statsPosition:plain(p)&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:Math.max(0,Math.min(1,p.x)),y:Math.max(0,Math.min(1,p.y))}:null};
  });
  if(!charts.some(c=>c.parameters.length))throw Error('A workspace needs at least one assigned channel.');
@@ -231,7 +232,7 @@ function buildChartState(template,available,range,makeId){
  const set=new Set(available);
  return {items:template.charts.map(c=>{const id=makeId(),parameters=c.parameters.filter(p=>set.has(p)),complete=parameters.length===c.parameters.length;
      return {id,parameters,display:c.display?sanitizeDisplay(c.display,parameters):null,x:range,yAxisFormat:c.yAxisFormat,y:complete?c.fixedY:null,manualYScale:complete?c.manualYScale:null,
-     initialScale:range,referenceLines:complete?c.referenceLines:[],segmentScopeKey:id,statsPosition:c.statsPosition,statisticsEnabled:template.options.statistics};}),selectedChart:null,selectedCharts:[]};
+     initialScale:range,referenceLines:complete?c.referenceLines:[],segmentScopeKey:id,statsPosition:c.statsPosition,statisticsEnabled:c.statisticsEnabled??template.options.statistics};}),selectedChart:null,selectedCharts:[]};
 }
 function readLibrary(storage){
  const raw=storage.getItem(KEY);
@@ -301,7 +302,8 @@ async function restoreState(state){
  applyFixedScaleToAllCharts();
  for(const c of charts){
   const item=state.charts.items.find(x=>x.id===c.id);
-  if(item?.manualYScale)c.plot.setScale('y',item.manualYScale);
+  if(c.display?.mode==='normalized')c.plot.setScale('y',{min:0,max:100});
+  else if(item?.manualYScale)c.plot.setScale('y',item.manualYScale);
   else if(isFixedScale&&item?.y)c.plot.setScale('y',item.y);
  }
  applyLineTransparencyToAllCharts();redrawRelativeXAxis();updateAllChartTitles();updateStatisticsToggle();applyParameterFilter();
@@ -322,7 +324,7 @@ function commit(next){
 function captureTemplate(savedRecipes=[],autoRecipes=false,parameterDescriptions=[]){
  return sanitizeTemplate({format:'wavelab-workspace',version:1,name:$('ws-name').value,description:$('ws-description').value,
   charts:charts.map(c=>({parameters:c.parameters.slice(),display:c.display,yAxisFormat:c.yAxisFormat,manualYScale:c.manualYScale,fixedY:isFixedScale?undoScale(c.plot?.scales?.y):null,
-  referenceLines:c.referenceLines||[],statsPosition:c.statsPosition})),
+  referenceLines:c.referenceLines||[],statsPosition:c.statsPosition,statisticsEnabled:!!c.statisticsEnabled})),
   options:captureOptions($('ws-save-ai').checked),recipes:savedRecipes,autoRecipes,parameterDescriptions});
 }
 function newId(){return globalThis.crypto?.randomUUID?.()||'ws-'+Date.now()+'-'+Math.random().toString(36).slice(2);}
