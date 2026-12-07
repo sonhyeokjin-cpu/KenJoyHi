@@ -366,25 +366,12 @@ def read_arrays(path, name, start=-np.inf, end=np.inf):
 
 
 def statistics(path, name, start=-np.inf, end=np.inf):
-    count = valid = 0
-    total = 0.0
-    minimum, maximum = np.inf, -np.inf
-    min_time = max_time = None
-    for t, y in iter_chunks(path, name, start, end):
-        count += len(t)
-        finite = np.isfinite(y)
-        valid += int(finite.sum())
-        if not finite.any():
-            continue
-        ft, fy = t[finite], y[finite]
-        total += float(np.sum(fy, dtype=np.float64))
-        imin, imax = int(np.argmin(fy)), int(np.argmax(fy))
-        if fy[imin] < minimum:
-            minimum, min_time = float(fy[imin]), float(ft[imin])
-        if fy[imax] > maximum:
-            maximum, max_time = float(fy[imax]), float(ft[imax])
-    return dict(count=count, valid_count=valid, missing_count=count-valid,
-                min=minimum if valid else None, max=maximum if valid else None,
-                min_time=min_time, max_time=max_time,
-                average=total / valid if valid else None)
-
+    # Same native statistics accumulator used by Flight Review tools.
+    from .streaming_engine import Accumulator
+    acc=Accumulator()
+    for t,y in iter_chunks(path,name,start,end):
+        acc.add(t,y)
+    r=acc.result(name)
+    return dict(count=acc.total,valid_count=acc.n,missing_count=acc.total-acc.n,
+                min=r.get('min'),max=r.get('max'),min_time=r.get('min_time'),
+                max_time=r.get('max_time'),average=r.get('mean'))

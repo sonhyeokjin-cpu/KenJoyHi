@@ -44,3 +44,5 @@
 .wl-timeline-items .wl-command{font-size:10px;padding:3px 6px}
 @keyframes wl-menu-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.wl-command-menu{animation:none}}
+
+.wl-context.wl-command{margin-left:auto;flex:0 1 auto;font-size:11px;overflow:hidden;text-overflow:ellipsis}.wl-timeline-track{height:39px}.wl-timeline-track .wl-timeline-mark{height:10px;top:2px}.wl-timeline-track .wl-timeline-mark.point{top:14px}.wl-timeline-track .wl-timeline-mark.event{top:26px}

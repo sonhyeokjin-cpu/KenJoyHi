@@ -17,14 +17,14 @@ def main():
             page.locator('[data-tab=plot]').click()
             for ident in ['show-description-toggle','fixed-scale-toggle','hide-all-logs-toggle','relative-x-toggle','irig-time-toggle','minMaxBtn']:
                 assert page.locator('#'+ident).count()==1,ident
-                assert page.locator('#'+ident).is_visible(),ident
+                assert (page.locator('#'+ident).is_visible() if ident=='minMaxBtn' else page.locator('#'+ident+' + .toggle-slider').is_visible()),ident
             page.locator('#wl-command-open').click()
             page.get_by_label('Search commands').fill('로터')
             assert page.locator('.wl-palette-list').get_by_text('Rotor / Helicopter',exact=True).count()==1
             page.keyboard.press('Escape')
             page.locator('#wl-group-more').click()
             assert page.locator('.wl-command-menu').get_by_text('Flight Review',exact=True).count()==1
-            page.locator('.wl-command-menu').get_by_role('button',name='Pin Rotor / Helicopter').click()
+            page.locator('.wl-command-menu').get_by_role('button',name='Pin Rotor / Helicopter',exact=True).click()
             assert page.locator('.wl-favorites').get_by_text('Rotor / Helicopter',exact=True).count()==1
             page.keyboard.press('Escape')
             page.locator('#wl-command-open').click()
