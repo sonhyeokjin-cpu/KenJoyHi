@@ -23,6 +23,14 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
     cache={}
     def read_connection():
         return sqlite3.connect(Path(db_path).resolve().as_uri()+'?mode=ro',uri=True)
+    def signature():
+        # Detect mutations after analysis, not just upload/restore epoch changes.
+        values=[]
+        for path in (Path(db_path),Path(str(db_path)+'-wal')):
+            try:
+                s=path.stat();values.append((s.st_ino,s.st_size,s.st_mtime_ns))
+            except FileNotFoundError:values.append(None)
+        return tuple(values)
     def available(conn):
         return [r[0] for r in conn.execute('SELECT name FROM parameters ORDER BY name')]
     @bp.before_request
@@ -106,7 +114,7 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
                 result=core.review(card,data,errors,lo,hi,stop.is_set)
                 if stop.is_set():raise InterruptedError('Cancelled')
                 with lock:state.update(status='completed',progress=100,result=result,
-                    elapsed_s=time.perf_counter()-state['started'])
+                    elapsed_s=time.perf_counter()-state['started'],signature=signature())
             except InterruptedError:
                 with lock:state.update(status='cancelled')
             except Exception as e:
@@ -123,13 +131,15 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
             raise ValueError('Dataset or review changed; run again')
         if state.get('status')!='completed':
             raise ValueError('Review not completed')
+        if state.get('signature')!=signature():
+            raise ValueError('Database changed after review; run again')
         return state['result']
     @bp.get('/job/<job_id>')
     def job(job_id):
         with lock:
             if job_id!=state.get('id') or state.get('epoch')!=epoch():
                 return jsonify(error='Review expired'),404
-            return jsonify({k:v for k,v in state.items() if k!='started'})
+            return jsonify({k:v for k,v in state.items() if k not in ('started','signature')})
     @bp.delete('/job/<job_id>')
     def cancel(job_id):
         with lock:
@@ -233,20 +243,23 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
             if not isinstance(ids,list) or not 1<=len(ids)<=500 or any(not isinstance(i,str) or i not in index for i in ids):
                 raise ValueError('Select 1–500 valid evidence IDs')
             padding=core.number(p.get('padding_s',0),'padding',0,3600)
-            from .db import ensure_time_segments_table
             from .undo import log_receipt
             rows=[]
             for i in dict.fromkeys(ids):
                 r=index[i];a=max(result['range'][0],r['start']-padding);b=min(result['range'][1],r['end']+padding)
                 if a>=b:raise ValueError('Use positive padding for a single-sample event')
                 rows.append((f"FT {i} {r['label']}",a,b,'#d28b31' if 'kind' in r else '#159b72',None))
-            ensure_time_segments_table()
             with closing(sqlite3.connect(db_path)) as conn,conn:
                 conn.execute('BEGIN IMMEDIATE');saved=[]
+                conn.execute("CREATE TABLE IF NOT EXISTS time_segments (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,start REAL NOT NULL,end REAL NOT NULL,color TEXT NOT NULL DEFAULT '#808080',chart_ids TEXT)")
+                cols={r[1] for r in conn.execute('PRAGMA table_info(time_segments)')}
+                if 'color' not in cols:conn.execute("ALTER TABLE time_segments ADD COLUMN color TEXT NOT NULL DEFAULT '#808080'")
+                if 'chart_ids' not in cols:conn.execute('ALTER TABLE time_segments ADD COLUMN chart_ids TEXT')
                 for row in rows:
                     ident=conn.execute('INSERT INTO time_segments(name,start,end,color,chart_ids) VALUES(?,?,?,?,?)',row).lastrowid
                     saved.append((ident,*row))
                 receipt=log_receipt(conn,'created_logs',saved)
+            with lock:state['signature']=signature()
             return jsonify(success=True,count=len(saved),undo_token=receipt)
         except (ValueError,TypeError,KeyError) as e:return jsonify(error=str(e)),400
         finally:workflow_lock.release()

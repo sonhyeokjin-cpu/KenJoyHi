@@ -86,6 +86,8 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_homepage_render.py' -v
       - run: python -m compileall -q backend/diagnostics.py backend/diagnostics_api.py backend/rotor_analysis.py backend/fault_history.py
       - run: python -m unittest discover -s tests -p 'test_diagnostics*.py' -v
+      - run: python -m unittest discover -s tests -p 'test_flight_review.py' -v
+      - run: node --check static/js/flight-review.js
       - run: node --check static/js/diagnostics.js
       - run: node --check static/js/main.js && node --check static/js/workspace.js && node --check static/js/extended-analysis.js
       - run: node tests/test_axis_format.js && node tests/test_extended_analysis.js && node tests/test_analysis_workspace.js && node tests/test_workspace_undo.js

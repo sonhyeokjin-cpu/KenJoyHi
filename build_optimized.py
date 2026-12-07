@@ -181,6 +181,7 @@ def check_requirements(require_monaco=False) -> bool:
     for name in ("templates/index.html", "static/css/styles.css", "static/css/code-plotting.css",
                  "static/js/main.js", "static/js/extended-analysis.js", "static/js/code-plotting.js", "static/js/code-plot-tools.js", "static/js/code-plot-agent.js",
                  "static/js/ai-analysis.js", "static/js/ai-agent-tools.js", "static/css/ai-analysis.css",
+                 "static/js/flight-review.js", "static/css/flight-review.css",
                  "static/js/workspace.js", "static/css/workspace.css", "static/js/axis-format.js",
                  "static/js/diagnostics.js", "templates/diagnostics.html", "static/js/mrl.js", "static/js/multi-chart.js"):
         source = (PROJECT_ROOT / name).read_text(encoding="utf-8")

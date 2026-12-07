@@ -12,7 +12,7 @@ MAX_CHANNELS = 60
 MAX_CHANNEL_POINTS = 5_000_000
 MAX_TOTAL_POINTS = 12_000_000
 MAX_INTERVALS = 1000
-MAX_DETAILS = 120
+MAX_DETAILS = 3000
 DEPTHS = {'quick': 3, 'standard': 8, 'deep': 24}
 
 
@@ -215,6 +215,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
         covered=spans(t,np.isfinite(y),gap)
         out['coverage'].append(dict(channel=name,samples=len(t),finite=int(np.isfinite(y).sum()),
             first=float(t[0]),last=float(t[-1]),auto_gap_s=gap,observed_span_s=duration(covered)))
+    detail_budget=MAX_DETAILS
     for group in ('points','phases'):
         for idx,p in enumerate(card[group]):
             if stop(): raise InterruptedError('Cancelled')
@@ -225,6 +226,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 row['reason']='Missing/unread channels: '+', '.join(missing);continue
             covered=combine(data,p['conditions'],True)
             matched=combine(data,p['conditions'])
+            row['effective_gaps_s']={c['channel']:gap_policy(data[c['channel']][0],c['max_gap_s']) for c in p['conditions']}
             row['coverage_s']=duration(covered)
             row['coverage_fraction']=min(1.,duration(covered)/(end-start))
             if not len(matched):
@@ -243,11 +245,12 @@ def review(card,data,errors,start,end,stop=lambda:False):
             row['status']=('candidate' if p['dwell_s'] is not None else 'duration_unspecified') if len(accepted) else 'partial'
             # Show longest first; retain actual chronological time and repeated candidates.
             order=np.argsort(-(accepted[:,1]-accepted[:,0]),kind='stable')
-            for k,j in enumerate(order[:MAX_INTERVALS]):
+            for k,j in enumerate(order[:min(MAX_INTERVALS,detail_budget)]):
                 a,b=map(float,accepted[j])
                 row['candidates'].append(dict(id=f"{group[0].upper()}{idx+1}-{k+1}",label=p['id'],
                     start=a,end=b,duration=b-a,status=row['status']))
-            out['omitted_details']+=max(0,len(accepted)-MAX_INTERVALS)
+            detail_budget-=len(row['candidates'])
+            out['omitted_details']+=len(accepted)-len(row['candidates'])
             if group=='points':
                 for candidate in row['candidates'][:3]:
                     if stop():raise InterruptedError('Cancelled')
@@ -262,6 +265,8 @@ def review(card,data,errors,start,end,stop=lambda:False):
         for other,d in primary[i+1:]:
             if max(c['start'],d['start'])<min(c['end'],d['end']):
                 out['order_warnings'].append(dict(previous=name,next=other,reason='Longest candidates overlap; review ambiguity'))
+    # Reserve independent event detail budget so candidates cannot hide limit events.
+    event_budget=MAX_DETAILS
     for idx,r in enumerate(card['limits']):
         if stop():raise InterruptedError('Cancelled')
         summary=dict(id=r['id'],channel=r['channel'],unit=r['unit'],source=r['source'],operator=r['operator'],
@@ -277,12 +282,14 @@ def review(card,data,errors,start,end,stop=lambda:False):
             event=intersection(event,applicable)
             # A condition that is not observed is not proof of non-applicability.
             summary['condition_observed_s']=duration(applicable)
+            summary['condition_known_s']=duration(combine(data,r['when'],True))
         summary['evaluated_span_s']=duration(covered)
         summary['observed_fraction']=min(1.,duration(covered)/(end-start))
         event=event[event[:,1]-event[:,0]>=r['min_duration_s']]
         summary['total_events']=len(event)
         summary['status']='exceedance_observed' if len(event) else 'none_observed' if len(covered) else 'unknown'
-        for k,(a,b) in enumerate(event[:MAX_INTERVALS]):
+        shown=min(len(event),MAX_INTERVALS,event_budget)
+        for k,(a,b) in enumerate(event[:shown]):
             a,b=float(a),float(b)
             s=stats(data,r['channel'],a,b)
             peak=s.get('max') if r['operator'].startswith('>') else s.get('min')
@@ -291,7 +298,8 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 unit=r['unit'],start=a,end=b,duration=b-a,threshold=r['threshold'],peak=peak,
                 peak_time=s.get('max_time') if r['operator'].startswith('>') else s.get('min_time'),
                 exceedance=None if peak is None else abs(peak-r['threshold']),source=r['source']))
-        out['omitted_details']+=max(0,len(event)-MAX_INTERVALS)
+        event_budget-=shown
+        out['omitted_details']+=len(event)-shown
     for idx,m in enumerate(card['monitors']):
         if stop():raise InterruptedError('Cancelled')
         name=m['channel']; row=dict(channel=name,kind=m['kind'],unit=m['unit'],status='unknown')
@@ -304,7 +312,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
         count=int(math.floor((end-start)/w))
         if count>100000:
             row['window_status']='Window count exceeds 100000; increase window length';continue
-        valid_windows=0; maximum=None; event_count=0
+        valid_windows=0; maximum=None; event_count=0; shown_before=len(out['events'])
         for k in range(count):
             if k%256==0 and stop():raise InterruptedError('Cancelled')
             a=start+k*w; b=a+w
@@ -318,20 +326,21 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 maximum=dict(start=float(ts[0]),end=float(ts[-1]),ac_rms=value)
             if m['rms_limit'] is not None and value>m['rms_limit']:
                 event_count+=1
-                if event_count<=MAX_INTERVALS:
+                if event_count<=MAX_INTERVALS and event_budget>0:
+                    event_budget-=1
                     out['events'].append(dict(id=f"V{idx+1}-{event_count}",label='AC RMS threshold',
                         kind='vibration',channel=name,unit=m['unit'],start=float(ts[0]),end=float(ts[-1]),
                         duration=float(ts[-1]-ts[0]),peak=value,threshold=m['rms_limit'],source=m['source']))
         row.update(window_s=w,windows=count,evaluated_windows=valid_windows,peak_window=maximum,total_events=event_count,
                    window_status='threshold evaluated' if m['rms_limit'] is not None else 'descriptive only; no approved RMS threshold')
-        out['omitted_details']+=max(0,event_count-MAX_INTERVALS)
+        out['omitted_details']+=event_count-(len(out['events'])-shown_before)
     out['events'].sort(key=lambda e:(e['start'],e['id']))
     for event in out['events']:
         event['related_points']=[r['id'] for r in out['points'] if any(c['start']<=event['end'] and c['end']>=event['start'] for c in r['candidates'])]
         event['related_phases']=[r['id'] for r in out['phases'] if any(c['start']<=event['end'] and c['end']>=event['start'] for c in r['candidates'])]
     # Do not silently convert incomplete coverage into a pass.
-    out['incomplete']=bool(errors or out['omitted_details'] or card['unresolved'] or any(r['status'] in ('unknown','duration_unspecified') or r.get('coverage_fraction',0)<.999999 for r in out['points']+out['phases'])
-                           or any(r['observed_fraction']<.999999 for r in out['limits'] if 'observed_fraction' in r and not next(l for l in card['limits'] if l['id']==r['id'])['when'])
+    out['incomplete']=bool(any(m.get('windows',0)>m.get('evaluated_windows',0) or 'exceeds' in m.get('window_status','') for m in out['monitors']) or errors or out['omitted_details'] or card['unresolved'] or any(r['status'] in ('unknown','duration_unspecified') or r.get('coverage_fraction',0)<.999999 for r in out['points']+out['phases'])
+                           or any((r.get('condition_known_s',end-start)<(end-start)*.999999 or r.get('evaluated_span_s',0)<r.get('condition_observed_s',end-start)*.999999) for r in out['limits'])
                            or any(r['status']=='unknown' for r in out['limits']+out['monitors']))
     return out
 
