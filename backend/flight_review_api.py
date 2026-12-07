@@ -14,6 +14,7 @@ from . import flight_review as core
 from .storage import iter_connection_chunks
 from .streaming_engine import NativeReader
 from . import tool_registry
+from .evidence_store import EvidenceStore
 
 
 def register_flight_review(app,db_path,workflow_lock,epoch):
@@ -24,6 +25,7 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
     stop=threading.Event()
     cache={}
     ledger=[]
+    archive_box={}
     def read_connection():
         return sqlite3.connect(Path(db_path).resolve().as_uri()+'?mode=ro',uri=True)
     def signature():
@@ -89,12 +91,15 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
                 raise ValueError('Enter both range boundaries or leave both blank')
             with lock:
                 stop.clear();state.clear();cache.clear();ledger.clear()
+                old=archive_box.pop('store',None)
+                if old is not None:old.close()
                 state.update(id=secrets.token_hex(12),status='running',progress=0,epoch=epoch(),
                              depth=p['depth'],tool_count=0,started=time.perf_counter())
                 job_id=state['id']
         except Exception as e:
             workflow_lock.release();return jsonify(error=str(e)),400
         def worker():
+            archive=None
             try:
                 from .streaming_engine import NativeReader
                 errors=[];names=core.used_channels(card)
@@ -111,16 +116,25 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
                     hi=max(r['last'] for r in data.meta.values()) if b is None else b
                     if lo>=hi:raise ValueError('No nonzero review interval')
                     with lock:state['progress']=40;state['phase']='Evaluating native intervals and statistics'
-                    result=core.review(card,data,errors,lo,hi,stop.is_set)
+                    archive=EvidenceStore()
+                    def progress(stage,percent):
+                        with lock:state.update(phase=stage,progress=percent)
+                    result=core.review(card,data,errors,lo,hi,stop.is_set,archive,progress)
+                    archive.finish();result['archive_count']=archive.count
                     result['processing']='native-stream-v1'
                 if stop.is_set():raise InterruptedError('Cancelled')
-                with lock:state.update(status='completed',progress=100,result=result,
-                    elapsed_s=time.perf_counter()-state['started'],signature=signature())
+                with lock:
+                    archive_box['store']=archive
+                    state.update(status='completed',progress=100,result=result,phase='완료',
+                        elapsed_s=time.perf_counter()-state['started'],signature=signature())
+                    archive=None
             except InterruptedError:
                 with lock:state.update(status='cancelled')
             except Exception as e:
                 with lock:state.update(status='failed',error=str(e))
-            finally:workflow_lock.release()
+            finally:
+                if archive is not None:archive.close()
+                workflow_lock.release()
         try:threading.Thread(target=worker,daemon=True,name='flight-review').start()
         except Exception:
             workflow_lock.release()
@@ -165,9 +179,18 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
         try:
             with lock:
                 row=core.evidence_index(checked(job_id)).get(ident)
+                if row is None and 'store' in archive_box:row=archive_box['store'].get(ident)
                 if row is None:raise ValueError('Unknown evidence ID')
                 return jsonify(row)
         except ValueError as e:return jsonify(error=str(e)),400
+    @bp.get('/job/<job_id>/archive')
+    def archive_page(job_id):
+        try:
+            with lock:
+                checked(job_id)
+                if 'store' not in archive_box:raise ValueError('No interval archive')
+                return jsonify(archive_box['store'].page(int(request.args.get('offset','0')),request.args.get('kind','all')))
+        except (ValueError,TypeError) as e:return jsonify(error=str(e)),400
     def crop_image(t,y,channel,unit,lo,hi):
         # An independent numerical plot, no chart layout mutation or browser screenshot.
         from matplotlib.figure import Figure
@@ -256,6 +279,7 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
                     algorithm='native-stream-v1' if action not in ('spectrum','capture') else 'flight-review-1',
                     action=action,channels=channels,evidence_ids=ids,query=query,
                     results=answer.get('results',[]),elapsed_s=answer['elapsed_s']))
+                if 'store' in archive_box:archive_box['store'].add_tool(ledger[-1])
                 cache[key]=answer
             return jsonify({**answer,'cached':False})
         except (ValueError,TypeError,KeyError) as e:return jsonify(error=str(e)),400

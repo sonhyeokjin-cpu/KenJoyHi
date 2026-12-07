@@ -294,6 +294,18 @@ globalThis.WaveLabReviewEvidence={
  jump:jumpEvidence,
  clear:()=>{if(result){stale=true;selected.clear();updateUI();document.dispatchEvent(new Event('wavelab-review-changed'));}}
 };
+function archivePanel(root){
+ if(exporting||stale||!result?.archive_count)return;
+ const panel=el('details'),body=el('div');panel.append(el('summary','전체 후보 / 이벤트 구간 · '+result.archive_count+'건 (시간 범위 인덱스)'),el('p','전체 구간의 시작·종료를 조회합니다. 상세 통계와 Time Log 등록은 기존 상세 후보 및 이벤트 목록에서 이용하세요.','fr-help'));
+ const controls=el('div',undefined,'fr-row'),filter=el('select');filter.setAttribute('aria-label','전체 구간 유형');
+ for(const [v,t] of [['all','전체'],['point','시험점'],['phase','비행 단계'],['limit','한계초과'],['vibration','진동']]){const o=el('option',t);o.value=v;filter.append(o);}
+ let offset=0,seq=0;const info=el('small'),prev=button('이전',()=>{offset=Math.max(0,offset-100);load();}),next=button('다음',()=>{offset+=100;load();});
+ async function load(){
+  const ticket=++seq,ident=job;prev.disabled=next.disabled=true;body.textContent='구간 조회 중…';
+  try{const d=await api('job/'+ident+'/archive?offset='+offset+'&kind='+encodeURIComponent(filter.value));if(ticket!==seq||ident!==job||!panel.isConnected)return;body.replaceChildren();info.textContent=(d.total?offset+1:0)+'–'+Math.min(offset+d.rows.length,d.total)+' / '+d.total;prev.disabled=offset===0;next.disabled=offset+d.rows.length>=d.total;table(body,['Evidence','종류','조건','채널','Start s','End s'],d.rows.map(r=>[evidenceLink(r),r.kind,r.label,r.channel,r.start,r.end]));}catch(e){if(ticket===seq)body.textContent=e.message;}
+ }
+ filter.onchange=()=>{offset=0;load();};controls.append(filter,prev,next,info);panel.append(controls,body);panel.ontoggle=()=>{if(panel.open)load();};root.append(panel);
+}
 function render(){const root=$('fr-result');root.replaceChildren();dialog.querySelectorAll('[data-fr-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.frTab===tab)));$('fr-log-tools').hidden=!result||!['points','events'].includes(tab);selection();if(!result){root.append(el('p','시험카드 검토 및 원본 수치 분석 결과가 표시됩니다.'));return;}
  if(stale)root.append(el('p','시험카드 또는 분석 설정이 변경되었습니다. 아래는 이전 분석 결과입니다. AI 조사 및 Time Log 등록을 하려면 다시 분석하세요.','fr-warn'));
  if(result.incomplete)root.append(el('p','불완전 분석: 미해결 조건, 미관측 범위, 읽기 제한 또는 상세 결과 생략이 있습니다. 합격/미발생으로 해석하지 마십시오.','fr-warn'));
@@ -301,7 +313,7 @@ function render(){const root=$('fr-result');root.replaceChildren();dialog.queryS
  table(root,['Test point','상태','후보 수','최장 조건 s','관측 범위 s'],result.points.map(r=>[r.id,stateLabel(r.status),r.total_candidates,r.longest_match_s,r.coverage_s]));
  if(result.phases.length){root.append(el('h3','Flight Phase Rules · 관측 후보'));table(root,['Phase','상태','후보','최장 s'],result.phases.map(r=>[r.id,stateLabel(r.status),r.total_candidates,r.longest_match_s]));}
  for(const w of result.order_warnings)root.append(el('p',w.previous+' → '+w.next+': '+w.reason,'fr-warn'));
- if(result.card.unresolved)root.append(el('p','미해결: '+result.card.unresolved,'fr-warn'));
+ if(result.card.unresolved)root.append(el('p','미해결: '+result.card.unresolved,'fr-warn'));archivePanel(root);
  }else if(tab==='points'){for(const group of ['points','phases'])for(const r of result[group]){const d=el('details');d.open=true;d.append(el('summary',r.id+' · '+r.name+' · '+(stateNames[r.status]?.[0]||r.status)+' · '+r.total_candidates+' 후보'));if(r.reason)d.append(el('p',r.reason));table(d,['선택','Evidence','Start s','End s','Duration s','평가 한계 관측'],r.candidates.map(c=>[checkbox(c),evidenceLink(c),c.start,c.end,c.duration,stateLabel(c.evaluation_status)]));for(const c of r.candidates.filter(c=>c.statistics)){block(d,c.id+' · 원본 통계 (상위 3개 후보)',c.statistics);if(c.evaluation?.length)table(d,['Limit ID','관측 상태','관측 s','적용 s','Events'],c.evaluation.map(v=>[v.id,stateLabel(v.status),v.observed_s,v.applicable_s,v.events]));}root.append(d);}}
  else if(tab==='events'){root.append(el('h3','설정 제한값 검토'));table(root,['Limit','채널','기준','상태','Events','관측 s'],result.limits.map(r=>[r.id,r.channel,r.operator+' '+r.threshold+' '+r.unit,stateLabel(r.status),r.total_events,r.evaluated_span_s]));root.append(el('h3','관측 이벤트 · 전체 선택 범위'));table(root,['선택','Evidence','채널','Start','End','Peak','Limit','관련 시험점/Phase'],result.events.map(e=>[checkbox(e),evidenceLink(e),e.channel,e.start,e.end,fmt(e.peak)+' '+e.unit,e.threshold,[...e.related_points,...e.related_phases].join(', ')]));root.append(el('h3','Monitoring'));table(root,['채널','유형','Max','Min','AC RMS','Peak window RMS','검토 상태'],result.monitors.map(m=>[m.channel,m.kind,m.statistics?.max,m.statistics?.min,m.statistics?.ac_rms,m.peak_window?.ac_rms,m.window_status||m.status]));}
  else if(tab==='coverage'){table(root,['채널','Samples','Finite','First','Last','관측 s','자동 Gap s'],result.coverage.map(r=>[r.channel,r.samples,r.finite,r.first,r.last,r.observed_span_s,r.auto_gap_s]));for(const e of result.errors)root.append(el('p',e.channel+': '+e.error,'fr-warn'));root.append(el('p','상세 생략 수: '+result.omitted_details+' · 시간 공백 및 결측은 조건 충족으로 보간하지 않습니다. 단위는 승인된 카드의 저장 단위입니다.'));}

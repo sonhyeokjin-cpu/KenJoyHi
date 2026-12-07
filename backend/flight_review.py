@@ -217,7 +217,7 @@ def stats(data,channel,a,b):
                 peak_to_peak=fnum(yy[hi]-yy[lo]),first=float(tt[0]),last=float(tt[-1]))
 
 
-def review(card,data,errors,start,end,stop=lambda:False):
+def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=lambda stage,percent:None):
     """All supplied points and limits are evaluated; bounded details are explicitly counted."""
     out=dict(version=VERSION,card=card,range=[start,end],points=[],phases=[],events=[],
              limits=[],monitors=[],coverage=[],errors=errors,omitted_details=0)
@@ -229,6 +229,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
         covered=spans(t,np.isfinite(y),gap)
         out['coverage'].append(dict(channel=name,samples=len(t),finite=int(np.isfinite(y).sum()),
             first=float(t[0]),last=float(t[-1]),auto_gap_s=gap,observed_span_s=duration(covered)))
+    progress('시험점 조건 계산',40)
     detail_budget=MAX_DETAILS
     for group in ('points','phases'):
         for idx,p in enumerate(card[group]):
@@ -259,6 +260,10 @@ def review(card,data,errors,start,end,stop=lambda:False):
             row['status']=('candidate' if p['dwell_s'] is not None else 'duration_unspecified') if len(accepted) else 'partial'
             # Show longest first; retain actual chronological time and repeated candidates.
             order=np.argsort(-(accepted[:,1]-accepted[:,0]),kind='stable')
+            if archive is not None:
+                for k,j in enumerate(order):
+                    if k%4096==0 and stop():raise InterruptedError('Cancelled')
+                    a,b=accepted[j];archive.add(f"{group[0].upper()}{idx+1}-{k+1}", 'point' if group=='points' else 'phase',p['id'],a,b)
             for k,j in enumerate(order[:min(MAX_INTERVALS,detail_budget)]):
                 a,b=map(float,accepted[j])
                 row['candidates'].append(dict(id=f"{group[0].upper()}{idx+1}-{k+1}",label=p['id'],
@@ -280,6 +285,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
             if max(c['start'],d['start'])<min(c['end'],d['end']):
                 out['order_warnings'].append(dict(previous=name,next=other,reason='Longest candidates overlap; review ambiguity'))
     # Reserve independent event detail budget so candidates cannot hide limit events.
+    progress('제한값 초과 계산',65)
     event_budget=MAX_DETAILS
     # Cache native coverage/exceedance spans only for limits explicitly linked to test points.
     evaluations={}
@@ -309,6 +315,10 @@ def review(card,data,errors,start,end,stop=lambda:False):
             if streaming:data.retain((covered,event,applicable,condition_known))
             evaluations[r['id']]=(covered,event,applicable,condition_known)
         summary['status']='exceedance_observed' if len(event) else 'none_observed' if len(covered) else 'not_applicable_observed' if condition_known is not None and summary['condition_known_s']>=(end-start)*.999999 and summary['condition_observed_s']==0 else 'unknown'
+        if archive is not None:
+            for k,(a,b) in enumerate(event):
+                if k%4096==0 and stop():raise InterruptedError('Cancelled')
+                archive.add(f'L{idx+1}-{k+1}','limit',r['id'],a,b,r['channel'])
         shown=min(len(event),MAX_INTERVALS,event_budget)
         for k,(a,b) in enumerate(event[:shown]):
             a,b=float(a),float(b)
@@ -321,6 +331,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 exceedance=None if peak is None else abs(peak-r['threshold']),source=r['source']))
         event_budget-=shown
         out['omitted_details']+=len(event)-shown
+    progress('시험점 평가 한계 대조',80)
     # Keep condition match independent of linked evaluation observations.
     for group in ('points','phases'):
         for p,row in zip(card[group],out[group]):
@@ -346,6 +357,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
                     candidate['evaluation_status']=('exceedance_observed' if any(x['status']=='exceedance_observed' for x in results) else
                         'unknown' if any(x['status']=='unknown' for x in results) else 'none_observed' if any(x['status']=='none_observed' for x in results) else 'not_applicable_observed')
                 else:candidate['evaluation_status']='not_configured'
+    progress('평가 채널 통계 및 진동 시간창',90)
     for idx,m in enumerate(card['monitors']):
         if stop():raise InterruptedError('Cancelled')
         name=m['channel']; row=dict(channel=name,kind=m['kind'],unit=m['unit'],status='unknown')
@@ -377,6 +389,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 maximum=dict(start=first,end=last,ac_rms=value)
             if m['rms_limit'] is not None and value>m['rms_limit']:
                 event_count+=1
+                if archive is not None:archive.add(f'V{idx+1}-{event_count}','vibration','AC RMS threshold',first,last,name)
                 if event_count<=MAX_INTERVALS and event_budget>0:
                     event_budget-=1
                     out['events'].append(dict(id=f"V{idx+1}-{event_count}",label='AC RMS threshold',

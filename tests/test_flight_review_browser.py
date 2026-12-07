@@ -66,6 +66,7 @@ def main():
                 elif path=='flight-review/job/job/evidence':data={'points':RESULT['points'],'limits':RESULT['limits'],'events':RESULT['events'],'monitors':[],'ai_omitted_events':0}
                 elif path=='flight-review/job/job/tool':data={'action':'statistics','channel':'IAS','evidence_ids':['P1-1'],'results':CANDIDATE['statistics'],'elapsed_s':0.01,'cached':False}
                 elif path=='flight-review/job/job/logs':data={'success':True,'count':1}
+                elif path=='flight-review/job/job/ledger':data={'records':[]}
                 else:raise AssertionError(path)
                 route.fulfill(json=data)
             page.route('**/api/flight-review/**',mock)

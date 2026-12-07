@@ -7,3 +7,5 @@ The native streaming review preserves original stored-sample semantics, includin
 Run tests/test_adaptive_toolbar_browser.py with Playwright, test_streaming_review.py via unittest. Validate on target Windows and approved AI endpoint before release.
  
 The original storage statistics endpoint now shares the native accumulator; HTML export renders all retained rows, not just the current table page. JSON report includes the job ledger when fetched and a stale flag. Timeline renders distinct lanes for logs, test points and events. 
+
+Full candidate/event interval bounds are retained in a job-scoped temporary SQLite archive, with a 2 million row safety limit. The overview opens server-paged 100-row results with type filtering and validated chart links. Detailed statistics/limit evaluation, AI lookups and Time Log registration continue to use retained detail IDs; archive-only intervals are not certified or automatically registered. The archive and tool ledger are removed on the next review or normal shutdown, not a permanent campaign database.

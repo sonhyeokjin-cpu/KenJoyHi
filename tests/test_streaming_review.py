@@ -41,3 +41,19 @@ class StreamingReview(unittest.TestCase):
         self.assertEqual(r.stats('X',0,t[-1])['count'],len(t))
         np.testing.assert_equal(r.intervals(dict(channel='X',operator='>',threshold=0,max_gap_s=None)),[[0,t[-1]]])
         conn.close()
+
+
+class EvidenceArchiveTests(unittest.TestCase):
+    def test_page_and_full_bounds(self):
+        from backend.evidence_store import EvidenceStore
+        store=EvidenceStore()
+        try:
+            for i in range(205):
+                store.add('P1-'+str(i+1),'point','TP',i,i+1)
+            store.add('L1-1','limit','TQ',4,5,'TQ')
+            store.finish()
+            self.assertEqual(store.page(100,'point')['total'],205)
+            self.assertEqual(len(store.page(200,'point')['rows']),5)
+            self.assertEqual(store.get('L1-1')['channel'],'TQ')
+            self.assertEqual(store.page(0,'limit')['total'],1)
+        finally:store.close()
