@@ -3,7 +3,8 @@
 'use strict';
 const $=id=>document.getElementById(id), dialog=$('flight-review-dialog');
 if(!dialog)return;
-let jobDepth='standard';
+let jobDepth='standard',step='source',group='points',activeItem={points:0,limits:0,monitors:0,phases:0},stale=false,jsonDirty=false,sourceDirty=false;
+const rangeModes=new WeakMap();
 let token='',aiToken='',names=[],selectedNames=new Set(),epoch=null,card=null,job=null,result=null,tab='overview',busy=false,stopping=false,selected=new Set(),report='',toolEvidence=[],metrics=[],aiStatus='';
 const clone=v=>JSON.parse(JSON.stringify(v));
 const defaultCard=()=>({version:1,title:'',revision:'',aircraft:'',notes:'',unresolved:'',points:[],phases:[],limits:[],monitors:[]});
@@ -14,8 +15,8 @@ const monitor=()=>({channel:'',unit:'',kind:'general',window_s:null,rms_limit:nu
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;}
 function button(label,fn){const b=el('button',label);b.type='button';b.onclick=fn;return b;}
 const status=s=>{$('fr-status').textContent=s;};
-function invalidate(){ $('fr-confirm').checked=false;$('fr-json').value=JSON.stringify(card,null,2); }
-function setBusy(value){busy=value;dialog.querySelectorAll('button,input,textarea,select').forEach(n=>n.disabled=value);$('fr-stop').disabled=!value;$('fr-close').disabled=value;if(!value){$('fr-ai').disabled=!result;$('fr-export').disabled=!result;$('fr-export-html').disabled=!result;$('fr-logs').disabled=!result||!selected.size;}}
+function invalidate(){ $('fr-confirm').checked=false;jsonDirty=false;$('fr-json').value=JSON.stringify(card,null,2);if(result){stale=true;selected.clear();}updateUI(); }
+function setBusy(value){busy=value;dialog.querySelectorAll('button,input,textarea,select').forEach(n=>n.disabled=value);updateUI();}
 async function json(url,options){const r=await fetch(url,{cache:'no-store',...options});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);return d;}
 async function api(path,body,method){if(!token)token=(await json('/api/flight-review/session')).token;return json('/api/flight-review/'+path,{method:method||(body===undefined?'GET':'POST'),headers:{'X-WaveLab-Flight-Token':token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});}
 async function aiSettings(){if(!aiToken)aiToken=(await json('/api/ai/session')).token;return json('/api/ai/settings',{headers:{'X-WaveLab-AI-Token':aiToken}});}
@@ -25,35 +26,99 @@ async function ai(s,stage,context,image){const start=performance.now();let d;try
  metrics.push({stage,elapsed_s:d.elapsed_s??(performance.now()-start)/1000,usage:d.usage??{},image_encoded_bytes:image?.length||0,finish_reason:d.finish_reason});return d;
  }catch(e){metrics.push({stage,elapsed_s:(performance.now()-start)/1000,error:e.message,image_encoded_bytes:image?.length||0});throw e;}}
 function parse(text){let s=String(text).trim();if(/^~~~|^\x60{3}/.test(s))s=s.replace(/^(?:~~~|\x60{3})(?:json)?\s*/i,'').replace(/\s*(?:~~~|\x60{3})$/,'');return JSON.parse(s);}
-function renderChannels(){const search=$('fr-channel-search').value.toLowerCase(),list=$('fr-channels');list.replaceChildren();for(const n of names.filter(n=>n.toLowerCase().includes(search)).slice(0,1000)){const o=el('option',n);o.value=n;o.selected=selectedNames.has(n);list.append(o);}$('fr-channel-count').textContent=selectedNames.size+'개 선택 / '+names.length+'개 DB 채널 (검색 결과 최대 1000개 표시)';}
+function renderChannels(){const search=$('fr-channel-search').value.toLowerCase(),list=$('fr-channels');list.replaceChildren();for(const n of names.filter(n=>n.toLowerCase().includes(search)).slice(0,1000)){const o=el('option',n);o.value=n;o.selected=selectedNames.has(n);list.append(o);}$('fr-channel-count').textContent=selectedNames.size+' / '+names.length+'개';}
 $('fr-channels').onchange=()=>{for(const o of $('fr-channels').options){if(o.selected)selectedNames.add(o.value);else selectedNames.delete(o.value);}renderChannels();};
 $('fr-channel-search').oninput=renderChannels;
 $('fr-plotted').onclick=()=>{if(typeof charts!=='undefined')for(const c of charts)for(const n of c.parameters||[])if(names.includes(n))selectedNames.add(n);renderChannels();};
 $('fr-add-matches').onclick=()=>{const source=$('fr-source').value;for(const n of names)if(n&&source.includes(n))selectedNames.add(n);renderChannels();};
 $('fr-clear-channels').onclick=()=>{selectedNames.clear();renderChannels();};
-function field(parent,obj,key,label,type='text',opts=null,cls=''){
- const wrap=el('label',label,cls);let input;
+
+const groupInfo={
+ meta:['기본 정보','시험명, 개정번호, 항공기 형상과 참고사항을 기록합니다. 시험조건 자체를 변경하지 않습니다.'],
+ points:['시험점 (Test Points)','모든 조건을 동시에 만족하고 안정화·유지시간을 확보한 구간을 찾습니다. 평가 한계 초과가 있어도 후보는 보존됩니다.'],
+ limits:['제한값 (Limits)','승인된 상한·하한을 초과하는 현상을 찾습니다. 기본은 분석 범위 전체이며 필요 시 적용 조건을 지정합니다.'],
+ monitors:['평가 채널 (Monitoring)','시험점별 최대·최소·평균·AC RMS 등 결과를 계산할 채널입니다. 진동은 시간창 기반 검토를 추가할 수 있습니다.'],
+ phases:['비행 단계 (Flight Phases)','필요할 때만 Hover, Level Flight 등 사용자 정의 조건으로 구간을 검색합니다. 자동 기동 분류는 아닙니다.']
+};
+const hints={title:'시험 계획을 구분하는 이름. 예: 수평비행 성능 시험',revision:'시험카드의 개정번호. 선택 사항입니다.',aircraft:'항공기, 중량·CG, 형상, 운용상태 등 참고 정보입니다.',notes:'시험 목적, 추가 요구사항, 환경 등. 계산 조건으로 자동 적용되지 않습니다.',unresolved:'AI가 확정하지 못한 조건. 확인되지 않은 항목은 지우지 말고 기록하세요.',id:'서로 다른 시험점 또는 제한값을 구분하는 고유 이름입니다.',name:'시험점의 설명. 예: 100 kt 수평비행',channel:'현재 DB에 존재하는 정확한 파라미터명. 검색하거나 입력하세요.',unit:'DB 값의 저장 단위. 단위 변환은 수행하지 않습니다.',settle_s:'모든 조건을 만족한 직후 버리는 안정화 시간. 0은 대기 없음.',dwell_s:'안정화 이후 필요한 연속 데이터 획득 시간. 공란은 시간 기준 미정.',max_span_s:'안정화 이후 허용하는 최대 후보 길이. 비우면 제한하지 않습니다.',max_gap_s:'이보다 긴 샘플 공백은 별도 구간으로 나눕니다. 공란은 중앙 샘플 간격의 3배.',max_rate_per_s:'인접 샘플의 절대 변화율 상한 (저장 단위/초). 공란은 미적용.',source:'승인된 시험카드, 절차서 또는 제한값의 출처를 입력하세요.',min_duration_s:'초과로 집계할 최소 연속 시간. 0이면 단일 샘플 초과도 포함합니다.',window_s:'비중첩 시간창 길이. 해당 창의 평균을 제거한 뒤 RMS를 계산합니다.',rms_limit:'AC RMS의 승인된 비교 기준. 공란이면 정량 특성만 계산합니다.',kind:'진동 채널에서만 시간창 AC RMS 분석을 추가할 수 있습니다.'};
+let fieldCounter=0;
+function field(parent,obj,key,label,type='text',opts=null,cls='',help=undefined){
+ const wrap=el('label',label,'fr-field '+cls);let input;
  if(opts){input=el('select');for(const [v,t] of opts){const o=el('option',t);o.value=v;input.append(o);}input.value=obj[key]??'';}
- else{input=el('input');input.type=type;if(type==='number')input.step='any';input.value=obj[key]??'';if(key==='channel'){input.setAttribute('list','fr-channel-list');input.autocomplete='off';}}
- input.oninput=()=>{obj[key]=type==='number'?(input.value===''?null:Number(input.value)):input.value;invalidate();if(key==='operator')renderEditor();};
- wrap.append(input);parent.append(wrap);
+ else if(type==='textarea'){input=el('textarea');input.rows=3;input.value=obj[key]??'';}
+ else{input=el('input');input.type=type;if(type==='number')input.step='any';input.value=obj[key]??'';if(key==='channel'){input.setAttribute('list','fr-channel-list');input.autocomplete='off';input.placeholder='파라미터명 검색';}}
+ const desc=help===undefined?hints[key]:help;
+ if(type==='number')input.placeholder=key==='settle_s'||key==='min_duration_s'?'0':'미입력';
+ input.setAttribute('aria-label',label);input.dataset.frField=key;
+ input.oninput=()=>{obj[key]=type==='number'?(input.value===''?null:Number(input.value)):input.value;invalidate();if(key==='channel')input.setAttribute('aria-invalid',String(!!input.value&&!names.includes(input.value)));};
+ if(key==='operator'||key==='kind')input.onchange=()=>{renderEditor();};
+ if(key==='channel'&&obj[key]&&!names.includes(obj[key]))input.setAttribute('aria-invalid','true');
+ wrap.append(input);if(desc){const n=el('small',desc,'fr-help');n.id='fr-help-'+(++fieldCounter);input.setAttribute('aria-describedby',n.id);wrap.append(n);}parent.append(wrap);return input;
 }
-function conditionList(parent,owner,key){const list=owner[key];for(const [i,c] of list.entries()){const box=el('div',undefined,'fr-condition'),fields=el('div',undefined,'fr-fields');field(fields,c,'channel','DB 채널','text',null,'fr-channel');field(fields,c,'unit','저장 단위');field(fields,c,'operator','조건','text',[['between','Range'],['>','>'],['>=','≥'],['<','<'],['<=','≤'],['==','='],['!=','≠']]);if(c.operator==='between'){field(fields,c,'lower','최소','number');field(fields,c,'upper','최대','number');}else field(fields,c,'threshold','기준값','number');field(fields,c,'max_gap_s','최대 간격 s (선택)','number');field(fields,c,'max_rate_per_s','최대 절대 변화율 /s','number');box.append(fields,button('조건 삭제',()=>{list.splice(i,1);invalidate();renderEditor();}));parent.append(box);}parent.append(button('+ 조건',()=>{if(list.length>=20)return;list.push(condition());invalidate();renderEditor();}));}
-function renderEditor(){const root=$('fr-editor');root.replaceChildren();if(!card){root.append(el('p','AI 초안 생성 또는 직접 입력을 선택하세요.'));return;}
- const datalist=el('datalist');datalist.id='fr-channel-list';for(const n of names.slice(0,10000)){const opt=el('option');opt.value=n;datalist.append(opt);}root.append(datalist);
- const meta=el('div',undefined,'fr-fields');for(const [k,l] of [['title','시험카드 제목'],['revision','Revision'],['aircraft','항공기 / 형상'],['notes','비행정보 / 참고'],['unresolved','미해결 조건']])field(meta,card,k,l);root.append(meta);
- for(const [key,title,factory] of [['points','Test Points',point],['phases','Flight Phase Rules',point],['limits','Limit Exceedance',limit],['monitors','Monitoring Channels',monitor]]){
-  const arr=card[key];if(!Array.isArray(arr))continue;const group=el('details');group.open=key!=='phases'||arr.length>0;group.append(el('summary',title+' · '+arr.length));
-  for(const [i,r] of arr.entries()){
-   const item=el('div',undefined,'fr-card'),top=el('div',undefined,'fr-row');top.append(el('h4',r.id||r.channel||title+' '+(i+1)),button('삭제',()=>{arr.splice(i,1);invalidate();renderEditor();}));item.append(top);
-   const f=el('div',undefined,'fr-fields');
-   if(key==='points'||key==='phases'){field(f,r,'id','ID');field(f,r,'name','이름');field(f,r,'settle_s','안정화 s','number');field(f,r,'dwell_s','최소 유지 s','number');field(f,r,'max_span_s','최대 구간 s (선택)','number');item.append(f);const refs=el('div',undefined,'fr-fields');refs.append(el('small','시험 결과 평가 한계 (조건 매칭과 독립)'));for(const id of new Set([...card.limits.map(l=>l.id).filter(Boolean),...(r.evaluation_limit_ids||[])])){const label=el('label',id+' ');const cb=el('input');cb.type='checkbox';cb.checked=(r.evaluation_limit_ids||[]).includes(id);cb.onchange=()=>{const ids=new Set(r.evaluation_limit_ids||[]);if(cb.checked)ids.add(id);else ids.delete(id);r.evaluation_limit_ids=[...ids];invalidate();};label.prepend(cb);refs.append(label);}item.append(refs,button('한계 목록 새로고침',renderEditor));conditionList(item,r,'conditions');}
-   else{field(f,r,'channel','DB 채널');field(f,r,'unit','저장 단위');field(f,r,'max_gap_s','최대 간격 s','number');
-    if(key==='limits'){field(f,r,'id','Limit ID');field(f,r,'operator','초과 조건','text',[['>','>'],['>=','≥'],['<','<'],['<=','≤']]);field(f,r,'threshold','제한값','number');field(f,r,'source','승인 기준 / 출처');field(f,r,'min_duration_s','최소 초과 s','number');item.append(f,el('small','조건부 적용 (없으면 전체 구간)'));conditionList(item,r,'when');}
-    else{field(f,r,'kind','유형','text',[['general','General'],['load','Load'],['torque','Torque'],['vibration','Vibration']]);field(f,r,'window_s','AC RMS Window s','number');field(f,r,'rms_limit','AC RMS 한계 (선택)','number');field(f,r,'source','한계 출처');item.append(f);}
-   }group.append(item);
-  }group.append(button('+ '+title,()=>{if(arr.length>=40)return;arr.push(factory());invalidate();renderEditor();}));root.append(group);
+function quiet(label,fn,cls=''){const b=button(label,fn);b.className='fr-quiet '+cls;return b;}
+function addId(key){const prefix=key==='points'?'TP':key==='phases'?'PH':'LIM';let i=1;while(card[key].some(r=>r.id===prefix+'-'+String(i).padStart(2,'0')))i++;return prefix+'-'+String(i).padStart(2,'0');}
+function newItem(key){const r=key==='points'||key==='phases'?point():key==='limits'?limit():monitor();if(key!=='monitors')r.id=addId(key);if(key==='points'||key==='phases')r.name='';return r;}
+function addItem(key){const max=key==='phases'?20:40;if(card[key].length>=max){status('최대 '+max+'개까지 입력할 수 있습니다.');return;}card[key].push(newItem(key));activeItem[key]=card[key].length-1;invalidate();renderEditor();}
+function itemLabel(key,r,i){return key==='monitors'?(r.channel||'평가 채널 '+(i+1)):(r.id||'미입력')+(r.name?' · '+r.name:'');}
+function conditionList(parent,owner,key){
+ const list=owner[key];const root=el('div',undefined,'fr-condition-list');
+ if(!list.length)root.append(el('p',key==='when'?'적용 조건 없음 · 분석 범위 전체에 제한값을 적용합니다.':'아직 검색 조건이 없습니다. 조건을 추가하세요.','fr-help'));
+ for(const [i,c] of list.entries()){
+  const box=el('div',undefined,'fr-condition'),top=el('div',undefined,'fr-condition-top');
+  top.append(el('strong',(i? 'AND · ':'')+'조건 '+(i+1)),quiet('삭제',()=>{list.splice(i,1);invalidate();renderEditor();},'fr-delete'));box.append(top);
+  const fields=el('div',undefined,'fr-fields');field(fields,c,'channel','파라미터','text',null,'fr-channel');field(fields,c,'unit','저장 단위','text',null,'','예: kt, ft, %, g. 자동 변환 없음.');
+  field(fields,c,'operator','판정 방식','text',[['between','범위 안 (포함)'],['>','초과 >'],['>=','이상 ≥'],['<','미만 <'],['<=','이하 ≤'],['==','같음 ='],['!=','다름 ≠']],'','선택한 비교를 만족하는 구간을 찾습니다.');box.append(fields);
+  const nums=el('div',undefined,'fr-fields fr-numbers');
+  if(c.operator==='between'){
+   const mode=rangeModes.get(c)||'bounds';const controls=el('div',undefined,'fr-mode-row');controls.append(el('small','입력 방식 · 저장되는 값은 하한과 상한입니다.','fr-help'),button(mode==='bounds'?'목표값 ± 허용오차로 입력':'하한 / 상한으로 입력',()=>{rangeModes.set(c,mode==='bounds'?'target':'bounds');renderEditor();}));box.append(controls);
+   if(mode==='target'){
+    const valid=Number.isFinite(c.lower)&&Number.isFinite(c.upper)&&c.lower<=c.upper;
+    const target=valid?(c.lower+c.upper)/2:null,tol=valid?(c.upper-c.lower)/2:null;
+    const temp={target,tolerance:tol};const targetInput=field(nums,temp,'target','목표값','number',null,'','예: 100'),tolInput=field(nums,temp,'tolerance','± 허용오차','number',null,'','예: 2 → 98~102');tolInput.min='0';
+    const preview=el('div',valid?'실제 검색 범위: '+c.lower+' ~ '+c.upper:'목표값과 허용오차를 입력하세요.','fr-range-preview');
+    const update=()=>{const t=targetInput.value===''?null:Number(targetInput.value),u=tolInput.value===''?null:Number(tolInput.value);if(t===null||u===null||!Number.isFinite(t)||!Number.isFinite(u)||u<0){c.lower=null;c.upper=null;preview.textContent='유효한 목표값과 0 이상의 허용오차가 필요합니다.';}else{c.lower=Number((t-u).toPrecision(15));c.upper=Number((t+u).toPrecision(15));preview.textContent='실제 검색 범위: '+c.lower+' ~ '+c.upper;}invalidate();};
+    targetInput.oninput=update;tolInput.oninput=update;box.append(nums,preview);
+   }else{field(nums,c,'lower','하한','number',null,'','이 값 이상');field(nums,c,'upper','상한','number',null,'','이 값 이하');box.append(nums);}
+  }else{field(nums,c,'threshold','비교 기준값','number',null,'','저장 단위로 입력합니다.');box.append(nums);}
+  const advanced=el('details');advanced.open=c.max_gap_s!=null||c.max_rate_per_s!=null;advanced.append(el('summary','고급 · 데이터 연속성 / 안정성'));const af=el('div',undefined,'fr-fields');field(af,c,'max_gap_s','최대 샘플 간격 (초)','number');field(af,c,'max_rate_per_s','최대 절대 변화율 (/초)','number');advanced.append(af);box.append(advanced);root.append(box);
  }
+ root.append(button('+ 검색 조건 추가',()=>{if(list.length>=20){status('조건은 최대 20개입니다.');return;}list.push(condition());invalidate();renderEditor();}));parent.append(root);
+}
+function renderEditor(){
+ const root=$('fr-editor');root.replaceChildren();updateUI();
+ if(!card){root.append(el('p','먼저 시험계획을 입력하세요.','fr-empty'));return;}
+ const datalist=el('datalist');datalist.id='fr-channel-list';for(const n of names.slice(0,10000)){const opt=el('option');opt.value=n;datalist.append(opt);}root.append(datalist);
+ const [heading,help]=groupInfo[group];const head=el('div',undefined,'fr-section-header'),headingBox=el('div');headingBox.append(el('h4',heading),el('p',help));head.append(headingBox);
+ if(group!=='meta')head.append(button('+ 추가',()=>addItem(group)));root.append(head);
+ if(group==='meta'){const panel=el('div',undefined,'fr-card'),fields=el('div',undefined,'fr-fields');field(fields,card,'title','시험카드 제목');field(fields,card,'revision','개정번호');field(fields,card,'aircraft','항공기 / 시험 형상','text',null,'fr-span');field(fields,card,'notes','비행정보 / 참고사항','textarea',null,'fr-span');field(fields,card,'unresolved','미해결 조건','textarea',null,'fr-span');panel.append(fields);root.append(panel);return;}
+ const arr=card[group];if(!arr.length){const empty=el('div',undefined,'fr-empty');empty.append(el('h4','아직 추가된 항목이 없습니다'),el('p',group==='points'?'시험점을 추가하거나 제한값/평가 채널만 구성하여 거동 분석을 수행할 수 있습니다.':'분석 목적에 필요한 경우에만 추가하세요.'),button('+ '+heading.split(' (')[0]+' 추가',()=>addItem(group)));root.append(empty);return;}
+ const index=Math.max(0,Math.min(activeItem[group]||0,arr.length-1));activeItem[group]=index;const list=el('div',undefined,'fr-item-list');for(const [i,r] of arr.entries()){const b=button(itemLabel(group,r,i),()=>{activeItem[group]=i;renderEditor();});b.setAttribute('aria-selected',String(i===index));b.title=itemLabel(group,r,i);list.append(b);}root.append(list);
+ const r=arr[index],item=el('div',undefined,'fr-card'),top=el('div',undefined,'fr-card-top'),controls=el('div',undefined,'fr-row');
+ if(group==='points'||group==='phases'){
+  controls.append(button('복제',()=>{if(arr.length>=(group==='phases'?20:40))return;const copy=clone(r);copy.id=addId(group);arr.splice(index+1,0,copy);activeItem[group]=index+1;invalidate();renderEditor();}));
+  for(const [label,delta] of [['← 순서',-1],['순서 →',1]]){const b=button(label,()=>{const to=index+delta;if(to<0||to>=arr.length)return;[arr[index],arr[to]]=[arr[to],arr[index]];activeItem[group]=to;invalidate();renderEditor();});b.disabled=index+delta<0||index+delta>=arr.length;b.dataset.frBoundary=String(b.disabled);controls.append(b);}
+ }
+ controls.append(quiet('항목 삭제',()=>{if(!confirm('이 항목을 삭제할까요?'))return;arr.splice(index,1);activeItem[group]=Math.max(0,index-1);invalidate();renderEditor();},'fr-delete'));top.append(el('h4',itemLabel(group,r,index)),controls);item.append(top);
+ const fields=el('div',undefined,'fr-fields');
+ if(group==='points'||group==='phases'){
+  field(fields,r,'id','시험점 ID');field(fields,r,'name','시험점 설명');item.append(fields,el('div','1. 검색 조건 (모두 만족)','fr-subhead'));conditionList(item,r,'conditions');
+  item.append(el('div','2. 시간 조건','fr-subhead'));const tf=el('div',undefined,'fr-fields');field(tf,r,'settle_s','안정화 시간 (초)','number');field(tf,r,'dwell_s','최소 획득 시간 (초)','number');item.append(tf,el('p','예: 안정화 5초 + 최소 획득 20초 → 조건을 연속 25초 이상 충족해야 합니다.','fr-help'));
+  const adv=el('details');adv.open=r.max_span_s!=null;adv.append(el('summary','고급 · 최대 후보 길이'));const af=el('div',undefined,'fr-fields');field(af,r,'max_span_s','최대 획득 구간 (초)','number');adv.append(af);item.append(adv);
+  item.append(el('div','3. 결과 평가 기준 (선택)','fr-subhead'),el('p','여기서 선택한 제한값은 시험점 검색 조건이 아닙니다. 초과가 있어도 시험점 후보를 보존합니다.','fr-help'));const refs=el('div',undefined,'fr-eval-links');const ids=new Set([...card.limits.map(l=>l.id).filter(Boolean),...(r.evaluation_limit_ids||[])]);
+  for(const id of ids){const label=el('label'),cb=el('input');cb.type='checkbox';cb.checked=(r.evaluation_limit_ids||[]).includes(id);cb.onchange=()=>{const next=new Set(r.evaluation_limit_ids||[]);if(cb.checked)next.add(id);else next.delete(id);r.evaluation_limit_ids=[...next];invalidate();};label.append(cb,el('span',id));refs.append(label);}
+  if(!ids.size)refs.append(el('small','등록된 제한값 없음. 제한값 메뉴에서 추가할 수 있습니다.','fr-help'));item.append(refs);
+ }else{
+  field(fields,r,'channel','파라미터');field(fields,r,'unit','저장 단위');
+  if(group==='limits'){
+   field(fields,r,'id','제한값 ID');field(fields,r,'operator','초과 판정','text',[['>','상한 초과 >'],['>=','상한 이상 ≥'],['<','하한 미만 <'],['<=','하한 이하 ≤']],'','허용 조건이 아니라 초과로 기록할 조건입니다.');field(fields,r,'threshold','제한값','number',null,'','승인된 수치를 저장 단위로 입력합니다.');field(fields,r,'source','승인 기준 / 출처','text',null,'fr-span');item.append(fields);
+   const adv=el('details');adv.open=!!r.when?.length||r.max_gap_s!=null||!!r.min_duration_s;adv.append(el('summary','고급 · 적용 조건 및 초과 지속시간'));const af=el('div',undefined,'fr-fields');field(af,r,'min_duration_s','최소 초과 시간 (초)','number');field(af,r,'max_gap_s','최대 샘플 간격 (초)','number');adv.append(af,el('p','예: OEI 상태에서만 특정 제한값 적용. 입력하지 않으면 전체 분석 범위에 적용합니다.','fr-help'));conditionList(adv,r,'when');item.append(adv);
+  }else{
+   field(fields,r,'kind','분석 유형','text',[['general','일반 통계'],['load','구조 하중'],['torque','토크'],['vibration','진동']]);item.append(fields);
+   if(r.kind==='vibration'){const vf=el('div',undefined,'fr-fields');field(vf,r,'window_s','AC RMS 시간창 (초)','number');field(vf,r,'rms_limit','AC RMS 비교 한계 (선택)','number');field(vf,r,'source','RMS 한계 출처','text',null,'fr-span');item.append(vf);}
+   const adv=el('details');adv.open=r.max_gap_s!=null;adv.append(el('summary','고급 · 데이터 연속성'));const af=el('div',undefined,'fr-fields');field(af,r,'max_gap_s','최대 샘플 간격 (초)','number');adv.append(af);item.append(adv);
+  }
+ }
+ root.append(item);
 }
 function resetResult(){job=null;result=null;selected.clear();report='';toolEvidence=[];metrics=[];aiStatus='';render();}
 async function open(){if(busy)return;dialog.showModal();setBusy(true);try{const d=await api('channels');if(epoch!==d.epoch){resetResult();card=null;$('fr-source').value='';$('fr-confirm').checked=false;$('fr-json').value='';selectedNames.clear();}epoch=d.epoch;names=d.channels;selectedNames=new Set([...selectedNames].filter(x=>names.includes(x)));if(typeof charts!=='undefined')for(const c of charts)for(const n of c.parameters||[])if(names.includes(n))selectedNames.add(n);renderChannels();renderEditor();status('DB 채널 '+names.length+'개. 시험조건을 입력하세요.');}catch(e){status(e.message);}finally{setBusy(false);}}

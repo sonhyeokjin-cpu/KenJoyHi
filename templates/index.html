@@ -2541,37 +2541,59 @@
     </dialog>
     <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/ai-analysis.js', v='6') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-review.css', v='1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-review.css', v='2') }}">
     <dialog id="flight-review-dialog" class="fr-dialog" aria-labelledby="fr-title">
-<header class="fr-head"><div><small>WAVELAB / FLIGHT TEST INTELLIGENCE</small><h2 id="fr-title">Flight Test Review</h2><p>시험카드 정합성 · 시험점 후보 · 기체 거동 · 수치 우선 AI 검토</p></div><button id="fr-close" type="button" class="btn">닫기</button></header>
-<div class="fr-grid">
-<section class="fr-input">
-<h3>1. 시험계획 입력</h3>
-<label for="fr-source">시험카드 / 분석 요청 (자유 텍스트)</label>
-<textarea id="fr-source" maxlength="16000" rows="7" placeholder="예시 (가상 조건): TP-01: IAS 98~102 kt, ALT 950~1050 ft, 안정화 5초 후 20초 이상. TQ 100% 초과 확인. VIB_X 진동은 2초 AC RMS 비교. 실제 채널명 및 승인된 단위를 명시하세요."></textarea>
-<div class="fr-row"><button id="fr-extract" class="fr-primary" type="button">AI로 조건 초안 생성</button><button id="fr-template" type="button">직접 입력</button></div>
-<details><summary>AI에 제공할 DB 채널 선택</summary><label for="fr-channel-search">채널 검색</label><input id="fr-channel-search" type="search" placeholder="채널명 검색"><select id="fr-channels" multiple size="6" aria-label="DB 채널 목록"></select><div class="fr-row"><button id="fr-plotted" type="button">현재 차트 채널</button><button id="fr-add-matches" type="button">텍스트의 정확한 채널명 추가</button><button id="fr-clear-channels" type="button">선택 해제</button></div><small id="fr-channel-count"></small></details>
-<h3>2. 조건 확인 및 수정</h3>
-<div class="fr-row"><button id="fr-save-card" type="button">Save JSON</button><button id="fr-load-card" type="button">Load JSON</button><input id="fr-card-file" type="file" accept=".json,application/json" hidden><button id="fr-validate" type="button">검증</button></div>
-<div id="fr-editor"></div>
-<details><summary>구조화 JSON (고급 수정)</summary><textarea id="fr-json" rows="9" spellcheck="false"></textarea><button id="fr-apply-json" type="button">JSON 적용</button></details>
-<label class="fr-check"><input id="fr-confirm" type="checkbox"> 채널명, 저장 단위, 시험조건, 제한값 출처 및 미해결 사항을 직접 검토했습니다. AI 초안은 승인된 시험기준이 아닙니다.</label>
-<h3>3. 분석 설정</h3>
-<div class="fr-fields"><label>Start (DB s)<input id="fr-start" type="number" step="any" placeholder="전체"></label><label>End (DB s)<input id="fr-end" type="number" step="any" placeholder="전체"></label><label>분석 깊이<select id="fr-depth"><option value="quick">Quick · 3 tools</option><option value="standard" selected>Standard · 8 tools</option><option value="deep">Deep · 24 tools</option></select></label><label>Vision<select id="fr-vision"><option value="adaptive">Adaptive · 선택 이미지</option><option value="text">Text Only</option></select></label></div>
-<small>빈 범위는 선택된 채널의 전체 기록입니다. 시험점 조건은 AND이며, 최대 샘플 간격 미입력 시 중앙 샘플 간격의 3배를 적용합니다. 모든 시간은 DB 상대 초, 수치는 저장 단위입니다.</small>
-<div class="fr-row"><button id="fr-run" type="button" class="fr-primary">원본 수치 분석</button><button id="fr-stop" type="button" disabled>중지</button></div>
-<div id="fr-status" role="status" aria-live="polite">Ready</div>
-</section>
-<section class="fr-output">
-<nav class="fr-tabs" aria-label="Review results"><button data-fr-tab="overview" aria-selected="true">Overview</button><button data-fr-tab="points">Test Points</button><button data-fr-tab="events">Aircraft Events</button><button data-fr-tab="coverage">Coverage</button><button data-fr-tab="report">AI Report</button></nav>
-<div class="fr-row fr-actions"><button id="fr-ai" type="button" class="fr-primary" disabled>AI 결과 해석 · 자율 조사</button><button id="fr-export" type="button" disabled>Export JSON</button><button id="fr-export-html" type="button" disabled>Export HTML</button></div>
-<div class="fr-row"><label>Log padding (s) <input id="fr-padding" type="number" min="0" max="3600" step="any" value="0"></label><button id="fr-logs" type="button" disabled>선택 구간 Time Log 등록</button><span id="fr-selected">0개 선택</span></div>
-<div id="fr-result" class="fr-result" aria-live="polite"><p>시험계획을 입력하거나 JSON을 불러온 뒤 분석하세요. AI 없이도 원본 수치 분석을 수행합니다.</p></div>
-</section>
+<header class="fr-head"><div><small>WAVELAB / FLIGHT TEST INTELLIGENCE</small><h2 id="fr-title">Flight Test Review</h2><p>시험 계획과 비행 결과를 연결하는 분석 워크스페이스</p></div><div class="fr-head-actions"><span id="fr-db-state" class="fr-pill">DB 확인 중</span><button id="fr-close" type="button" class="fr-icon-btn" aria-label="Flight Review 닫기">×</button></div></header>
+<nav class="fr-steps" aria-label="분석 진행 단계">
+<button type="button" data-fr-step="source" aria-current="step"><span class="fr-step-num">1</span><span><strong>시험계획 입력</strong><small>텍스트 · 직접 작성 · 불러오기</small></span></button>
+<button type="button" data-fr-step="builder"><span class="fr-step-num">2</span><span><strong>시험카드 구성</strong><small>시험점 · 한계 · 평가 채널</small></span></button>
+<button type="button" data-fr-step="review"><span class="fr-step-num">3</span><span><strong>검토 및 분석</strong><small>조건 확인 · 원본 분석</small></span></button>
+<button type="button" data-fr-step="results"><span class="fr-step-num">4</span><span><strong>시험 결과</strong><small>후보 구간 · 이벤트 · AI 해석</small></span></button>
+</nav>
+<div class="fr-workspace">
+<section data-fr-stage="source" class="fr-stage fr-source-stage">
+<div class="fr-stage-title"><span class="fr-eyebrow">STEP 01 / PLAN</span><h3>어떤 시험을 분석하시겠습니까?</h3><p>이미 작성한 시험계획을 붙여넣거나, 필요한 조건만 직접 입력하세요. 시험카드를 별도로 관리할 필요는 없습니다.</p></div>
+<div class="fr-source-grid">
+<article class="fr-panel fr-prompt-panel">
+<div class="fr-panel-title"><span class="fr-tag">권장 · AI 초안</span><h4>텍스트로 시험계획 입력</h4><p>시험 목적, 목표 조건, 허용오차, 유지시간, 확인할 현상을 자유롭게 작성하세요.</p></div>
+<label for="fr-source">시험계획 / 분석 요청</label><textarea id="fr-source" maxlength="16000" rows="10" placeholder="예: TP-01 수평비행. IAS 100±2 kt, 고도 1,000±50 ft, 안정화 5초 후 20초 유지. 승인 토크 한계 초과 여부와 진동 특성 확인."></textarea>
+<div class="fr-row"><button id="fr-prompt-example" type="button">작성 예시 복사</button><small>예시는 가상 조건이며 자동 적용되지 않습니다.</small></div>
+<details class="fr-channel-picker"><summary><span>AI가 참고할 DB 채널</span><span id="fr-channel-count"></span></summary><p class="fr-help">현재 차트와 텍스트에 포함된 채널을 우선 사용합니다. 필요하면 아래에서 정확한 이름을 선택하세요. 300개 이하의 DB에서 선택 및 일치 채널이 없으면 전체 이름을 후보로 사용합니다.</p><label for="fr-channel-search">채널 검색</label><input id="fr-channel-search" type="search" placeholder="채널명 검색"><select id="fr-channels" multiple size="6" aria-label="DB 채널 목록"></select><div class="fr-row"><button id="fr-plotted" type="button">현재 차트 추가</button><button id="fr-add-matches" type="button">텍스트 일치 추가</button><button id="fr-clear-channels" type="button">선택 해제</button></div></details>
+<div class="fr-panel-bottom"><small>시험계획과 채널명만 승인된 AI 서버에 전송합니다. 원본 데이터와 이미지는 전송하지 않습니다.</small><button id="fr-extract" class="fr-primary" type="button">AI로 조건 초안 생성 →</button></div>
+</article>
+<aside class="fr-source-options">
+<article class="fr-panel"><span class="fr-tag fr-tag-neutral">AI 없이 작성</span><h4>직접 시험카드 구성</h4><p>시험점 하나부터 시작하거나, 시험점 없이 한계초과·진동 조사만 수행할 수 있습니다. 모든 물리적 기준은 직접 입력합니다.</p><button id="fr-template" type="button" class="fr-wide">직접 작성 시작 →</button><button id="fr-monitor-start" type="button" class="fr-wide">기체 거동 조사부터 시작 →</button></article>
+<article class="fr-panel"><h4>기존 시험카드 재사용</h4><p>이전에 저장한 JSON 카드의 조건을 새 비행 데이터에 적용합니다. 채널과 단위는 다시 확인합니다.</p><button id="fr-load-card" type="button" class="fr-wide">시험카드 불러오기</button><input id="fr-card-file" type="file" accept=".json,application/json" hidden></article>
+<div class="fr-note"><strong>시험카드와 시험 결과는 별개</strong><p>시험조건을 충족한 구간에서 과토크나 하중초과가 관측될 수 있습니다. 해당 구간을 삭제하지 않고 시험점 후보와 평가 결과로 각각 표시합니다.</p></div>
+</aside></div></section>
+<section data-fr-stage="builder" class="fr-stage" hidden>
+<div class="fr-stage-title fr-title-row"><div><span class="fr-eyebrow">STEP 02 / DEFINE</span><h3>시험카드 구성</h3><p>시험점 검색 조건과 기체 거동 평가 기준을 구분해 작성하세요.</p></div><div class="fr-row"><button id="fr-save-card" type="button">시험카드 저장 (JSON)</button></div></div>
+<div class="fr-builder-grid">
+<aside class="fr-builder-nav" aria-label="시험카드 작성 항목">
+<button data-fr-group="meta" type="button"><strong>기본 정보</strong><small>시험명 · 형상 · 참고사항</small></button>
+<button data-fr-group="points" type="button" aria-selected="true"><strong>시험점 <span id="fr-count-points"></span></strong><small>목표조건과 유지시간</small></button>
+<button data-fr-group="limits" type="button"><strong>제한값 <span id="fr-count-limits"></span></strong><small>과토크 · 하중초과 등</small></button>
+<button data-fr-group="monitors" type="button"><strong>평가 채널 <span id="fr-count-monitors"></span></strong><small>통계 · 진동 · 하중 분석</small></button>
+<button data-fr-group="phases" type="button"><strong>비행 단계 <span id="fr-count-phases"></span></strong><small>선택 · 사용자 정의 조건</small></button>
+<div class="fr-note fr-nav-note"><strong>간단히 시작하기</strong><p>시험점 하나만으로도 분석할 수 있습니다. 제한값, 평가 채널, 비행 단계는 목적에 맞게 추가하세요.</p></div>
+</aside>
+<div class="fr-builder-main"><div id="fr-draft-notice" class="fr-warn" hidden></div><div id="fr-editor"></div><details class="fr-advanced-json"><summary>고급 편집 · 구조화 JSON</summary><p class="fr-help">일반 사용자는 필요 없습니다. JSON 수정 후 적용을 눌러야 카드에 반영됩니다.</p><textarea id="fr-json" rows="9" spellcheck="false" aria-label="구조화 JSON"></textarea><button id="fr-apply-json" type="button">JSON 적용</button></details></div>
+</div></section>
+<section data-fr-stage="review" class="fr-stage" hidden>
+<div class="fr-stage-title"><span class="fr-eyebrow">STEP 03 / VERIFY & RUN</span><h3>시험조건을 확인하고 분석합니다</h3><p>원본 수치 계산은 AI 연결 없이도 가능합니다. 분석 후 필요한 경우 AI에게 결과 해석을 요청하세요.</p></div>
+<div class="fr-review-grid">
+<article class="fr-panel"><h4>시험카드 최종 확인</h4><div id="fr-review-summary"></div><div id="fr-issues" role="region" aria-label="입력 검토 결과"></div><div class="fr-row"><button id="fr-validate" type="button">입력 검증</button><button id="fr-edit-from-review" type="button">조건 수정</button></div><label class="fr-check"><input id="fr-confirm" type="checkbox"><span><strong>시험조건과 저장 단위를 확인했습니다.</strong><small>채널명, 수치, 제한값 출처 및 미해결 사항을 직접 검토했습니다. AI 초안은 승인된 시험기준이 아닙니다.</small></span></label></article>
+<article class="fr-panel"><h4>분석 범위 및 AI 설정</h4><label for="fr-range-mode">분석 범위</label><select id="fr-range-mode"><option value="all">선택 채널 전체 기록</option><option value="custom">직접 시간 범위 지정</option></select><p class="fr-help">전체는 선택된 채널의 기록 범위입니다. 실제 비행 전체 기록을 보장하지 않습니다.</p><div id="fr-custom-range" class="fr-fields" hidden><label>시작 (DB 상대 초)<input id="fr-start" type="number" step="any" placeholder="예: 0"></label><label>종료 (DB 상대 초)<input id="fr-end" type="number" step="any" placeholder="예: 180"></label></div>
+<div class="fr-subhead">AI 추가 조사 설정 <span class="fr-tag fr-tag-neutral">선택 사항</span></div><label for="fr-depth">분석 깊이</label><select id="fr-depth"><option value="quick">Quick — 빠른 검토</option><option value="standard" selected>Standard — 일반 시험 분석</option><option value="deep">Deep — 복합 현상 조사</option></select><p id="fr-depth-help" class="fr-help"></p><label for="fr-vision">이미지 활용</label><select id="fr-vision"><option value="adaptive">Adaptive — 필요할 때만 이미지</option><option value="text">Text Only — 수치만 사용</option></select><p class="fr-help">수치 분석 결과는 동일합니다. Adaptive는 AI가 선택한 채널·구간의 이미지만 전달합니다.</p><div class="fr-note"><strong>원본 해상도 유지</strong><p>채널당 500만, 전체 1,200만 샘플 한도. 초과하거나 읽지 못한 채널은 불완전 분석으로 표시됩니다.</p></div></article></div></section>
+<section data-fr-stage="results" class="fr-stage fr-output" hidden>
+<div class="fr-stage-title fr-title-row"><div><span class="fr-eyebrow">STEP 04 / RESULTS</span><h3>비행시험 결과 검토</h3><p>수치 근거를 확인하고 필요한 구간만 Time Log로 등록하거나 AI 해석을 요청하세요.</p></div><div class="fr-row"><button id="fr-export" type="button" disabled>JSON 내보내기</button><button id="fr-export-html" type="button" disabled>HTML 보고서</button><button id="fr-ai" type="button" class="fr-primary" disabled>AI 결과 해석</button></div></div>
+<nav class="fr-tabs" aria-label="Review results"><button data-fr-tab="overview" aria-selected="true">종합 결과</button><button data-fr-tab="points">시험점 후보</button><button data-fr-tab="events">기체 거동</button><button data-fr-tab="coverage">관측 범위</button><button data-fr-tab="report">AI 보고서</button></nav>
+<div id="fr-log-tools" class="fr-log-tools" hidden><span id="fr-selected">0개 선택</span><button id="fr-select-all" type="button">현재 목록 선택</button><button id="fr-deselect-all" type="button">선택 해제</button><label>전·후 여유 (초) <input id="fr-padding" type="number" min="0" max="3600" step="any" value="0"></label><button id="fr-logs" type="button" disabled>선택 구간 Time Log 등록</button><small>단일 샘플 이벤트는 양수 여유시간이 필요합니다.</small></div>
+<div id="fr-result" class="fr-result" aria-live="polite"><p>시험계획을 입력하거나 JSON을 불러온 뒤 분석하세요.</p></div></section>
 </div>
-<footer>시험조건 충족 후보와 실제 시험 적합성은 별개입니다. 미관측/누락/제한된 범위를 명시하며 비행 승인 또는 시험 합격을 자동 판정하지 않습니다.</footer>
+<footer class="fr-footer"><div class="fr-footer-status"><div id="fr-status" role="status" aria-live="polite">Ready</div><small>시험조건 충족 후보는 시험 적합성 또는 비행 승인을 의미하지 않습니다.</small></div><div class="fr-footer-actions"><button id="fr-prev" type="button">← 이전</button><button id="fr-next" type="button" class="fr-primary">다음 →</button><button id="fr-run" type="button" class="fr-primary" hidden>원본 수치 분석 실행</button><button id="fr-stop" type="button" disabled hidden>중지</button></div></footer>
 </dialog>
-    <script src="{{ url_for('static', filename='js/flight-review.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/flight-review.js', v='2') }}"></script>
     <dialog id="workspace-library" aria-labelledby="workspace-library-title">
         <header class="ws-header">
             <div class="ws-heading"><span class="ws-eyebrow">WAVELAB / ANALYSIS LIBRARY</span><h2 id="workspace-library-title">Analysis Workspace</h2><p>재사용 가능한 분석 환경 · 원본 데이터와 독립</p></div>
