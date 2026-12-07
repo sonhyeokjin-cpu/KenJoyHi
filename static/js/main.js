@@ -98,8 +98,8 @@ async function undoLastAction(){
                 if(action.before)await restoreUndoCharts(action.before);
                 if(filterInfoPanel)filterInfoPanel.hidden=true;
                 await loadParameters();
-            }else if(result.kind==='workspace_descriptions'){
-                window.configData=[];await loadParameters();updateAllChartTitles();
+            }else if(result.kind==='workspace_descriptions'||result.kind==='parameter_profiles'){
+                window.configData=[];await loadParameters();updateAllChartTitles();applyFixedScaleToAllCharts();
             }else{
                 const popup=document.getElementById('time-segment-popup');
                 if(popup?.style.display==='flex')popup.querySelector('.close-btn')?.click();

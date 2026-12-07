@@ -3,13 +3,14 @@
 'use strict';
 const $=id=>document.getElementById(id), dialog=$('mrl-dialog');
 if(!dialog)return;
-let file=null,rows=[],page=0,busy=false,mappingControls=[];
+let file=null,rows=[],page=0,busy=false,mappingControls=[],libraryRows=[],libraryEpoch=null,librarySelected=null;
+const defaults=['#FF0000','#00FF00','#0000FF','#FFFF00','#FF00FF','#00FFFF'];
 const PAGE=100,MAX=100000,MAX_FILE=25*1024*1024;
 const status=s=>{$('mrl-status').textContent=s;};
 function setBusy(v){
  busy=v;dialog.setAttribute('aria-busy',String(v));
- for(const id of ['mrl-close','mrl-load','mrl-convert','mrl-add','mrl-export','mrl-apply','mrl-search','mrl-prev','mrl-next'])$(id).disabled=v;
- for(const el of dialog.querySelectorAll('#mrl-sheets input,#mrl-sheets select,#mrl-rows input,#mrl-rows textarea,#mrl-rows button'))el.disabled=v;
+ for(const id of ['mrl-close','mrl-load','mrl-convert','mrl-add','mrl-export','mrl-apply','mrl-search','mrl-prev','mrl-next','mrl-library','library-save','library-search','library-channel','library-description','library-advanced'])$(id).disabled=v;
+ for(const el of dialog.querySelectorAll('#mrl-sheets input,#mrl-sheets select,#mrl-rows input,#mrl-rows textarea,#mrl-rows button,#library-profile input'))el.disabled=v;
  if(!v&& !$('mrl-editor').hidden)renderRows();
 }
 async function api(path,body){
@@ -53,9 +54,10 @@ function buildMapping(sheets){
   line.append(name,use,header,code,desc);$('mrl-sheets').append(line);
   mappingControls.push({name:sheet.name,use,header,code,desc});
  }
- $('mrl-mapping').hidden=false;$('mrl-editor').hidden=true;
+ $('parameter-library-panel').hidden=true;$('mrl-mapping').hidden=false;$('mrl-editor').hidden=true;$('mrl-title').textContent='MRL · Worksheet Mapping';
 }
 function openEditor(data){
+ $('parameter-library-panel').hidden=true;$('mrl-title').textContent='MRL · Parameter Descriptions';
  rows=data;page=0;$('mrl-search').value='';$('mrl-mapping').hidden=true;$('mrl-editor').hidden=false;$('mrl-result').hidden=true;renderRows();
  status(rows.length.toLocaleString()+'개 항목 · 코드 및 설명을 편집할 수 있습니다.');
 }
@@ -74,20 +76,94 @@ function renderRows(){
  $('mrl-prev').disabled=busy||page===0;$('mrl-next').disabled=busy||page===last;
  $('mrl-count').textContent=(page+1)+' / '+(last+1)+' 페이지 · '+indices.length.toLocaleString()+' / '+rows.length.toLocaleString()+'개';
 }
-$('mrl-open').onclick=()=>{if(!dialog.open)dialog.showModal();$('mrl-file').click();};
+// File dialog first; cancelling never opens an empty MRL modal.
+$('mrl-open').onclick=()=>{if(!busy)$('mrl-file').click();};
+for(let i=1;i<=6;i++){
+ const row=document.createElement('div');row.className='library-line';
+ const label=document.createElement('label');label.textContent='Line '+i;label.htmlFor='library-line'+i;
+ const number=document.createElement('input');number.type='number';number.step='any';number.id='library-line'+i;
+ const color=document.createElement('input');color.type='color';color.id='library-line'+i+'_color';color.setAttribute('aria-label','Line '+i+' color');
+ row.append(label,number,color);$('library-lines').append(row);
+}
+function fillLibrary(name){
+ librarySelected=libraryRows.find(r=>r.parameter_name===name)||null;
+ const p=librarySelected?.profile||{};
+ $('library-description').value=librarySelected?.description||'';
+ for(const key of ['lo','hi',...Array.from({length:6},(_,i)=>'line'+(i+1))])$('library-'+key).value=p[key]??'';
+ for(let i=1;i<=6;i++)$('library-line'+i+'_color').value=p['line'+i+'_color']||defaults[i-1];
+ $('library-save').disabled=busy||!librarySelected;
+}
+function renderLibrary(preferred){
+ const query=$('library-search').value.trim().toLowerCase(),select=$('library-channel');
+ const found=libraryRows.filter(r=>(r.parameter_name+' '+(r.description||'')).toLowerCase().includes(query));
+ const shown=found.slice(0,500);
+ select.replaceChildren();
+ for(const row of shown)selectOption(select,row.parameter_name,row.parameter_name);
+ if(shown.some(r=>r.parameter_name===preferred))select.value=preferred;
+ $('library-count').textContent=shown.length+' / '+found.length+' matching · '+libraryRows.length+' total'+(found.length>500?' · refine search':'');
+ fillLibrary(select.value);
+}
+async function openLibrary(){
+ if(busy||undoBlocked())return;
+ if(!dialog.open)dialog.showModal();
+ $('mrl-mapping').hidden=true;$('mrl-editor').hidden=true;$('mrl-result').hidden=true;$('parameter-library-panel').hidden=false;
+ $('mrl-title').textContent='Parameter Library';$('mrl-filename').textContent='Current database';
+ $('library-advanced').checked=false;$('library-profile').hidden=true;$('library-search').value='';
+ setBusy(true);status('Loading parameter metadata…');
+ try{
+  const res=await fetch('/api/mrl/library',{cache:'no-store'}),data=await res.json();
+  if(!res.ok||!Array.isArray(data.rows))throw Error(data.error||'Parameter Library load failed');
+  libraryRows=data.rows;libraryEpoch=data.epoch;renderLibrary();
+  status(libraryRows.length?'Select a parameter to edit its properties.':'Load a dataset first.');
+ }catch(e){libraryRows=[];libraryEpoch=null;renderLibrary();status(e.message);}
+ finally{setBusy(false);$('library-save').disabled=!librarySelected;}
+}
+$('parameter-library-open').onclick=$('mrl-library').onclick=openLibrary;
+$('library-search').oninput=()=>renderLibrary(librarySelected?.parameter_name);
+$('library-channel').onchange=()=>fillLibrary($('library-channel').value);
+$('library-advanced').onchange=()=>{$('library-profile').hidden=!$('library-advanced').checked;};
+$('library-save').onclick=async()=>{
+ if(busy||!librarySelected||undoBlocked())return;
+ const patch={parameter_name:librarySelected.parameter_name,description:$('library-description').value};
+ try{
+  if($('library-advanced').checked){
+   const profile={};
+   for(const key of ['lo','hi',...Array.from({length:6},(_,i)=>'line'+(i+1))]){
+    const el=$('library-'+key);
+    if(!el.validity.valid)throw Error('Invalid '+key);
+    profile[key]=el.value===''?null:Number(el.value);
+   }
+   if((profile.lo===null)!==(profile.hi===null)||(profile.lo!==null&&profile.lo>=profile.hi))throw Error('Lo / Hi: both blank or Lo < Hi.');
+   for(let i=1;i<=6;i++)profile['line'+i+'_color']=$('library-line'+i+'_color').value;
+   patch.profile=profile;
+  }
+ }catch(e){status(e.message);return;}
+ const epoch=beginUndoWork();setBusy(true);
+ try{
+  const response=await fetch('/api/workspace/descriptions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({descriptions:[patch],epoch:libraryEpoch})}),data=await response.json();
+  if(!response.ok||data.count!==1)throw Error(data.error||'Parameter missing from current dataset');
+  if(data.undo_token)rememberDatabaseUndo('Edit Parameter Properties',data,null,epoch);
+  Object.assign(librarySelected,patch);
+  window.configData=[];await loadParameters();updateAllChartTitles();applyFixedScaleToAllCharts();
+  status('Applied: '+patch.parameter_name);
+ }catch(e){status(e.message);}
+ finally{endUndoWork();setBusy(false);$('library-save').disabled=!librarySelected;}
+};
+dialog.addEventListener('keydown',e=>e.stopPropagation());
 $('mrl-load').onclick=()=>$('mrl-file').click();
 $('mrl-close').onclick=()=>{if(!busy)dialog.close();};
 dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 $('mrl-file').onchange=async()=>{
  const selected=$('mrl-file').files[0];$('mrl-file').value='';if(!selected||busy)return;
- if(selected.size>MAX_FILE){status('파일은 최대 25 MiB입니다.');return;}
+ if(selected.size>MAX_FILE){showNotification('파일은 최대 25 MiB입니다.','error');return;}
  setBusy(true);
  try{
   if(/\.json$/i.test(selected.name)){const data=validate(JSON.parse((await selected.text()).replace(/^\uFEFF/,'')));file=selected;openEditor(data);}
   else if(/\.xlsx$/i.test(selected.name)){const form=new FormData();form.append('file',selected);const result=await api('inspect',form);file=selected;buildMapping(result.sheets);status('시트별 열을 지정하세요.');}
   else throw Error('XLSX 또는 JSON 파일을 선택하세요.');
   $('mrl-filename').textContent=selected.name;
- }catch(e){status(e.message);}finally{setBusy(false);}
+  if(!dialog.open)dialog.showModal();
+ }catch(e){if(dialog.open)status(e.message);else showNotification(e.message,'error');}finally{setBusy(false);}
 };
 $('mrl-convert').onclick=async()=>{
  if(busy||!file)return;

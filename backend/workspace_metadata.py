@@ -89,39 +89,96 @@ def save_log_batch(path,rows,color,scope,ensure_table):
         token=log_receipt(conn,'created_logs',saved)
     return dict(success=True,count=len(saved),undo_token=token)
 
-def descriptions(path):
+PROFILE_VALUES=('lo','hi')+tuple('line'+str(i) for i in range(1,7))
+PROFILE_COLORS=tuple('line'+str(i)+'_color' for i in range(1,7))
+PROFILE_FIELDS=PROFILE_VALUES+PROFILE_COLORS
+DEFAULT_COLORS=('#FF0000','#00FF00','#0000FF','#FFFF00','#FF00FF','#00FFFF')
+
+def normalize_profile(raw):
+    if not isinstance(raw,dict):
+        raise ValueError('Invalid parameter profile')
+    result={}
+    for key in PROFILE_VALUES:
+        value=raw.get(key)
+        if value in (None,''):
+            result[key]=None
+        elif isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):
+            raise ValueError('Invalid numeric profile field: '+key)
+        else:
+            result[key]=float(value)
+    if (result['lo'] is None)!=(result['hi'] is None) or (result['lo'] is not None and result['lo']>=result['hi']):
+        raise ValueError('Lo and Hi must both be empty or Lo < Hi')
+    for key,default in zip(PROFILE_COLORS,DEFAULT_COLORS):
+        value=raw.get(key) or default
+        if not isinstance(value,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',value):
+            raise ValueError('Invalid reference-line color')
+        result[key]=value
+    return result
+
+def descriptions(path,include_empty=False):
+    """Current exact DB names, with optional engineering display profiles."""
     with closing(sqlite3.connect(path)) as conn:
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='parameter_config' AND type='table'").fetchone():
-            return []
-        return [dict(parameter_name=n,description=d) for n,d in conn.execute(
-            "SELECT c.parameter_name,c.description FROM parameter_config c JOIN parameters p ON p.name=c.parameter_name WHERE c.description IS NOT NULL AND c.description<>'' ORDER BY c.parameter_name,c.id")]
+        tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if 'parameters' not in tables:return []
+        if 'parameter_config' not in tables:
+            return [dict(parameter_name=n,description='') for n, in conn.execute('SELECT name FROM parameters ORDER BY name')] if include_empty else []
+        columns={r[1] for r in conn.execute('PRAGMA table_info(parameter_config)')}
+        complete=set(PROFILE_FIELDS)<=columns
+        fields=(','+','.join('c.'+key for key in PROFILE_FIELDS)) if complete else ''
+        # The last existing config row wins, matching the description map in Plot.
+        query='SELECT p.name,c.description'+fields+' FROM parameters p LEFT JOIN (SELECT parameter_name,MAX(id) AS id FROM parameter_config GROUP BY parameter_name) latest ON latest.parameter_name=p.name LEFT JOIN parameter_config c ON c.id=latest.id ORDER BY p.name'
+        rows=[]
+        for n,d,*values in conn.execute(query):
+            row=dict(parameter_name=n)
+            if d or include_empty:row['description']=d or ''
+            if complete and (include_empty or any(v is not None and v!='' for v in values[:len(PROFILE_VALUES)])):
+                raw=dict(zip(PROFILE_FIELDS,values))
+                if include_empty:
+                    row['profile']=raw
+                else:
+                    # A legacy one-sided scale is not an active fixed range.
+                    if raw['lo'] is None or raw['hi'] is None or raw['lo']>=raw['hi']:
+                        raw['lo']=raw['hi']=None
+                    row['profile']=normalize_profile(raw)
+            if len(row)>1:rows.append(row)
+        return rows
 
 def apply_descriptions(path,rows,ensure_config):
+    """Patch only description/display fields. Never execute or replace formulas."""
     if not isinstance(rows,list) or len(rows)>100000:
         raise ValueError('Invalid description list')
     catalog={}
     for row in rows:
         if not isinstance(row,dict):raise ValueError('Invalid description row')
-        n,d=row.get('parameter_name'),row.get('description')
-        if not isinstance(n,str) or not n.strip() or len(n)>1024 or not isinstance(d,str) or len(d)>8192 or n in catalog:
-            raise ValueError('Invalid or duplicate parameter description')
-        catalog[n]=d
+        n=row.get('parameter_name')
+        if not isinstance(n,str) or not n.strip() or len(n)>1024 or n in catalog:
+            raise ValueError('Invalid or duplicate parameter name')
+        patch={}
+        if 'description' in row:
+            d=row['description']
+            if not isinstance(d,str) or len(d)>8192:raise ValueError('Invalid description')
+            patch['description']=d
+        if 'profile' in row:patch.update(normalize_profile(row['profile']))
+        if not patch:raise ValueError('Empty parameter metadata')
+        catalog[n]=patch
     if not catalog:return dict(count=0,missing=0)
     ensure_config()
     with closing(sqlite3.connect(path)) as conn,conn:
         conn.execute('BEGIN IMMEDIATE')
         names={r[0] for r in conn.execute('SELECT name FROM parameters')}
-        count=0; changes=[]
-        for n,d in catalog.items():
+        count=0;changes=[]
+        for n,patch in catalog.items():
             if n not in names:continue
-            previous=conn.execute('SELECT id,description FROM parameter_config WHERE parameter_name=?',(n,)).fetchall()
-            if previous:
-                for pid,old in previous:
-                    if old!=d:changes.append([pid,n,old,d])
-                conn.execute('UPDATE parameter_config SET description=? WHERE parameter_name=?',(d,n))
-            else:
-                c=conn.execute("INSERT INTO parameter_config(parameter_name,description,type) VALUES (?,?,'Raw')",(n,d))
-                changes.append([c.lastrowid,n,None,d])
+            keys=list(patch)
+            previous=conn.execute('SELECT id,'+','.join(keys)+' FROM parameter_config WHERE parameter_name=?',(n,)).fetchall()
+            if not previous:
+                c=conn.execute("INSERT INTO parameter_config(parameter_name,type) VALUES (?,'Raw')",(n,))
+                previous=[conn.execute('SELECT id,'+','.join(keys)+' FROM parameter_config WHERE id=?',(c.lastrowid,)).fetchone()]
+            new=list(patch.values())
+            for pid,*old in previous:
+                if old!=new:
+                    changes.append([pid,n,keys,old,new])
+                    conn.execute('UPDATE parameter_config SET '+','.join(k+'=?' for k in keys)+' WHERE id=?',(*new,pid))
             count+=1
-        token=log_receipt(conn,'workspace_descriptions',changes) if changes else None
+        token=log_receipt(conn,'parameter_profiles',changes) if changes else None
     return dict(count=count,missing=len(catalog)-count,undo_token=token)

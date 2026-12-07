@@ -33,6 +33,18 @@ def undo_database_action(path, token):
                 receipt=conn.execute('SELECT kind,payload FROM undo_log_actions WHERE token=?',(token,)).fetchone()
                 if receipt:
                     kind, encoded=receipt
+                    if kind=='parameter_profiles':
+                        from .workspace_metadata import PROFILE_FIELDS
+                        rows=json.loads(encoded)
+                        allowed={'description',*PROFILE_FIELDS}
+                        for pid,name,keys,old,new in rows:
+                            if not keys or any(k not in allowed for k in keys):raise ValueError('Invalid metadata receipt')
+                            current=conn.execute('SELECT parameter_name,'+','.join(keys)+' FROM parameter_config WHERE id=?',(pid,)).fetchone()
+                            if current!=(name,*new):raise ValueError('Parameter metadata changed; cannot undo safely.')
+                        for pid,name,keys,old,new in rows:
+                            conn.execute('UPDATE parameter_config SET '+','.join(k+'=?' for k in keys)+' WHERE id=?',(*old,pid))
+                        conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
+                        return dict(kind=kind,count=len(rows))
                     if kind=='workspace_descriptions':
                         rows=json.loads(encoded)
                         for pid,name,old,new in rows:

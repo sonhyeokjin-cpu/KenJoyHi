@@ -90,10 +90,33 @@ function sanitizeDescriptions(rows){
  if(!Array.isArray(rows)||rows.length>100000)throw Error('Invalid parameter descriptions.');
  const seen=new Set();
  return rows.map(row=>{
-  if(!plain(row)||typeof row.description!=='string'||row.description.length>8192)throw Error('Invalid parameter description.');
+  if(!plain(row))throw Error('Invalid parameter metadata.');
   const parameter_name=exactName(row.parameter_name);
   if(seen.has(parameter_name))throw Error('Duplicate parameter description: '+parameter_name);
-  seen.add(parameter_name);return {parameter_name,description:row.description};
+  const result={parameter_name};
+  if(row.description!==undefined){
+   if(typeof row.description!=='string'||row.description.length>8192)throw Error('Invalid parameter description.');
+   result.description=row.description;
+  }
+  if(row.profile!==undefined){
+   if(!plain(row.profile))throw Error('Invalid parameter profile.');
+   const profile={};
+   for(const key of ['lo','hi',...Array.from({length:6},(_,i)=>'line'+(i+1))]){
+    const value=row.profile[key]??null;
+    if(value!==null&&!Number.isFinite(value))throw Error('Invalid profile value: '+key);
+    profile[key]=value;
+   }
+   if((profile.lo===null)!==(profile.hi===null)||(profile.lo!==null&&profile.lo>=profile.hi))throw Error('Invalid profile range.');
+   const colors=['#FF0000','#00FF00','#0000FF','#FFFF00','#FF00FF','#00FFFF'];
+   for(let i=1;i<=6;i++){
+    const key='line'+i+'_color',value=row.profile[key]??colors[i-1];
+    if(typeof value!=='string'||!/^#[0-9a-f]{6}$/i.test(value))throw Error('Invalid line color.');
+    profile[key]=value;
+   }
+   result.profile=profile;
+  }
+  if(result.description===undefined&&!result.profile)throw Error('Empty parameter metadata.');
+  seen.add(parameter_name);return result;
  });
 }
 async function fetchDescriptions(){
@@ -348,7 +371,7 @@ function render(){
  preview.append(opts);
  if(plan.length)preview.append(el('p','ws-meta','적용 시 자동 생성: '+plan.map(r=>r.output).join(' → ')));
  if(t.recipes.some(r=>r.kind==='derived'&&!r.inputs))preview.append(el('p','ws-meta','기존 수식의 입력 채널은 적용 시 자동 확인합니다.'));
- if(t.parameterDescriptions.length)preview.append(el('p','ws-meta','저장된 파라미터 Description: '+t.parameterDescriptions.length+'개 · 동일 이름에 자동 적용'));
+ if(t.parameterDescriptions.length)preview.append(el('p','ws-meta','저장된 파라미터 속성(Description / Profile): '+t.parameterDescriptions.length+'개 · 동일 이름에 자동 적용'));
  if(t.recipes.length)preview.append(el('p','ws-meta','적용 버튼을 누르면 저장된 계산 수식을 실행합니다. 신뢰할 수 있는 Workspace만 적용하세요.'));
  if(planError)preview.append(el('p','ws-missing',planError));
  if(remaining.length){const warning=el('div','ws-missing');warning.append(el('strong','','현재 데이터에 없는 채널'),el('p','',remaining.join(' · ')),el('p','','누락 채널의 차트는 저장된 Y축 범위와 기준선을 적용하지 않습니다.'));preview.append(warning);}

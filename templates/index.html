@@ -1101,7 +1101,7 @@
                         <div class="sidebar-section-label">WORKSPACE</div>
                         <button id="workspace-library-side" class="btn" type="button"><span aria-hidden="true">▦</span><span>Analysis Workspace<br><small>Reusable analysis templates</small></span></button>
                         <button id="save-db-btn" class="btn"><span aria-hidden="true">↓</span><span>Save database</span></button>
-                        <button id="config-btn" class="btn"><span aria-hidden="true">⚙</span><span>Configuration</span></button>
+                        <button id="parameter-library-open" class="btn"><span aria-hidden="true">▤</span><span>Parameter Library</span></button>
                         <button id="ai-setup-btn" class="btn"><span aria-hidden="true">✦</span><span>AI agent setup</span></button>
                     </div>
                 </div>
@@ -1589,7 +1589,7 @@
         });
     </script>
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261207-polish-v2') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261207-library-v1') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='5') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2563,7 +2563,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='8') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='9') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}
@@ -2672,14 +2672,24 @@
     #mrl-dialog .mrl-sheet{display:grid;grid-template-columns:minmax(100px,1fr) 80px repeat(3,minmax(110px,1fr));gap:8px;align-items:center;padding:8px;border-bottom:1px solid #e0e7ef}
     #mrl-dialog .mrl-sheet select{min-width:0}
     #mrl-dialog .mrl-note{font-size:12px;color:#5b7086;line-height:1.5}
+    #mrl-dialog .library-grid{display:grid;grid-template-columns:minmax(160px,1fr) minmax(220px,1.2fr);gap:16px}
+    #mrl-dialog .library-grid label{display:block;font:600 12px/1.5 Inter,'Segoe UI',sans-serif;color:#334b63}
+    #mrl-dialog #library-channel{height:220px;font:12px/1.5 Consolas,monospace}
+    #mrl-dialog .library-advanced-toggle{display:flex;align-items:center;gap:7px;margin:10px 0}
+    #mrl-dialog .library-range,#mrl-dialog .library-lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+    #mrl-dialog .library-line{display:grid;grid-template-columns:42px minmax(0,1fr) 34px;gap:4px;align-items:center}
+    #mrl-dialog .library-line input[type=color]{height:29px;padding:2px}
+    #mrl-dialog [hidden]{display:none!important}
+    @media (max-width:650px) { #mrl-dialog .library-grid {grid-template-columns:1fr} }
     #mrl-status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:150px;overflow:auto}
     @media (max-width:650px) {
         #mrl-dialog .mrl-sheet {grid-template-columns:1fr 1fr}
     }
     </style>
+    <input id="mrl-file" type="file" accept=".xlsx,.json" hidden>
     <dialog id="mrl-dialog" aria-labelledby="mrl-title">
-      <div class="mrl-bar"><h2 id="mrl-title">MRL · 파라미터 설명 관리</h2><span class="mrl-grow"></span><button id="mrl-close" class="btn" type="button">닫기</button></div>
-      <div class="mrl-bar"><button id="mrl-load" class="btn" type="button">XLSX / JSON 불러오기</button><span id="mrl-filename" class="mrl-note"></span><input id="mrl-file" type="file" accept=".xlsx,.json" hidden style="display:none"></div>
+      <div class="mrl-bar"><h2 id="mrl-title">Parameter Library</h2><span class="mrl-grow"></span><button id="mrl-close" class="btn" type="button">닫기</button></div>
+      <div class="mrl-bar"><button id="mrl-load" class="btn" type="button">XLSX / JSON 불러오기</button><span id="mrl-filename" class="mrl-note"></span><button id="mrl-library" class="btn" type="button">Parameter Library</button></div>
       <section id="mrl-mapping" hidden>
         <p class="mrl-note">시트별로 헤더 행, Param Code 열, Description 열을 지정하세요. 사용하지 않을 시트는 선택 해제할 수 있습니다. 헤더는 처음 20행에서 선택합니다.</p>
         <div id="mrl-sheets" class="mrl-scroll"></div>
@@ -2691,10 +2701,26 @@
         <div class="mrl-scroll"><table><thead><tr><th style="width:32%">Param Code</th><th>Description</th><th style="width:76px">Delete</th></tr></thead><tbody id="mrl-rows"></tbody></table></div>
         <div class="mrl-bar"><button id="mrl-prev" class="btn" type="button">이전</button><span id="mrl-count"></span><button id="mrl-next" class="btn" type="button">다음</button><span class="mrl-grow"></span><button id="mrl-apply" class="btn primary" type="button">현재 DB에 적용</button></div>
       </section>
+      <section id="parameter-library-panel" hidden>
+        <p class="mrl-note">현재 DB 파라미터의 설명과 고유 표시 범위를 관리합니다. 원본 데이터 및 계산 수식은 변경하지 않습니다.</p>
+        <div class="mrl-bar"><input id="library-search" type="search" placeholder="Search parameter or description" aria-label="Search parameters"></div>
+        <div class="library-grid">
+          <div><label for="library-channel">Parameter</label><select id="library-channel" size="9"></select><small id="library-count"></small></div>
+          <div><label for="library-description">Description</label><textarea id="library-description" rows="3" maxlength="8192"></textarea>
+            <label class="library-advanced-toggle"><input type="checkbox" id="library-advanced"> Advanced · Fixed Scale / Reference Lines</label>
+            <div id="library-profile" hidden>
+              <div class="library-range"><label>Lo<input type="number" step="any" id="library-lo"></label><label>Hi<input type="number" step="any" id="library-hi"></label></div>
+              <div id="library-lines" class="library-lines"></div>
+              <p class="mrl-note">Lo / Hi는 둘 다 비워두거나 유효한 범위를 입력합니다. 빈 기준선은 미사용입니다. 기존 Fixed Scale 동작과 동일하게 차트의 첫 채널을 기준으로 적용합니다.</p>
+            </div>
+            <div class="mrl-bar" style="justify-content:flex-end"><button id="library-save" class="btn primary" type="button">Apply Parameter</button></div>
+          </div>
+        </div>
+      </section>
       <div id="mrl-status" role="status" aria-live="polite"></div>
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
-    <script src="{{ url_for('static', filename='js/mrl.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/mrl.js', v='3') }}"></script>
     <script src="{{ url_for('static', filename='js/log-batch.js', v='1') }}"></script>
 </body>
 </html>

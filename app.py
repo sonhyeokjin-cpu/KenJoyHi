@@ -160,7 +160,7 @@ register_diagnostics(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_work
 def guard_dataset_workflow():
     global _dataset_workflow_epoch
     if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/mrl/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/workspace/descriptions', '/api/time_segment/batch', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
-            or (request.method == 'GET' and request.path in ('/api/time_segment/clock','/api/workspace/descriptions'))
+            or (request.method == 'GET' and request.path in ('/api/time_segment/clock','/api/workspace/descriptions','/api/mrl/library'))
             or (request.method in ('PUT','DELETE') and request.path.startswith('/api/time_segment/'))):
         if not _dataset_workflow_lock.acquire(blocking=False):
             return jsonify(error='Another database operation is in progress.'), 409
@@ -1667,6 +1667,18 @@ def mrl_workbook():
             return jsonify(sheets=inspect_workbook(raw))
         return jsonify(rows=convert_workbook(raw,json.loads(request.form.get('mappings','[]'))))
     except Exception as exc:
+        return jsonify(error=str(exc)),400
+
+
+@app.get('/api/mrl/library')
+def parameter_library():
+    from backend.workspace_metadata import descriptions
+    from backend.db import ensure_parameter_config_table
+    try:
+        ensure_parameter_config_table()
+        return jsonify(rows=descriptions(DB_PATH,include_empty=True),epoch=_dataset_workflow_epoch)
+    except Exception as exc:
+        logger.exception('Parameter Library load failed')
         return jsonify(error=str(exc)),400
 
 

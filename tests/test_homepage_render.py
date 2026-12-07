@@ -39,6 +39,9 @@ class HomepageRenderTests(unittest.TestCase):
                         self.assertNotIn('{{ url_for', html)
                         self.assertNotIn('id="cp-trusted"', html)
                         self.assertIn('Load MRL', html)
+                        self.assertIn('id="parameter-library-open"', html)
+                        self.assertIn('id="parameter-library-panel"', html)
+                        self.assertNotIn('id="config-btn"', html)
                         self.assertIn('id="log-save-action"', html)
 
 

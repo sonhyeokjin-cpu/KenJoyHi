@@ -168,6 +168,10 @@ async function runWorkspaceTests(source){
  await context.api.applyTemplate(withDesc);
  check(context.state().charts[0].parameters.includes('ACC-X'),'descriptions applied with chart layout');
  check(pure.readLibrary(storage)[0].template.parameterDescriptions.some(x=>x.parameter_name==='ACC-X'),'save includes descriptions');
+ const profile=pure.sanitizeTemplate({...raw,parameterDescriptions:[{parameter_name:'ACC-X',profile:{lo:-10,hi:10,line1:0,line1_color:'#112233'},formula:'ignored'}]});
+ check(profile.parameterDescriptions[0].profile.line1===0,'zero reference value preserved');
+ check(profile.parameterDescriptions[0].profile.lo===-10&&!('formula' in profile.parameterDescriptions[0]),'engineering profile saved without formula');
+ rejects(()=>pure.sanitizeTemplate({...raw,parameterDescriptions:[{parameter_name:'ACC-X',profile:{lo:10,hi:1}}]}),'invalid fixed range rejected');
  return count;
 }
 if(typeof module!=='undefined')module.exports=runWorkspaceTests;
