@@ -2557,7 +2557,7 @@
 <article class="fr-panel fr-prompt-panel">
 <div class="fr-panel-title"><span class="fr-tag">권장 · AI 초안</span><h4>텍스트로 시험계획 입력</h4><p>시험 목적, 목표 조건, 허용오차, 유지시간, 확인할 현상을 자유롭게 작성하세요.</p></div>
 <label for="fr-source">시험계획 / 분석 요청</label><textarea id="fr-source" maxlength="16000" rows="10" placeholder="예: TP-01 수평비행. IAS 100±2 kt, 고도 1,000±50 ft, 안정화 5초 후 20초 유지. 승인 토크 한계 초과 여부와 진동 특성 확인."></textarea>
-<div class="fr-row"><button id="fr-prompt-example" type="button">작성 예시 복사</button><small>예시는 가상 조건이며 자동 적용되지 않습니다.</small></div>
+<div class="fr-row"><button id="fr-prompt-example" type="button">작성 예시 입력</button><small>예시는 가상 조건이며 자동 적용되지 않습니다.</small></div>
 <details class="fr-channel-picker"><summary><span>AI가 참고할 DB 채널</span><span id="fr-channel-count"></span></summary><p class="fr-help">현재 차트와 텍스트에 포함된 채널을 우선 사용합니다. 필요하면 아래에서 정확한 이름을 선택하세요. 300개 이하의 DB에서 선택 및 일치 채널이 없으면 전체 이름을 후보로 사용합니다.</p><label for="fr-channel-search">채널 검색</label><input id="fr-channel-search" type="search" placeholder="채널명 검색"><select id="fr-channels" multiple size="6" aria-label="DB 채널 목록"></select><div class="fr-row"><button id="fr-plotted" type="button">현재 차트 추가</button><button id="fr-add-matches" type="button">텍스트 일치 추가</button><button id="fr-clear-channels" type="button">선택 해제</button></div></details>
 <div class="fr-panel-bottom"><small>시험계획과 채널명만 승인된 AI 서버에 전송합니다. 원본 데이터와 이미지는 전송하지 않습니다.</small><button id="fr-extract" class="fr-primary" type="button">AI로 조건 초안 생성 →</button></div>
 </article>
@@ -2577,7 +2577,7 @@
 <button data-fr-group="phases" type="button"><strong>비행 단계 <span id="fr-count-phases"></span></strong><small>선택 · 사용자 정의 조건</small></button>
 <div class="fr-note fr-nav-note"><strong>간단히 시작하기</strong><p>시험점 하나만으로도 분석할 수 있습니다. 제한값, 평가 채널, 비행 단계는 목적에 맞게 추가하세요.</p></div>
 </aside>
-<div class="fr-builder-main"><div id="fr-draft-notice" class="fr-warn" hidden></div><div id="fr-editor"></div><details class="fr-advanced-json"><summary>고급 편집 · 구조화 JSON</summary><p class="fr-help">일반 사용자는 필요 없습니다. JSON 수정 후 적용을 눌러야 카드에 반영됩니다.</p><textarea id="fr-json" rows="9" spellcheck="false" aria-label="구조화 JSON"></textarea><button id="fr-apply-json" type="button">JSON 적용</button></details></div>
+<div class="fr-builder-main"><div id="fr-draft-notice" class="fr-warn" hidden></div><div id="fr-editor"></div><details class="fr-advanced-json"><summary>고급 편집 · 구조화 JSON</summary><p class="fr-help">일반 사용자는 필요 없습니다. JSON 수정 후 적용을 눌러야 카드에 반영됩니다.</p><textarea id="fr-json" rows="9" spellcheck="false" aria-label="구조화 JSON"></textarea><button id="fr-apply-json" type="button">JSON 적용</button><button id="fr-reset-json" type="button">편집 취소</button></details></div>
 </div></section>
 <section data-fr-stage="review" class="fr-stage" hidden>
 <div class="fr-stage-title"><span class="fr-eyebrow">STEP 03 / VERIFY & RUN</span><h3>시험조건을 확인하고 분석합니다</h3><p>원본 수치 계산은 AI 연결 없이도 가능합니다. 분석 후 필요한 경우 AI에게 결과 해석을 요청하세요.</p></div>

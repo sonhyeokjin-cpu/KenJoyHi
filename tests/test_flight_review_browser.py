@@ -77,13 +77,15 @@ def main():
             page.locator('#fr-source').fill('TP1: IAS 98~102 kt, 5초 유지, TQ 100% 초과 검토')
             page.locator('#fr-extract').click()
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('AI 초안 생성 완료')")
-            assert page.locator('#fr-editor').get_by_text('Test Points',exact=False).count()>0
+            assert page.locator('#fr-editor').get_by_text('시험점 (Test Points)',exact=True).count()>0
+            page.locator('#fr-next').click()
+            assert page.locator('#fr-run').is_disabled()
             page.locator('#fr-confirm').check()
             page.locator('#fr-vision').select_option('text')
             page.locator('#fr-run').click()
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('수치 분석 완료')")
             page.locator('[data-fr-tab=points]').click()
-            assert page.locator('#fr-result').get_by_text('exceedance_observed',exact=True).count()>0
+            assert page.locator('#fr-result').get_by_text('초과 관측',exact=True).count()>0
             page.locator('#fr-result input[aria-label="P1-1 선택"]').check()
             page.locator('#fr-logs').click()
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('Time Log 등록 완료')")
