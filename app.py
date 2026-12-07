@@ -155,6 +155,8 @@ _dataset_workflow_lock = Lock()
 _dataset_workflow_epoch = 0
 from backend.diagnostics_api import register_diagnostics
 register_diagnostics(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_workflow_epoch)
+from backend.flight_review_api import register_flight_review
+register_flight_review(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_workflow_epoch)
 
 @app.before_request
 def guard_dataset_workflow():
@@ -242,7 +244,7 @@ def not_found_error(error):
 def before_request():
     logger.info(f"Request: {request.method} {request.path}")
     # Avoid recording plotting tokens, user scripts or pasted sensitive data.
-    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/extended-analysis', '/api/workspace', '/api/jobs', '/api/derived', '/api/mrl', '/api/time_segment/batch')):
+    if not request.path.startswith(('/api/code-plotting', '/api/ai', '/api/flight-review', '/api/extended-analysis', '/api/workspace', '/api/jobs', '/api/derived', '/api/mrl', '/api/time_segment/batch')):
         logger.info(f"Request Headers: {dict(request.headers)}")
         if request.is_json:
             logger.info(f"Request JSON: {request.get_json()}")
