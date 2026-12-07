@@ -41,6 +41,9 @@ REQUIRED_FILES = (
     "static/css/styles.css",
     "static/css/workspace.css",
     "static/js/workspace.js",
+    "static/js/mrl.js",
+    "backend/mrl.py",
+    "docs/mrl.md",
     "static/js/axis-format.js",
     "static/js/diagnostics.js",
     "templates/diagnostics.html",
@@ -173,7 +176,7 @@ def check_requirements(require_monaco=False) -> bool:
                  "static/js/main.js", "static/js/extended-analysis.js", "static/js/code-plotting.js", "static/js/code-plot-tools.js", "static/js/code-plot-agent.js",
                  "static/js/ai-analysis.js", "static/js/ai-agent-tools.js", "static/css/ai-analysis.css",
                  "static/js/workspace.js", "static/css/workspace.css", "static/js/axis-format.js",
-                 "static/js/diagnostics.js", "templates/diagnostics.html"):
+                 "static/js/diagnostics.js", "templates/diagnostics.html", "static/js/mrl.js"):
         source = (PROJECT_ROOT / name).read_text(encoding="utf-8")
         pattern = r"""(?:\b(?:src|href)\s*=\s*['"](?:https?:)?//|url\(\s*['"]?(?:https?:)?//|fetch\(\s*['"]https?://|@import\s*['"]https?://)"""
         if re.search(pattern, source, re.I):
@@ -449,11 +452,19 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             result = upload(prefix + "/table", "smoke.xlsx", buffer.getvalue(), token)
             if result.get("rows") != [["x", "y"], ["1", "2"]]:
                 raise RuntimeError("XLSX parser smoke failed.")
+            mrl = upload("/api/mrl/inspect", "smoke.xlsx", buffer.getvalue())
+            if not mrl.get("sheets") or mrl["sheets"][0]["headers"][0]["columns"][0]["label"] != "x":
+                raise RuntimeError("MRL workbook inspection smoke failed.")
             # Distinct dash/underscore names must survive the frozen import path.
             imported = upload("/api/upload", "smoke.csv", b"Time,A,B,ROTOR-RPM,ROTOR_RPM\n001 00:00:00.000000,1,2,100,10\n001 00:00:01.000000,3,4,200,20\n001 00:00:02.000000,5,6,300,30\n")
             expected_channels = {"A", "B", "ROTOR-RPM", "ROTOR_RPM"}
             if set(imported.get("parameters", [])) != expected_channels:
                 raise RuntimeError("Exact CSV channel name smoke failed: " + repr(imported.get("parameters")))
+            mrl = json.loads(call("/api/mrl/apply", {"rows":[{"Param Code":"A","Description":"Smoke channel A"}]}))
+            if mrl.get("matched") != 1:
+                raise RuntimeError("MRL description application smoke failed.")
+            if not any(row["parameter_name"]=="A" and row["description"]=="Smoke channel A" for row in json.loads(call("/api/config/load"))["config_data"]):
+                raise RuntimeError("MRL description persistence smoke failed.")
             import struct
             binary = call("/api/data/binary?parameter=A")
             if len(binary) != 64 or struct.unpack("<4sIQ", binary[:16]) != (b"WL64", 1, 3):

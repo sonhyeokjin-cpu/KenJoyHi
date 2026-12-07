@@ -14,6 +14,9 @@ COMPOUND_UNITS={'MV_V','UV_V','V_V','DEG_C','DEG_F','M_S','M_S2','M_S_2','FT_S',
                 'FT_S_2','KM_H','M_H','RAD_S','RAD_S2','DEG_S','DEG_S2','N_M','LB_FT','LBF_FT','IN_LB','KG_M3','KG_M_3'}
 
 
+SIMPLE_UNITS={'G','MG','V','MV','UV','A','MA','UA','OHM','KOHM','HZ','KHZ','RPM','NM','N','KN','LBF','LB','KG','M','MM','CM','KM','FT','IN','DEG','RAD','C','F','DEGC','DEGF','K','PA','KPA','MPA','PSI','BAR','MBAR','S','MS','US','PCT','PERCENT','BIT','BITS','COUNT','COUNTS','RAW','BOOL','KT','KTS','KNOT','MACH','W','KW','MW'}
+
+
 def clean(v):
     return '' if v is None else str(v).strip()
 
@@ -113,8 +116,10 @@ def match_descriptions(names,rows):
         known=[c for c,suffix in choices if suffix in COMPOUND_UNITS]
         if len(known)==1:
             matched[name]=dictionary[known[0]]
-        elif len(choices)==1:
+        elif not known and len(choices)==1:
             matched[name]=dictionary[choices[0][0]]
+        elif not known and parts[-1].upper() in SIMPLE_UNITS and '_'.join(parts[:-1]) in dictionary:
+            matched[name]=dictionary['_'.join(parts[:-1])]
         elif choices:
             ambiguous.append(name)
         else:

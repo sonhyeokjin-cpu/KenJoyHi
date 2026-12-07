@@ -1328,7 +1328,7 @@ async function loadParameters() {
         const showDescription = isShowDescription;
         
         // configData에서 description 매핑
-        let paramDescMap = {};
+        let paramDescMap = Object.create(null);
         if (window.configData && Array.isArray(window.configData)) {
             window.configData.forEach(cfg => {
                 if (cfg.parameter_name) {

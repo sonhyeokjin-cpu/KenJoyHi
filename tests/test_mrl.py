@@ -69,6 +69,13 @@ class MRLTests(unittest.TestCase):
             with closing(sqlite3.connect(p)) as db:
                 self.assertEqual(db.execute("SELECT description FROM parameter_config WHERE parameter_name='A_MV_V'").fetchone(),('strain',))
 
+    def test_recognized_simple_unit_disambiguates_nested_codes(self):
+        rows=[entry('A','short'),entry('A_01','correct'),entry('X','short'),entry('X_Y','other')]
+        matched,ambiguous,unmatched=match_descriptions(['A_01_G','X_Y_CUSTOM'],rows)
+        self.assertEqual(matched,{'A_01_G':'correct'})
+        self.assertEqual(ambiguous,['X_Y_CUSTOM'])
+        self.assertEqual(unmatched,[])
+
     def test_invalid_json(self):
         for rows in ({},[entry('','desc')],[{'Param Code':'A','Description':None}]):
             with self.assertRaises(ValueError):
