@@ -100,3 +100,58 @@ class ImportChannelNamesTests(unittest.TestCase):
         p.write_text('Time,A-B,A-B\n001 00:00:00.000000,1,2\n',encoding='utf-8')
         with self.assertRaisesRegex(Exception,'Duplicate original CSV headers'):
             process_file(str(p))
+
+
+    def test_explicit_original_name_map_csv(self):
+        from backend.loader import process_file
+        from backend.csv_loader import parse_original_name_map
+        from backend import db
+        p=self.root/'mapped.csv'
+        p.write_text('Time,ROTOR_RPM,ROTOR_RPM_2\n001 00:00:00.000000,100,10\n001 00:00:01.000000,200,20\n001 00:00:02.000000,300,30\n',encoding='utf-8')
+        mapping=parse_original_name_map('source_name,original_name\nROTOR_RPM,ROTOR-RPM\nROTOR_RPM_2,ROTOR_RPM\n')
+        self.assertEqual(process_file(str(p), original_name_map=mapping), ['ROTOR-RPM','ROTOR_RPM'])
+        self.check_channels()
+
+    def test_explicit_original_name_map_mat(self):
+        from scipy.io import savemat
+        from backend.loader import process_file
+        p=self.root/'mapped.mat'
+        times=np.array([1000000,2000000,3000000],dtype=np.float64)
+        savemat(p, {'ROTOR_RPM_time':times,'ROTOR_RPM_data':[100.,200.,300.],
+                    'ROTOR_RPM_2_time':times,'ROTOR_RPM_2_data':[10.,20.,30.]})
+        process_file(str(p), original_name_map={'ROTOR_RPM':'ROTOR-RPM','ROTOR_RPM_2':'ROTOR_RPM'})
+        self.check_channels()
+
+    def test_explicit_original_name_map_hdf5_fixed_wing(self):
+        import h5py
+        from backend.loader import process_matlab_v73
+        p=self.root/'mapped.h5'
+        with h5py.File(p,'w') as f:
+            for name, values in [('ROTOR_RPM',[100.,200.,300.]),('ROTOR_RPM_2',[10.,20.,30.])]:
+                f[name+'_X']=np.array([1000000,2000000,3000000],dtype=np.float64)
+                f[name+'_Y']=values
+        with h5py.File(p,'r') as f:
+            process_matlab_v73(f,'fixed_wing',{'ROTOR_RPM':'ROTOR-RPM','ROTOR_RPM_2':'ROTOR_RPM'})
+        self.check_channels()
+
+    def test_map_rejects_ambiguity(self):
+        from backend.csv_loader import parse_original_name_map, resolve_channel_names
+        with self.assertRaisesRegex(ValueError,'merge distinct'):
+            resolve_channel_names(['A-B','A_B'],{'A_B':'A-B'})
+        with self.assertRaisesRegex(ValueError,'absent'):
+            resolve_channel_names(['A-B'],{'A_B':'A-B'})
+        with self.assertRaisesRegex(ValueError,'Duplicate source'):
+            parse_original_name_map('source_name,original_name\nA_B,A-B\nA_B,A–B\n')
+        self.assertEqual(resolve_channel_names(['A-B','A_B','A–B']),{'A-B':'A-B','A_B':'A_B','A–B':'A–B'})
+
+
+    def test_map_preflight_keeps_active_db(self):
+        from backend.loader import process_file, validate_import_name_map
+        p=self.root/'existing.csv'
+        p.write_text('Time,ROTOR-RPM,ROTOR_RPM\n001 00:00:00.000000,100,10\n001 00:00:01.000000,200,20\n001 00:00:02.000000,300,30\n', encoding='utf-8')
+        process_file(str(p))
+        p=self.root/'conflict.csv'
+        p.write_text('Time,A-B,A_B\n001 00:00:00.000000,1,2\n', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'merge distinct'):
+            validate_import_name_map(str(p),'regular',{'A_B':'A-B'})
+        self.check_channels()

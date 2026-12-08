@@ -51,6 +51,20 @@ def main():
             page.wait_for_function("!document.getElementById('wr-play').disabled")
             assert len(requests)==1
             assert page.locator('#wr-grid canvas:visible').count()==3
+            quarter=page.locator('[data-camera=quarter] canvas')
+            assert quarter.get_attribute('data-camera-mode')=='perspective-follow'
+            assert int(quarter.get_attribute('data-aircraft-pixels'))>=100
+            page.locator('#wr-ghost').check()
+            page.locator('#wr-ghost-interval').fill('1')
+            page.locator('#wr-ghost-duration').fill('4')
+            page.locator('#wr-seek').evaluate("(e)=>{e.value='4';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            assert int(quarter.get_attribute('data-ghost-count'))==3
+            page.locator('#wr-ghost').uncheck()
+            assert quarter.get_attribute('data-ghost-count')=='0'
+            page.locator('#wr-overview').click()
+            assert quarter.get_attribute('data-camera-mode')=='perspective-overview'
+            page.locator('#wr-overview').click()
+            page.locator('#wr-reset').click()
             assert page.locator('#wr-value-lat').inner_text()=='35.000000 deg'
             assert requests[0]['channels']['rpm']['unit']=='%'
             assert page.locator('#wr-value-rpm').inner_text()=='80.00 %'

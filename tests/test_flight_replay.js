@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor}=require('../static/js/flight-replay.js');
+const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS}=require('../static/js/flight-replay.js');
 function near(a,b){assert(a.every((v,i)=>Math.abs(v-b[i])<1e-8),JSON.stringify(a));}
 near(bodyToWorld([1,0,0],0,0,0),[0,1,0]);
 near(bodyToWorld([1,0,0],0,0,90),[1,0,0]);
@@ -27,3 +27,26 @@ assert(tintRgb(base,rpmStyle(120))[0]>base[0]);
 assert.equal(rotorColor('rgba(180,212,218,.7)',rpmStyle(100)),'rgba(180,212,218,.7)');
 assert(rotorColor('rgba(180,212,218,.7)',rpmStyle(120)).endsWith(',.7)'));
 console.log('flight replay RPM tint OK');
+
+const large={center:[10000,5000,500],span:20000,extent:20000},point=[1000,1200,1500];
+const camera=cameraFor('quarter',large,point,800,500,false,1);
+assert(camera.perspective&&camera.local);
+const center=camera.screen(camera.camera(point));assert(Math.abs(center[0]-400)<1e-8&&Math.abs(center[1]-240)<1e-8);
+assert(camera.horizon>0&&camera.horizon<250);
+assert(16.2*camera.scale*modelScaleFor(camera,'quarter',800,500,point)>=150);
+assert(cameraFor('quarter',large,point,800,500,false,16).scale>camera.scale);
+assert(!cameraFor('quarter',large,point,800,500,false,1,true).local);
+assert(!cameraFor('top',large,point,800,500,false,1).perspective);
+assert(cameraFor('side',large,point,800,500,true,1).local);
+const clipped=clipNear([[0,0,-1],[1,0,2]],.5,false);
+assert(clipped.length===2&&clipped[0][2]===.5);
+assert.equal(clipNear([[0,0,-2],[0,0,-1]],.5,false).length,0);
+assert(clipNear([[0,0,0],[1,0,2],[0,1,2]],.5).every(p=>p[2]>=.5));
+const history={time:Array.from({length:101},(_,i)=>i),valid:Array.from({length:101},()=>true)};
+history.valid[96]=false;
+assert.deepEqual(ghostFrames(history,100,2,10).map(x=>x.index),[90,92,94,98]);
+assert.equal(ghostFrames(history,0,2,10).length,0);
+assert.equal(ghostFrames(history,100,0,10).length,0);
+assert(ghostFrames(history,100,1,100).length<=MAX_GHOSTS);
+assert.equal(new Set(ghostFrames(history,100,.1,2).map(x=>x.index)).size,ghostFrames(history,100,.1,2).length);
+console.log('flight replay perspective / ghost OK');

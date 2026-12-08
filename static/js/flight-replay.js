@@ -1,4 +1,4 @@
-/* Offline Flight Replay: orthographic 3-D mesh projection, no CDN or external maps. */
+/* Offline Flight Replay: perspective quarter camera, orthographic analysis views. */
 (function(root){
 'use strict';
 const D=Math.PI/180, add=(a,b)=>a.map((v,i)=>v+b[i]), sub=(a,b)=>a.map((v,i)=>v-b[i]), mul=(a,s)=>a.map(v=>v*s), dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0), cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]], norm=a=>mul(a,1/(Math.hypot(...a)||1));
@@ -11,7 +11,7 @@ function bodyToWorld(v,roll,pitch,yaw){
  const e=cp*sh*x+(sr*sp*sh+cr*ch)*y+(cr*sp*sh-sr*ch)*z;
  const down=-sp*x+sr*cp*y+cr*cp*z;return [e,n,-down];
 }
-function syntheticTerrain(x,y,span){const s=Math.max(100,span);return s*.018*(Math.sin(x/s*7)*Math.cos(y/s*6)+.35*Math.sin((x+y)/s*13));}
+function syntheticTerrain(x,y,span){const s=Math.max(100,Math.min(900,span));return 12*(Math.sin(x/s*7)*Math.cos(y/s*6)+.35*Math.sin((x+y)/s*13));}
 function makeScene(d,datum=0){
  const v=d.values, first=d.valid.indexOf(true),lat=v.lat[first],lon=v.lon[first];
  const xy=d.valid.map((ok,i)=>ok?localPosition(v.lat[i],v.lon[i],lat,lon):null);
@@ -66,53 +66,146 @@ function rotorColor(original,style){
  if(!m)return original;
  return 'rgba('+tintRgb(m.slice(1,4).map(Number),style).join(',')+','+m[4]+')';
 }
-const VIEWS={quarter:{right:[.8,.6,0],up:[-.27,.36,.893]},top:{right:[1,0,0],up:[0,1,0]},side:{right:[1,0,0],up:[0,0,1]}};
-function render(canvas,view,scene,d,i,follow,zoom){
+const VIEWS={top:{right:[1,0,0],up:[0,1,0]},side:{right:[1,0,0],up:[0,0,1]}};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),MAX_GHOSTS=16;
+function cameraFor(view,scene,pt,w,h,follow,zoom,overview=false){
+ const short=Math.min(w,h),z=clamp(zoom,.5,16);
+ if(view==='quarter'){
+  const local=!overview&&!!pt,center=local?pt:scene.center;
+  const depression=14*D,forward=norm([.77*Math.cos(depression),.638*Math.cos(depression),-Math.sin(depression)]);
+  const right=norm(cross(forward,[0,0,1])),up=norm(cross(right,forward)),focal=h/2/Math.tan(34*D/2);
+  const nominal=clamp(short*.36,110,205),distance=Math.max(23,focal*16.2/(short*.76),local?focal*16.2/nominal/z:scene.extent*1.75/z);
+  const eye=sub(center,mul(forward,distance)),near=Math.max(.5,distance*.015);
+  const camera=v=>{const q=sub(v,eye);return [dot(q,right),dot(q,up),dot(q,forward)];};
+  const screen=q=>[w/2+q[0]*focal/q[2],h*.48-q[1]*focal/q[2],-q[2]];
+  return {camera,screen,near,scale:focal/distance,local,eye,forward,focal,center,horizon:h*.48-focal*Math.tan(depression),perspective:true};
+ }
+ const center=follow&&pt?pt:scene.center,right=VIEWS[view].right,up=VIEWS[view].up,depth=cross(right,up);
+ const extent=follow&&pt?110:scene.extent*1.35,scale=short*.82/extent*z;
+ const camera=v=>{const q=sub(v,center);return [dot(q,right),dot(q,up),dot(q,depth)];};
+ const screen=q=>[w/2+q[0]*scale,h/2-q[1]*scale,q[2]];
+ return {camera,screen,near:-Infinity,scale,local:follow&&!!pt,center,perspective:false};
+}
+function clipNear(points,near,closed=true){
+ if(near===-Infinity)return points;
+ if(!points.length)return [];
+ const out=[],intersection=(a,b)=>{const p=add(a,mul(sub(b,a),(near-a[2])/(b[2]-a[2])));p[2]=near;return p;};
+ if(!closed){const [a,b]=points,ai=a[2]>=near,bi=b[2]>=near;if(!ai&&!bi)return [];return [ai?a:intersection(a,b),bi?b:intersection(a,b)];}
+ for(let i=0;i<points.length;i++){const a=points[(i+points.length-1)%points.length],b=points[i],ai=a[2]>=near,bi=b[2]>=near;if(ai!==bi)out.push(intersection(a,b));if(bi)out.push(b);}
+ return out;
+}
+function modelScaleFor(cam,view,w,h,point){
+ const short=Math.min(w,h),target=view==='quarter'?clamp(short*.30,100,185):clamp(short*.27,48,90);
+ const depth=cam.perspective?cam.camera(point)[2]:0,ppm=cam.perspective&&depth>=cam.near?cam.focal/depth:cam.scale;
+ return Math.max(1,target/(16.2*Math.max(ppm,1e-9)));
+}
+function ghostFrames(d,index,interval,duration,limit=MAX_GHOSTS){
+ if(!d?.time?.length||!Number.isFinite(interval)||!Number.isFinite(duration)||interval<=0||duration<interval||index<=0)return [];
+ const time=d.time,now=time[index],origin=time[0],step=(time.at(-1)-origin)/(time.length-1);
+ if(!(step>0))return [];
+ const n=Math.min(limit,Math.floor((duration+1e-9)/interval)),out=[],seen=new Set([index]);
+ for(let k=1;k<=n;k++){
+  const wanted=now-k*interval;if(wanted<origin-1e-8)break;
+  const j=Math.round((wanted-origin)/step);
+  if(j<0||j>=index||seen.has(j)||!d.valid[j])continue;
+  const age=now-time[j];if(age<=0||age>duration+1e-8)continue;
+  seen.add(j);out.push({index:j,age,alpha:.16+.30*(1-age/duration)});
+ }
+ return out.reverse();
+}
+function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  const rect=canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;
  const ratio=Math.min(root.devicePixelRatio||1,2),w=rect.width,h=rect.height;
  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
- ctx.fillStyle='#142a38';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#9eb8c8';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);return;}
- const pt=scene.points[i],center=follow&&pt?pt:scene.center, right=norm(VIEWS[view].right),up=norm(VIEWS[view].up),depth=cross(right,up);
- const extent=follow?Math.max(90,scene.extent*.12):scene.extent*1.35, scale=Math.min(w,h)*.82/extent*zoom;
- const project=v=>{const q=sub(v,center);return [w/2+dot(q,right)*scale,h/2-dot(q,up)*scale,dot(q,depth)];};
- const line=(a,b,color,width=1)=>{const p=project(a),q=project(b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);ctx.stroke();};
- function poly(p,fill,stroke){ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=.55;ctx.stroke();}}
- const terrainSize=follow?extent*2:Math.max(scene.span*1.5,extent*1.6), step=terrainSize/18,cx=follow?center[0]:scene.center[0],cy=follow?center[1]:scene.center[1],patches=[];
- for(let a=0;a<18;a++)for(let b=0;b<18;b++){
-  const x=cx-terrainSize/2+a*step,y=cy-terrainSize/2+b*step;
-  const world=[[x,y],[x+step,y],[x+step,y+step],[x,y+step]].map(p=>[...p,scene.terrain(...p)]),p=world.map(project),shade=Math.round(6*Math.sin((a+b)*.8));
-  patches.push({p,z:p.reduce((s,v)=>s+v[2],0)/4,c:'rgb('+(37+shade)+','+(65+shade)+','+(68+shade)+')'});
+ ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
+ const pt=scene.points[i],cam=cameraFor(view,scene,pt,w,h,follow,zoom,settings.overview),scale=cam.scale;
+ const project=v=>{const q=cam.camera(v);return q[2]>=cam.near?cam.screen(q):null;};
+ const projected=(points,closed=true)=>clipNear(points.map(cam.camera),cam.near,closed).map(cam.screen);
+ function line(a,b,color,width=1,dash=[]){const p=projected([a,b],false);if(p.length!==2)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);ctx.stroke();ctx.setLineDash([]);}
+ function poly(p,fill,stroke,width=.65){if(p.length<3)return;ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}}
+ function text(s,x,y,color='#d3e7ef',align='left',font='11px Segoe UI'){ctx.fillStyle=color;ctx.font=font;ctx.textAlign=align;ctx.fillText(s,x,y);}
+ const groundAt=p=>[p[0],p[1],scene.terrain(p[0],p[1])];
+ if(cam.perspective){
+  const hy=clamp(cam.horizon,0,h),sky=ctx.createLinearGradient(0,0,0,Math.max(1,hy));sky.addColorStop(0,'#284c68');sky.addColorStop(1,'#9dbac3');ctx.fillStyle=sky;ctx.fillRect(0,0,w,hy);
+  const ground=ctx.createLinearGradient(0,hy,0,Math.max(h,hy+1));ground.addColorStop(0,'#6b8880');ground.addColorStop(1,'#314e43');ctx.fillStyle=ground;ctx.fillRect(0,hy,w,h-hy);
+  ctx.strokeStyle='#d2e4e6';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,hy);ctx.lineTo(w,hy);ctx.stroke();
+ }else if(view==='top'){ctx.fillStyle='#304c44';ctx.fillRect(0,0,w,h);}
+ else{const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#25445a');sky.addColorStop(1,'#182f40');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);}
+ let cx=cam.center[0],cy=cam.center[1],terrainSize=cam.local?Math.max(180,Math.min(900,Math.min(w,h)/scale*2.2)):Math.max(scene.span*1.5,scene.extent*1.6);
+ if(cam.perspective){
+  const alt=cam.eye[2]-scene.terrain(cam.eye[0],cam.eye[1]),distanceToGround=Math.max(0,alt)/Math.max(.05,-cam.forward[2]);
+  cx=cam.eye[0]+cam.forward[0]*distanceToGround;cy=cam.eye[1]+cam.forward[1]*distanceToGround;
+  terrainSize=Math.max(terrainSize,distanceToGround*2.5,Math.min(w,h)/scale*4);
  }
- patches.sort((a,b)=>a.z-b.z).forEach(p=>poly(p.p,p.c,'#395b60'));
- // Path is split at missing frames even when display decimation is active.
- let last=null, lastIndex=-1,stride=Math.max(1,Math.ceil((i+1)/1600));
- for(let j=0;j<=i;j++){const p=scene.points[j];if(!p){last=null;continue;}if(j%stride&&j!==i&&last!==null)continue;if(last&&lastIndex<j)line(last,p,'#ff7868',1.6);last=p;lastIndex=j;}
+ const cells=20,step=terrainSize/cells,x0=Math.floor((cx-terrainSize/2)/step)*step,y0=Math.floor((cy-terrainSize/2)/step)*step,patches=[];
+ for(let a=0;a<cells;a++)for(let b=0;b<cells;b++){
+  const x=x0+a*step,y=y0+b*step,world=[[x,y],[x+step,y],[x+step,y+step],[x,y+step]].map(groundAt),p=projected(world);if(p.length<3)continue;
+  const normal=norm(cross(sub(world[1],world[0]),sub(world[3],world[0]))),shade=Math.round(14*dot(normal,norm([-.5,.4,1])))+((a+b)%2?3:-2);
+  patches.push({p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgb('+(53+shade)+','+(81+shade)+','+(70+shade)+')'});
+ }
+ patches.sort((a,b)=>a.z-b.z).forEach(p=>poly(p.p,p.c,'rgba(180,217,196,.38)',.8));
  if(pt){
-  const v=d.values,modelScale=Math.max(1,34/(16*scale)),transform=p=>add(pt,bodyToWorld(mul(p,modelScale),v.roll[i],v.pitch[i],v.yaw[i]));
-  const rpm=rpmStyle(v.rpm?.[i]);
-  const polys=aircraft.faces.map(f=>{const world=f.p.map(transform),p=world.map(project),n=norm(cross(sub(world[1],world[0]),sub(world[2],world[0]))),light=.72+.28*Math.abs(dot(n,norm([.5,-.4,1])));return {p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgba('+tintRgb(f.c,rpm).map(c=>Math.round(c*light)).join(',')+',.44)'};});
-  polys.sort((a,b)=>a.z-b.z).forEach(f=>poly(f.p,f.c,'rgba(160,200,210,.12)'));
+  const g=groundAt(pt);
+  if(view!=='top'){
+   line(pt,g,'rgba(229,240,242,.65)',1,[4,5]);const p=project(g);
+   if(p&&p[0]>=0&&p[0]<=w&&p[1]>=0&&p[1]<=h){
+    const ring=Array.from({length:24},(_,k)=>{const a=k*Math.PI/12;return groundAt([g[0]+8.1*Math.cos(a),g[1]+8.1*Math.sin(a)]);});
+    poly(projected(ring),'rgba(13,26,32,.38)','rgba(180,215,203,.65)');text('GROUND*',p[0]+7,p[1]-5,'#e1efdb');
+   }
+  }
+  text('Synthetic ground ΔZ: '+(pt[2]-g[2]).toFixed(1)+' m',w-10,h-12,'#d6e6dd','right');
+ }
+ const recent=d.time[i]-10;let last=null,lastIndex=-1,stride=Math.max(1,Math.ceil((i+1)/1600));
+ for(let j=0;j<=i;j++){const p=scene.points[j];if(!p){last=null;continue;}if(j%stride&&j!==i&&last!==null)continue;if(last&&lastIndex<j){const fresh=d.time[j]>=recent;line(last,p,fresh?'#ff8a76':'rgba(255,139,122,.30)',fresh?2:1);}last=p;lastIndex=j;}
+ const v=d.values,pose=(index,boost)=>{const center=scene.points[index];return p=>add(center,bodyToWorld(mul(p,boost),v.roll[index],v.pitch[index],v.yaw[index]));};
+ const boost=pt?modelScaleFor(cam,view,w,h,pt):1;
+ function ghost(g){
+  const gp=scene.points[g.index];if(!gp)return;const transform=pose(g.index,boost),color='rgba(171,218,242,'+g.alpha.toFixed(3)+')';
+  const outlines=[
+   [[4.35,0,0],[2.6,0,-1.0],[.2,0,-1.7],[-2.5,0,-.8],[-7.3,0,-.5],[-7.2,0,-2.1],[-6.7,0,-2.1],[-6.1,0,-.4],[-2.5,0,.7],[.6,0,1.35],[3.2,0,.85],[4.35,0,0]],
+   [[4.35,0,0],[2.6,1,0],[.4,1.28,0],[-2.1,.66,0],[-7.3,0,-.5],[-2.1,-.66,0],[.4,-1.28,0],[2.6,-1,0],[4.35,0,0]],
+   [[.7,-2.4,.38],[.7,2.4,.38]],[[0,0,-1.5],[0,0,-2.36]]];
+  for(const path of outlines)for(let k=1;k<path.length;k++)line(transform(path[k-1]),transform(path[k]),color,1.2);
+  for(let k=0;k<24;k++){const a=k*Math.PI/12,b=(k+1)*Math.PI/12;line(transform([8.1*Math.cos(a),8.1*Math.sin(a),-2.36]),transform([8.1*Math.cos(b),8.1*Math.sin(b),-2.36]),color,1);}
+  const p=project(gp);if(p&&p[0]>0&&p[0]<w&&p[1]>0&&p[1]<h){ctx.fillStyle=color;ctx.beginPath();ctx.arc(p[0],p[1],2.6,0,Math.PI*2);ctx.fill();text('−'+g.age.toFixed(1)+'s',p[0]+5,p[1]+11,color);}
+ }
+ for(const g of settings.ghosts||[])ghost(g);
+ if(pt){
+  const transform=pose(i,boost),rpm=rpmStyle(v.rpm?.[i]),polys=[];
+  for(const f of aircraft.faces){
+   const world=f.p.map(transform),p=projected(world);if(p.length<3)continue;
+   const n=norm(cross(sub(world[1],world[0]),sub(world[2],world[0]))),light=.65+.35*Math.abs(dot(n,norm([.5,-.4,1])));
+   polys.push({p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgba('+tintRgb(f.c,rpm).map(c=>Math.round(c*light)).join(',')+',.50)'});
+  }
+  polys.sort((a,b)=>a.z-b.z).forEach(f=>poly(f.p,f.c,'rgba(204,231,238,.25)'));
   for(const f of aircraft.lines)line(transform(f.a),transform(f.b),rotorColor(f.c,rpm),f.w);
   const cg=project(pt);
-  for(const [axis,label,color] of [[[5.5,0,0],'X FWD','#ff9285'],[[0,5.5,0],'Y RIGHT','#9ee39a'],[[0,0,5.5],'Z DOWN','#80c9ff']]){
-   const end=transform(axis),q=project(end);line(pt,end,color,2);ctx.fillStyle=color;ctx.font='10px Segoe UI';ctx.textAlign='left';ctx.fillText(label,q[0]+3,q[1]-3);
+  if(cg){
+   const labels=[];
+   for(const [axis,label,color] of [[[7.5,0,0],'X FWD','#ff9c90'],[[0,7.5,0],'Y RIGHT','#9ee39a'],[[0,0,7.5],'Z DOWN','#80c9ff']]){
+    const end=transform(axis),q=project(end);line(pt,end,color,2);if(q){let x=clamp(q[0]+4,5,w-63),y=clamp(q[1]-4,16,h-32);while(labels.some(l=>Math.abs(l[0]-x)<55&&Math.abs(l[1]-y)<13)&&y<h-45)y+=14;labels.push([x,y]);text(label,x,y,color);}
+   }
+   ctx.beginPath();ctx.arc(cg[0],cg[1],4.8,0,Math.PI*2);ctx.fillStyle='#ff423d';ctx.fill();ctx.strokeStyle='#ffe0d8';ctx.lineWidth=1;ctx.stroke();text('CG*',cg[0]+7,cg[1]+13,'#ffe0d8');
+   if(boost>1.03)text('Aircraft display ×'+boost.toFixed(1)+' · not to scale',10,35,'#f4dfae');
   }
-  ctx.beginPath();ctx.arc(cg[0],cg[1],4.5,0,Math.PI*2);ctx.fillStyle='#ff423d';ctx.fill();ctx.strokeStyle='#ffe0d8';ctx.lineWidth=1;ctx.stroke();
-  ctx.fillStyle='#f0c7bd';ctx.font='11px Segoe UI';ctx.textAlign='left';ctx.fillText('CG*',cg[0]+7,cg[1]+12);
- }else{ctx.fillStyle='#ffd29c';ctx.font='14px Segoe UI';ctx.textAlign='center';ctx.fillText('동기화 데이터 없음 · 자세 숨김',w/2,h/2);}
- ctx.font='10px Consolas';ctx.fillStyle='#c3d9e3';ctx.textAlign='left';ctx.fillText(view==='top'?'N ↑   E →':view==='side'?'UP ↑   E →':'ENU · QUARTER',10,h-27);
- const bar=Math.pow(10,Math.floor(Math.log10(75/scale)));ctx.strokeStyle='#c3d9e3';ctx.beginPath();ctx.moveTo(10,h-12);ctx.lineTo(10+bar*scale,h-12);ctx.stroke();ctx.fillText(bar+' m',14+bar*scale,h-9);
+ }else{text('동기화 데이터 없음 · 자세 숨김',w/2,h/2,'#ffd29c','center','14px Segoe UI');}
+ text(view==='top'?'N ↑   E →':view==='side'?'UP ↑   E →':cam.local?'PERSPECTIVE · CG FOLLOW':'PERSPECTIVE · OVERVIEW',10,h-28);
+ if(cam.perspective)text('Horizon / ground illustrative',10,h-12,'#c3d9e3');
+ else{const bar=Math.pow(10,Math.floor(Math.log10(75/scale)));ctx.strokeStyle='#c3d9e3';ctx.beginPath();ctx.moveTo(10,h-12);ctx.lineTo(10+bar*scale,h-12);ctx.stroke();text(bar+' m',14+bar*scale,h-9,'#c3d9e3');}
+ canvas.dataset.cameraMode=cam.perspective?(cam.local?'perspective-follow':'perspective-overview'):(cam.local?'ortho-follow':'ortho-overview');
+ canvas.dataset.aircraftPixels=pt?String(Math.round(16.2*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
+ canvas.dataset.ghostCount=String((settings.ghosts||[]).length);
 }
-const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor};
+const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),launch=$('flight-replay-open');if(!launch)return;
 const dialog=document.createElement('dialog');dialog.id='wl-replay';dialog.setAttribute('aria-labelledby','wr-title');
-dialog.innerHTML='<header class="wr-header"><div><strong id="wr-title">Flight Replay · 3D</strong><small>WaveLab / FLIGHT TEST / OFFLINE VISUALIZATION</small></div><button id="wr-close" type="button" aria-label="닫기">닫기 ×</button></header><div class="wr-body"><aside class="wr-settings"><h3>CHANNEL MAPPING</h3><small id="wr-range">현재 차트 구간</small><div id="wr-mapping"></div><small id="wr-mapping-note">채널명과 저장 단위를 자동 기억합니다. DB 미매칭 채널은 흐린 글씨로 유지됩니다.</small><label class="wr-field">고도 위치 기준<select id="wr-alt"><option value="baro">공력 고도 · 절대값</option><option value="radar">Radar Alt · 가상 지형 상대</option></select></label><label class="wr-field">가상 지면 기준 (m)<input id="wr-datum" type="number" value="0" step="any"></label><label class="wr-field">최대 보간 간격 (s)<input id="wr-gap" type="number" min="0" step="any" placeholder="자동 · 채널별 3× 중앙 간격"></label><button class="wr-primary" id="wr-load" type="button">현재 구간 불러오기</button><small class="wr-warn">가상 지형 · 실제 지형/장애물/AGL 판정 금지. AHRS: deg/rad, NED 기준 true yaw, +roll 우측 하강, +pitch 기수 상승. CG*는 모델 기준점이며 실측 CG/레버암 미보정.</small></aside><section class="wr-stage"><div class="wr-metrics" id="wr-metrics"></div><div class="wr-controls" id="wr-views"><button data-view="all" aria-pressed="true">3 Views</button><button data-view="quarter" aria-pressed="false">Quarter</button><button data-view="top" aria-pressed="false">Top</button><button data-view="side" aria-pressed="false">Side</button><button id="wr-follow" aria-pressed="false">CG Follow</button><label>Zoom <input id="wr-zoom" type="range" min=".5" max="4" value="1" step=".1" style="width:85px"></label></div><div class="wr-views" id="wr-grid"><div class="wr-view" data-camera="quarter"><span class="wr-view-title">QUARTER · 3D</span><canvas></canvas></div><div class="wr-view" data-camera="top"><span class="wr-view-title">TOP · NORTH UP</span><canvas></canvas></div><div class="wr-view" data-camera="side"><span class="wr-view-title">SIDE · EAST / UP</span><canvas></canvas></div></div><div class="wr-controls"><button id="wr-play" disabled>▶ Play</button><button id="wr-reset" disabled>↺</button><input id="wr-seek" type="range" min="0" max="1" value="0" step="any" aria-label="재생 위치" disabled><strong id="wr-time">—</strong><div id="wr-speeds" class="wr-controls"><button data-rate="1" aria-pressed="true">×1</button><button data-rate="2" aria-pressed="false">×2</button><button data-rate="4" aria-pressed="false">×4</button><button data-rate="8" aria-pressed="false">×8</button></div></div><div class="wr-replay-legend"><small>● Red: CG / trail · X forward · Y right · Z down · aircraft enlarged as needed</small><small id="wr-rpm-legend" hidden><i class="wr-rpm-dot low"></i> RPM &lt; 90% <i class="wr-rpm-dot normal"></i> 90–101% <i class="wr-rpm-dot high"></i> &gt; 101% (120% 포화) · 표시용 기준</small></div><div class="wr-status" id="wr-status" role="status"></div></section></div>';
+dialog.innerHTML='<header class="wr-header"><div><strong id="wr-title">Flight Replay · 3D</strong><small>WaveLab / FLIGHT TEST / OFFLINE VISUALIZATION</small></div><button id="wr-close" type="button" aria-label="닫기">닫기 ×</button></header><div class="wr-body"><aside class="wr-settings"><h3>CHANNEL MAPPING</h3><small id="wr-range">현재 차트 구간</small><div id="wr-mapping"></div><small id="wr-mapping-note">채널명과 저장 단위를 자동 기억합니다. DB 미매칭 채널은 흐린 글씨로 유지됩니다.</small><label class="wr-field">고도 위치 기준<select id="wr-alt"><option value="baro">공력 고도 · 절대값</option><option value="radar">Radar Alt · 가상 지형 상대</option></select></label><label class="wr-field">가상 지면 기준 (m)<input id="wr-datum" type="number" value="0" step="any"></label><label class="wr-field">최대 보간 간격 (s)<input id="wr-gap" type="number" min="0" step="any" placeholder="자동 · 채널별 3× 중앙 간격"></label><button class="wr-primary" id="wr-load" type="button">현재 구간 불러오기</button><small class="wr-warn">가상 지형 · 실제 지형/장애물/AGL 판정 금지. AHRS: deg/rad, NED 기준 true yaw, +roll 우측 하강, +pitch 기수 상승. CG*는 모델 기준점이며 실측 CG/레버암 미보정.</small></aside><section class="wr-stage"><div class="wr-metrics" id="wr-metrics"></div><div class="wr-controls" id="wr-views"><button data-view="all" aria-pressed="true">3 Views</button><button data-view="quarter" aria-pressed="false">Quarter</button><button data-view="top" aria-pressed="false">Top</button><button data-view="side" aria-pressed="false">Side</button><button id="wr-follow" aria-pressed="false" title="Top/Side도 CG를 따라갑니다">Follow all</button><button id="wr-overview" aria-pressed="false" title="쿼터뷰 전체 경로 표시">Quarter overview</button><label class="wr-zoom">Zoom <input id="wr-zoom" type="range" min="-1" max="4" value="0" step=".1" aria-label="Logarithmic zoom"><output id="wr-zoom-value">1.0×</output></label><button id="wr-zoom-reset" title="기본 줌">Reset zoom</button></div><div class="wr-ghost-controls"><label><input id="wr-ghost" type="checkbox"> Ghost Aircraft</label><label>간격 (s)<input id="wr-ghost-interval" type="number" min="0.1" max="300" step="0.1" value="2" disabled></label><label>유지 (s)<input id="wr-ghost-duration" type="number" min="0.1" max="300" step="0.1" value="10" disabled></label><small id="wr-ghost-note">원본 시간 기준 · 최대 16개</small></div><div class="wr-views" id="wr-grid"><div class="wr-view" data-camera="quarter"><span class="wr-view-title">QUARTER · PERSPECTIVE</span><canvas></canvas></div><div class="wr-view" data-camera="top"><span class="wr-view-title">TOP · NORTH UP</span><canvas></canvas></div><div class="wr-view" data-camera="side"><span class="wr-view-title">SIDE · EAST / UP</span><canvas></canvas></div></div><div class="wr-controls"><button id="wr-play" disabled>▶ Play</button><button id="wr-reset" disabled>↺</button><input id="wr-seek" type="range" min="0" max="1" value="0" step="any" aria-label="재생 위치" disabled><strong id="wr-time">—</strong><div id="wr-speeds" class="wr-controls"><button data-rate="1" aria-pressed="true">×1</button><button data-rate="2" aria-pressed="false">×2</button><button data-rate="4" aria-pressed="false">×4</button><button data-rate="8" aria-pressed="false">×8</button></div></div><div class="wr-replay-legend"><small>● Red: CG / trail · X forward · Y right · Z down · aircraft enlarged as needed</small><small id="wr-rpm-legend" hidden><i class="wr-rpm-dot low"></i> RPM &lt; 90% <i class="wr-rpm-dot normal"></i> 90–101% <i class="wr-rpm-dot high"></i> &gt; 101% (120% 포화) · 표시용 기준</small></div><div class="wr-status" id="wr-status" role="status"></div></section></div>';
 document.body.append(dialog);
 const fields=[['lat','Latitude','deg','rad'],['lon','Longitude','deg','rad'],['roll','Roll / Bank','deg','rad'],['pitch','Pitch','deg','rad'],['yaw','Yaw / Heading','deg','rad'],['baro','Barometric Alt','ft','m'],['radar','Radar Alt','ft','m'],['speed','Speed','kt','m/s','km/h'],['rpm','Rotor RPM','%']];
-let channels=[],channelSet=null,epoch=null,token='',range=null,data=null,scene=null,elapsed=0,rate=1,playing=false,raf=0,lastTick=0,follow=false,loadVersion=0,controller=null;
+let channels=[],channelSet=null,epoch=null,token='',range=null,data=null,scene=null,elapsed=0,rate=1,playing=false,raf=0,lastTick=0,follow=false,quarterOverview=false,loadVersion=0,controller=null;
 const setStatus=s=>{$('wr-status').textContent=s;};
 const metricNames=fields.map(f=>f[0]),required=['lat','lon','roll','pitch','yaw','speed'];
 const storageKey='wavelab-flight-replay-mapping-v1';
@@ -162,7 +255,14 @@ function draw(){
  const rpm=rpmStyle(v?.rpm?.[i]);$('wr-value-rpm').dataset.rpmState=rpm.state;$('wr-rpm-legend').hidden=!data?.values?.rpm;
  $('wr-time').textContent=data?(data.range[0]+elapsed).toFixed(3)+' s / +'+elapsed.toFixed(2)+' s':'—';
  $('wr-seek').value=String(elapsed);
- for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,Number($('wr-zoom').value));
+ const zoom=2**Number($('wr-zoom').value);$('wr-zoom-value').textContent=zoom.toFixed(1)+'×';
+ const interval=$('wr-ghost-interval').valueAsNumber,duration=$('wr-ghost-duration').valueAsNumber;
+ const enabled=$('wr-ghost').checked,valid=Number.isFinite(interval)&&Number.isFinite(duration)&&interval>=.1&&duration>=interval&&interval<=300&&duration<=300;
+ const ghosts=enabled&&valid&&data?ghostFrames(data,i,interval,duration):[];
+ const note=$('wr-ghost-note');note.textContent=!enabled?'원본 시간 기준 · 최대 16개':!valid?'0.1–300 s · 유지 ≥ 간격':Math.floor(duration/interval)>MAX_GHOSTS?'최근 '+MAX_GHOSTS+'개만 표시 · '+ghosts.length+'개 유효':ghosts.length+'개 표시 · 원본 시간 기준';
+ if(enabled&&valid&&data&&interval<1/data.frame_rate)note.textContent+=' · 간격 < 재생 데이터 해상도';
+ note.classList.toggle('wr-warn',enabled&&(!valid||!!(data&&interval<1/data.frame_rate)));
+ for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,ghosts});
 }
 function tick(now){if(!playing||!data||!dialog.open)return;const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0])draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=(data.range[0]+elapsed).toFixed(3)+' s / +'+elapsed.toFixed(2)+' s';}if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}
 function clear(){stop();data=null;scene=null;elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
@@ -194,5 +294,9 @@ $('wr-seek').oninput=()=>{elapsed=Number($('wr-seek').value);lastTick=performanc
 $('wr-speeds').onclick=e=>{const b=e.target.closest('[data-rate]');if(!b)return;rate=Number(b.dataset.rate);lastTick=performance.now();for(const n of $('wr-speeds').querySelectorAll('button'))n.setAttribute('aria-pressed',String(n===b));};
 $('wr-views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b)return;const mode=b.dataset.view;for(const n of $('wr-views').querySelectorAll('[data-view]'))n.setAttribute('aria-pressed',String(n===b));$('wr-grid').classList.toggle('single',mode!=='all');for(const n of $('wr-grid').querySelectorAll('.wr-view'))n.hidden=mode!=='all'&&n.dataset.camera!==mode;draw();};
 $('wr-follow').onclick=()=>{follow=!follow;$('wr-follow').setAttribute('aria-pressed',String(follow));draw();};$('wr-zoom').oninput=draw;
+$('wr-overview').onclick=()=>{quarterOverview=!quarterOverview;$('wr-overview').setAttribute('aria-pressed',String(quarterOverview));draw();};
+$('wr-zoom-reset').onclick=()=>{$('wr-zoom').value='0';draw();};
+$('wr-ghost').onchange=()=>{for(const id of ['wr-ghost-interval','wr-ghost-duration'])$(id).disabled=!$('wr-ghost').checked;draw();};
+for(const id of ['wr-ghost-interval','wr-ghost-duration'])$(id).oninput=draw;
 if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(dialog.open&&!playing)draw();}).observe($('wr-grid'));else root.addEventListener('resize',draw);
 })(typeof globalThis!=='undefined'?globalThis:this);
