@@ -85,7 +85,7 @@ class MRLTests(unittest.TestCase):
     def test_first_separator_equivalence_default_and_opt_out(self):
         rows=[entry('AHRS-ROLL','roll'),entry('ENG-NR_RAW','rotor'),entry('NOSE_GEAR','gear')]
         names=['AHRS_ROLL_DEG','ENG_NR_RAW_PCT','NOSE-GEAR','ENG_NR-RAW_PCT','AHRS_ROLL']
-        matched,ambiguous,unmatched=match_descriptions(names,rows)
+        matched,ambiguous,unmatched=match_descriptions(names,rows,True,False)
         self.assertEqual(matched,{'AHRS_ROLL_DEG':'roll','ENG_NR_RAW_PCT':'rotor','NOSE-GEAR':'gear','AHRS_ROLL':'roll'})
         self.assertEqual(ambiguous,[])
         self.assertEqual(unmatched,['ENG_NR-RAW_PCT'])
@@ -125,6 +125,24 @@ class MRLTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT parameter_name,description FROM parameter_config').fetchone(),('AHRS_ROLL_DEG','roll'))
             with self.assertRaises(ValueError):
                 review_file(p,rows,'false')
+
+    def test_multiple_separator_equivalence_and_collision(self):
+        from backend.mrl import review_matches
+        rows=[entry('SMFD-FDR_17-05','wanted')]
+        names=['SMFD_FDR_17_05','SMFD_FDR_17_05_DEG','SMFD_FDR_17_06']
+        matched,ambiguous,unmatched=match_descriptions(names,rows)
+        self.assertEqual(matched,{names[0]:'wanted',names[1]:'wanted'})
+        self.assertEqual(ambiguous,[])
+        self.assertEqual(unmatched,[names[2]])
+        self.assertEqual(match_descriptions(names,rows,True,False)[0],{})
+        self.assertEqual(match_descriptions(names,rows,False)[0],{})
+        rows.append(entry('SMFD_FDR-17_05','other'))
+        r=review_matches(names,rows)
+        self.assertIn(names[0],r['ambiguous'])
+        self.assertEqual(r['ambiguous_indices'],[0,1])
+        rows.append(entry(names[0],'exact'))
+        self.assertEqual(match_descriptions(names,rows)[0][names[0]],'exact')
+        self.assertEqual(match_descriptions(names,rows)[0][names[1]],'exact')
 
     def test_invalid_json(self):
         for rows in ({},[entry('','desc')],[{'Param Code':'A','Description':None}]):
