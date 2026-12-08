@@ -125,4 +125,108 @@ class FlightReview(unittest.TestCase):
             self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],confirmed=True)).status_code,400)
 
 
+
+class ManeuverTemplates(unittest.TestCase):
+    def make(self,kind,mapping,data,criteria=None,conditions=None):
+        p=dict(title='synthetic maneuver',points=[dict(id='M1',conditions=conditions or [],maneuver=dict(type=kind,mapping=mapping,extra=[],criteria=criteria or {}))])
+        return f.review(f.normalize_card(p,data),data,[],0,20)
+    def test_pull_raw_peak_and_target_outside(self):
+        t=np.arange(0,20.001,.02)
+        y=1+np.maximum(0,1-np.abs(t-10)/2)
+        y[np.argmin(abs(t-10.04))]=2.4
+        data={'NZ':(t,y)}
+        r=self.make('pull',{'nz':dict(channel='NZ',unit='g',sign=1)},data,dict(target_max=1.5))
+        c=r['points'][0]['candidates'][0]
+        self.assertEqual(c['criteria_status'],'outside_target')
+        self.assertAlmostEqual(c['raw_peak']['max'],2.4)
+        self.assertAlmostEqual(c['anchor'],10,delta=.2)
+    def test_hover_and_gap(self):
+        t=np.arange(0,20.001,.1);v=np.zeros_like(t);v[(t>8)&(t<12)]=np.nan
+        data={'GS':(t,v),'VS':(t,v),'AGL':(t,np.full_like(t,20))}
+        m={r:dict(channel=r.upper(),unit='m' if r=='agl' else 'm/s',sign=1) for r in ('gs','vs','agl')}
+        r=self.make('hover',m,data)
+        self.assertEqual(len(r['points'][0]['candidates']),2)
+        self.assertTrue(r['incomplete'])
+    def test_doublet(self):
+        t=np.arange(0,20.001,.1);x=np.zeros_like(t);x[(t>=5)&(t<6)]=10;x[(t>=6)&(t<7)]=-10
+        r=self.make('doublet_pitch',{'control':dict(channel='C',unit='raw',sign=1)},{'C':(t,x)})
+        self.assertEqual(len(r['points'][0]['candidates']),1)
+    def test_turn_heading_wrap(self):
+        t=np.arange(0,20.001,.1);b=np.where((t>=5)&(t<=15),30,0);h=(350+np.clip(t-5,0,10)*4)%360
+        r=self.make('turn',{'bank':dict(channel='B',unit='deg',sign=1),'heading':dict(channel='H',unit='deg',sign=1)},{'B':(t,b),'H':(t,h)})
+        self.assertEqual(len(r['points'][0]['candidates']),1)
+        self.assertAlmostEqual(r['points'][0]['candidates'][0]['metric'],30)
+    def test_require_mapping(self):
+        with self.assertRaises(ValueError):
+            self.make('hover',{}, {'X':(np.arange(21),np.zeros(21))})
+
+    def test_native_peak_between_detector_ticks(self):
+        t=np.arange(0,20.001,.001);y=np.zeros_like(t);y[5023]=17.
+        r=self.make('peak_max',{'signal':dict(channel='X',unit='raw',sign=1)},{'X':(t,y)})
+        c=r['points'][0]['candidates'][0]
+        self.assertAlmostEqual(c['anchor'],5.023)
+        self.assertEqual(c['metric'],17.)
+        self.assertEqual(c['raw_peak']['max'],17.)
+    def test_stall_approach_is_not_actual_stall(self):
+        t=np.arange(0,20.001,.1);speed=40-np.clip(t-5,0,5);aoa=4+np.clip(t-5,0,5)
+        r=self.make('stall_approach',{'speed':dict(channel='S',unit='m/s',sign=1),'aoa':dict(channel='A',unit='deg',sign=1)},{'S':(t,speed),'A':(t,aoa)})
+        self.assertTrue(r['points'][0]['candidates'])
+        self.assertEqual(r['points'][0]['candidates'][0]['criteria_status'],'heuristic')
+    def test_steady_extra_condition_splits_long_segment(self):
+        t=np.arange(0,20.001,.1);s=np.full_like(t,50.);v=np.zeros_like(t);b=np.zeros_like(t)
+        alt=np.where((t>=6)&(t<=14),1000.,2000.)
+        data={'S':(t,s),'V':(t,v),'B':(t,b),'ALT':(t,alt)}
+        m={'speed':dict(channel='S',unit='m/s',sign=1),'vs':dict(channel='V',unit='m/s',sign=1),'bank':dict(channel='B',unit='deg',sign=1)}
+        r=self.make('level',m,data,conditions=[cond('ALT',950,1050)])
+        cs=r['points'][0]['candidates']
+        self.assertEqual(len(cs),1)
+        self.assertGreaterEqual(cs[0]['start'],6.)
+        self.assertLessEqual(cs[0]['end'],14.)
+    def test_pull_flat_top_keeps_single_candidate(self):
+        t=np.arange(0,20.001,.1);y=np.ones_like(t)
+        y[(t>=7)&(t<=10)]=2.
+        r=self.make('pull',{'nz':dict(channel='NZ',unit='g',sign=1)},{'NZ':(t,y)})
+        self.assertEqual(len(r['points'][0]['candidates']),1)
+        self.assertEqual(r['points'][0]['candidates'][0]['metric'],2.)
+    def test_signed_nz_local_baseline_and_buildup(self):
+        t=np.arange(0,30.001,.02);y=np.full_like(t,1.4)
+        for center,amp in [(5,.10),(12,.25),(19,.25),(26,.6)]:
+            y+=amp*np.maximum(0,1-np.abs(t-center)/1.5)
+        spec=dict(type='pull',mapping={'nz':dict(channel='Z',unit='m/s²',sign=-1)},extra=[],criteria={},
+                  baseline='local',buildup=dict(enabled=True,levels='0.1,0.25,0.6'),profile=dict(cert='part29a',name='test'))
+        data={'Z':(t,-9.80665*y)}
+        card=f.normalize_card(dict(title='buildup',points=[dict(id='M1',conditions=[],maneuver=spec)]),data)
+        r=f.review(card,data,[],0,30);cs=r['points'][0]['candidates']
+        self.assertEqual(len(cs),4)
+        self.assertEqual([c['buildup']['stage'] for c in cs],[1,2,2,3])
+        self.assertEqual([c['buildup']['attempt'] for c in cs],[1,1,2,1])
+        self.assertAlmostEqual(cs[-1]['normalized_nz']['max'],2.,places=5)
+        self.assertAlmostEqual(cs[-1]['baseline_nz'],1.4,delta=.06)
+        self.assertLess(cs[-1]['raw_peak']['min'],0)
+    def test_buildup_gap_direction_and_decrease(self):
+        from backend import maneuver_review as m
+        spec=m.normalize(dict(type='turn',mapping={'bank':dict(channel='B',unit='deg',sign=1),'heading':dict(channel='H',unit='deg',sign=1)},criteria={},extra=[],buildup=dict(enabled=True)),['B','H'])
+        cs=[dict(trigger=i*5,recovery=i*5+1,anchor=i*5+.5,segment=seg,direction=direction,strength=v) for i,(seg,direction,v) in enumerate([(0,1,10),(0,1,20),(0,1,15),(0,-1,30),(100,-1,40)])]
+        m.annotate_buildup(spec,cs)
+        self.assertEqual([c['buildup']['series'] for c in cs],[1,1,2,3,4])
+    def test_certification_profile_defaults_and_overrides(self):
+        from backend import maneuver_review as m
+        spec=m.normalize(dict(type='stall_approach',mapping={'speed':dict(channel='S',unit='kt',sign=1),'aoa':dict(channel='A',unit='deg',sign=1)},criteria={},extra=[],profile=dict(cert='part25',speed_basis='CAS')),['S','A'])
+        self.assertEqual(m.effective_defaults(spec)['amplitude'],.1)
+        spec['criteria']['amplitude']=.4
+        self.assertEqual(m.effective_defaults(spec)['amplitude'],.4)
+    def test_absolute_push_buildup_targets(self):
+        from backend import maneuver_review as m
+        spec=m.normalize(dict(type='push',mapping={'nz':dict(channel='Z',unit='g',sign=1)},criteria={},extra=[],
+                              buildup=dict(enabled=True,levels='0.8,0.5,0.2',level_basis='absolute_nz')),['Z'])
+        cs=[dict(trigger=i*5,recovery=i*5+1,anchor=i*5+.5,segment=0,direction=-1,strength=1-x,metric=x) for i,x in enumerate([.8,.5,.2])]
+        m.annotate_buildup(spec,cs)
+        self.assertEqual([c['buildup']['planned_level'] for c in cs],[1,2,3])
+        self.assertTrue(all(c['buildup']['planned_match'] for c in cs))
+    def test_catalog_sync(self):
+        import json
+        from backend.maneuver_review import CATALOG
+        line=next(x for x in (Path(__file__).resolve().parents[1]/'static/js/flight-review.js').read_text(encoding='utf8').splitlines() if x.startswith('const MANEUVER_CATALOG='))
+        self.assertEqual(json.loads(line[len('const MANEUVER_CATALOG='):-1]),CATALOG)
+
 if __name__=='__main__':unittest.main()

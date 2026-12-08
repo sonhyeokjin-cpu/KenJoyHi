@@ -75,6 +75,33 @@ def main():
             page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='load')
             page.evaluate("document.querySelector('[data-tab=plot]').click();document.getElementById('flight-review-open').click()")
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('DB 채널 2개')")
+            page.locator('#fr-maneuver-start').click()
+            page.get_by_label('기동 템플릿',exact=True).select_option('pull')
+            assert page.get_by_text('필수 · 기동 인식',exact=True).is_visible()
+            assert page.get_by_text('기본 탐색 규칙',exact=False).is_visible()
+            page.get_by_label('Normal load factor Nz',exact=True).fill('IAS')
+            draft=json.loads(page.locator('#fr-json').input_value())
+            assert draft['points'][0]['maneuver']['type']=='pull'
+            assert draft['points'][0]['maneuver']['mapping']['nz']['channel']=='IAS'
+            assert draft['points'][0]['maneuver']['criteria']=={}
+            page.get_by_label('정상 수평비행 Nz 기준',exact=True).select_option('-1')
+            page.get_by_label('인증 / 기체 프로파일',exact=True).select_option('part29a')
+            page.get_by_label('기종 프로파일 이름',exact=True).fill('Synthetic rotorcraft')
+            page.get_by_text('인증기준 상세 및 프로파일 저장',exact=True).click()
+            page.get_by_role('button',name='현재 매핑 저장',exact=True).click()
+            page.get_by_label('정상 수평비행 Nz 기준',exact=True).select_option('1')
+            page.get_by_role('button',name='저장 매핑 불러오기',exact=True).click()
+            assert page.get_by_label('정상 수평비행 Nz 기준',exact=True).input_value()=='-1'
+            page.get_by_text('Build-up · 반복/점증 기동 탐색',exact=True).click()
+            page.get_by_label('빌드업 탐색',exact=True).check()
+            page.get_by_label('계획값 비교 기준',exact=True).select_option('absolute_nz')
+            page.get_by_label('계획 단계값 · Nz (g)',exact=True).fill('1.2,1.5,2.0')
+            draft=json.loads(page.locator('#fr-json').input_value())
+            assert draft['points'][0]['maneuver']['profile']['cert']=='part29a'
+            assert draft['points'][0]['maneuver']['mapping']['nz']['sign']==-1
+            assert draft['points'][0]['maneuver']['buildup']['levels']=='1.2,1.5,2.0'
+            assert draft['points'][0]['maneuver']['buildup']['level_basis']=='absolute_nz'
+            page.locator('[data-fr-step=source]').click()
             page.locator('#fr-source').fill('TP1: IAS 98~102 kt, 5초 유지, TQ 100% 초과 검토')
             page.locator('#fr-extract').click()
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('AI 초안 생성 완료')")
