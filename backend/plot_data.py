@@ -40,6 +40,24 @@ class PlotData:
             return []
         return [row[0] for row in conn.execute('SELECT name FROM parameters ORDER BY name')]
 
+    def channel_descriptions(self):
+        """Exact DB channel names and optional MRL descriptions, read-only."""
+        conn = self._connection()
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('parameters','parameter_config')")}
+        if tables != {'parameters', 'parameter_config'}:
+            return {}
+        columns = {r[1] for r in conn.execute('PRAGMA table_info(parameter_config)')}
+        if not {'parameter_name', 'description'} <= columns:
+            return {}
+        result = {}
+        for name, description in conn.execute(
+            'SELECT p.name, c.description FROM parameters p JOIN parameter_config c '
+            'ON p.name = c.parameter_name WHERE c.description IS NOT NULL ORDER BY p.name'
+        ):
+            if isinstance(description, str) and description.strip():
+                result[name] = description
+        return result
+
     def channel(self, name, start=None, end=None):
         """Independent original float64 time and value arrays; no resampling."""
         if not isinstance(name, str) or not name:

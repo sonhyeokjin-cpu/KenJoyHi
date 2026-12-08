@@ -146,7 +146,7 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
             return jsonify(error='Another dataset operation is running'),409
         try:
             with PlotData(db_path) as source:
-                return jsonify(channels=source.channels(),token=token,epoch=epoch())
+                return jsonify(channels=source.channels(),descriptions=source.channel_descriptions(),token=token,epoch=epoch())
         except (ValueError,OSError) as e:
             return jsonify(error=str(e)),400
         finally:

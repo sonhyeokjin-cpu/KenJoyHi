@@ -127,3 +127,19 @@ def test_color_channel_does_not_change_mapped_unit_or_pose():
     r=replay_payload(Empty(),p)
     assert all(v is None for v in r['values']['color'])
     assert r['coverage']==1
+
+
+def test_exact_channel_descriptions_legacy_and_mrl(tmp_path):
+    import sqlite3
+    from backend.plot_data import PlotData
+    db=tmp_path/'metadata.db'
+    with sqlite3.connect(db) as c:
+        c.execute('CREATE TABLE parameters (name TEXT)')
+        c.executemany('INSERT INTO parameters VALUES (?)',[('A-B',),('A_B',),('NO-DESC',)])
+    with PlotData(db) as source:
+        assert source.channel_descriptions()=={}
+    with sqlite3.connect(db) as c:
+        c.execute('CREATE TABLE parameter_config (parameter_name TEXT, description TEXT)')
+        c.executemany('INSERT INTO parameter_config VALUES (?,?)',[('A-B','Main rotor speed'),('A_B','Different channel'),('NO-DESC',' '),('ABSENT','stale')])
+    with PlotData(db) as source:
+        assert source.channel_descriptions()=={'A-B':'Main rotor speed','A_B':'Different channel'}

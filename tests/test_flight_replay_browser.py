@@ -17,7 +17,7 @@ def main():
             requests=[]
             def mock(route):
                 if route.request.url.endswith('/channels'):
-                    return route.fulfill(json=dict(channels=available,epoch=1,token='demo'))
+                    return route.fulfill(json=dict(channels=available,descriptions={'lat':'GPS latitude','rpm':'Main rotor speed','TEST-COLOR':'Test engineering torque'},epoch=1,token='demo'))
                 body=route.request.post_data_json
                 requests.append(body)
                 assert body['start']==2 and body['end']==6
@@ -46,6 +46,16 @@ def main():
             page.locator('#wl-group-more').click()
             page.locator('.wl-command-menu').get_by_role('button',name='Flight Replay',exact=False).first.click()
             page.wait_for_function("!document.getElementById('wr-load').disabled")
+            assert page.locator('#wr-ghost-interval').input_value()=='0.2'
+            assert page.locator('#wr-ghost-duration').input_value()=='3'
+            assert page.locator('#wr-aircraft option').all_text_contents()==['회전익','고정익']
+            page.locator('#wr-lat').fill('GPS latitude')
+            assert page.locator('#wr-channel-picker [role=option]').count()==1
+            assert page.locator('#wr-channel-picker [role=option]').inner_text()=='lat\nGPS latitude'
+            page.locator('#wr-lat').press('ArrowDown')
+            page.locator('#wr-lat').press('Enter')
+            assert page.locator('#wr-lat').input_value()=='lat'
+            assert page.locator('#wr-desc-lat').inner_text()=='GPS latitude'
             for name in names:page.locator('#wr-'+name).fill(name)
             page.locator('#wr-unit-speed').select_option('m/s')
             page.locator('#wr-load').click()
@@ -120,7 +130,10 @@ def main():
             page.locator('[data-view=all]').click()
             assert page.locator('#wr-grid canvas:visible').count()==3
             page.locator('#wr-color-mode').select_option('custom')
-            page.locator('#wr-color-channel').fill('TEST-COLOR')
+            page.locator('#wr-color-channel').fill('engineering torque')
+            page.locator('#wr-channel-picker [role=option]').click()
+            assert page.locator('#wr-color-channel').input_value()=='TEST-COLOR'
+            assert page.locator('#wr-desc-color').inner_text()=='Test engineering torque'
             page.locator('#wr-color-reload').click()
             page.wait_for_function("!document.getElementById('wr-play').disabled")
             assert requests[-1]['channels']['color']=={'name':'TEST-COLOR','unit':'raw'}

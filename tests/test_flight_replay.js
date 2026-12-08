@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle}=require('../static/js/flight-replay.js');
+const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations}=require('../static/js/flight-replay.js');
 function near(a,b){assert(a.every((v,i)=>Math.abs(v-b[i])<1e-8),JSON.stringify(a));}
 near(bodyToWorld([1,0,0],0,0,0),[0,1,0]);
 near(bodyToWorld([1,0,0],0,0,90),[1,0,0]);
@@ -116,3 +116,19 @@ assert.equal(aircraftColorStyle('custom','fixed',{color:[-5]},0,{loaded:false,st
 assert.deepEqual(aircraftColorStyle('custom','fixed',{color:[-5]},0,{loaded:true,stops,colors}).color,[0,128,128]);
 assert.equal(aircraftColorStyle('off','rotary',{rpm:[120]},0,{}).mix,0);
 console.log('custom color mapping OK');
+
+const sections=[[-2,.1,-1,1],[0,2,-2,2],[2,.2,-.3,.4],[4,0,0,0]];
+const fine=smoothStations(sections,3);
+assert.equal(fine.length,10);
+sections.forEach((p,i)=>near(fine[i*3],p));
+for(let i=0;i<sections.length-1;i++)for(let j=0;j<3;j++)for(let k=1;k<4;k++){
+ const v=fine[i*3+j][k];assert(v>=Math.min(sections[i][k],sections[i+1][k])&&v<=Math.max(sections[i][k],sections[i+1][k]));
+}
+for(const m of [heli,jet]){
+ assert(m.faces.length>350&&m.faces.length<2000);
+ assert(m.ghostLines.length>100&&m.ghostLines.length<1200);
+ assert(m.ghostLines.every(e=>[...e.a,...e.b].every(Number.isFinite)));
+}
+const dense={time:Array.from({length:151},(_,i)=>i/30),valid:Array(151).fill(true)};
+assert.equal(ghostFrames(dense,150,.2,3).length,15);
+console.log('smooth loft and 0.2 s ghost defaults OK');
