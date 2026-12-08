@@ -13,7 +13,7 @@ def main():
             page=browser.new_page(viewport={'width':1600,'height':1000},reduced_motion='reduce')
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             names=['lat','lon','roll','pitch','yaw','baro','radar','speed','rpm']
-            available=names.copy()
+            available=names.copy()+['TEST-COLOR']
             requests=[]
             def mock(route):
                 if route.request.url.endswith('/channels'):
@@ -28,6 +28,7 @@ def main():
                     baro=[300,301,None,303,304],radar=[100,101,None,103,104],speed=[50,51,None,53,54],rpm=[80,100,None,110,120])
                 if 'rpm' not in body['channels']:values.pop('rpm')
                 if 'radar' not in body['channels']:values.pop('radar')
+                if 'color' in body['channels']:values['color']=[-10,25,None,75,120]
                 return route.fulfill(json=dict(time=t,values=values,valid=[True,True,False,True,True],
                     frame_rate=1,altitude_source='baro',range=[2,6],coverage=.8))
             page.route('**/api/flight-replay/**',mock)
@@ -53,6 +54,9 @@ def main():
             assert page.locator('#wr-grid canvas:visible').count()==3
             quarter=page.locator('[data-camera=quarter] canvas')
             assert quarter.get_attribute('data-camera-mode')=='perspective-follow'
+            assert page.locator('#wr-follow').get_attribute('aria-pressed')=='true'
+            assert page.locator('[data-camera=top] canvas').get_attribute('data-camera-mode')=='ortho-follow'
+            assert page.locator('[data-camera=side] canvas').get_attribute('data-camera-mode')=='ortho-follow'
             assert int(quarter.get_attribute('data-aircraft-pixels'))>=100
             assert quarter.get_attribute('data-airframe-length')=='15'
             assert quarter.get_attribute('data-model-scale')=='1'
@@ -108,9 +112,34 @@ def main():
             assert requests[0]['channels']['rpm']['unit']=='%'
             assert page.locator('#wr-value-rpm').inner_text()=='80.00 %'
             assert page.locator('#wr-value-rpm').get_attribute('data-rpm-state')=='low'
-            page.locator('[data-view=top]').click()
-            assert page.locator('#wr-grid canvas:visible').count()==1
+            for view in ['quarter','top','side']:
+                page.locator('[data-view='+view+']').click()
+                assert page.locator('#wr-grid canvas:visible').count()==1
+                assert page.locator('[data-view='+view+']').get_attribute('aria-pressed')=='true'
+                assert page.locator('[data-camera='+view+'] canvas').is_visible()
             page.locator('[data-view=all]').click()
+            assert page.locator('#wr-grid canvas:visible').count()==3
+            page.locator('#wr-color-mode').select_option('custom')
+            page.locator('#wr-color-channel').fill('TEST-COLOR')
+            page.locator('#wr-color-reload').click()
+            page.wait_for_function("!document.getElementById('wr-play').disabled")
+            assert requests[-1]['channels']['color']=={'name':'TEST-COLOR','unit':'raw'}
+            assert quarter.get_attribute('data-color-rgb')=='57,136,245'
+            before=len(requests)
+            page.locator('#wr-color-low').fill('-20')
+            page.locator('#wr-color-mid').fill('0')
+            page.locator('#wr-color-high').fill('100')
+            page.locator('#wr-color-low-pick').evaluate("(e)=>{e.value='#0000ff';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            page.locator('#wr-color-mid-pick').evaluate("(e)=>{e.value='#00ff00';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            assert quarter.get_attribute('data-color-rgb')=='0,128,128'
+            page.locator('#wr-aircraft').select_option('fixed')
+            assert quarter.get_attribute('data-color-rgb')=='0,128,128'
+            page.locator('#wr-seek').evaluate("(e)=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            assert quarter.get_attribute('data-color-state')=='unavailable'
+            page.locator('#wr-aircraft').select_option('rotary')
+            page.locator('#wr-color-mode').select_option('rpm')
+            assert len(requests)==before
+            page.locator('#wr-reset').click()
             page.locator('#wr-seek').evaluate("(e)=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             assert page.locator('#wr-value-lat').inner_text()=='—'
             assert page.locator('#wr-value-rpm').get_attribute('data-rpm-state')=='unavailable'

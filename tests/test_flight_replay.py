@@ -88,3 +88,42 @@ def test_replay_reports_hidden_gap():
     r=replay_payload(GpsGap(),p)
     assert any(r['break_before'])
     assert len(r['break_before'])==len(r['time'])
+
+
+def test_arbitrary_color_channel_raw_signed_and_optional():
+    class ColorSource(Source):
+        def channels(self): return super().channels()+['ENG-TORQUE_RAW']
+        def channel(self,n,start,end):
+            if n=='ENG-TORQUE_RAW':
+                return np.array([0.,5.,10.]),np.array([-20.,np.nan,100.])
+            return super().channel(n,start,end)
+    p=payload()
+    p['channels']['color']=dict(name='ENG-TORQUE_RAW',unit='raw')
+    r=replay_payload(ColorSource(),p)
+    assert r['values']['color'][0]==-20
+    assert r['values']['color'][-1]==100
+    assert r['values']['color'][150] is None
+    assert r['coverage']==1
+    p['channels']['color']['unit']='kt'
+    with pytest.raises(ValueError,match='color'):
+        replay_payload(ColorSource(),p)
+    p['channels']['color']=dict(name='ABSENT',unit='raw')
+    with pytest.raises(ValueError,match='color'):
+        replay_payload(ColorSource(),p)
+
+def test_color_channel_does_not_change_mapped_unit_or_pose():
+    p=payload()
+    p['channels']['color']=dict(name='speed',unit='raw')
+    r=replay_payload(Source(),p)
+    assert r['values']['color'][0]==100
+    assert r['values']['speed'][0]==pytest.approx(51.44444444444445)
+    assert r['coverage']==1
+    class Empty(Source):
+        def channel(self,n,start,end):
+            if n=='rpm':raise ValueError('No data in requested range: rpm')
+            return super().channel(n,start,end)
+    del p['channels']['rpm']
+    p['channels']['color']=dict(name='rpm',unit='raw')
+    r=replay_payload(Empty(),p)
+    assert all(v is None for v in r['values']['color'])
+    assert r['coverage']==1

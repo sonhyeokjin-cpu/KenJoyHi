@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal,aircraftFor}=require('../static/js/flight-replay.js');
+const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle}=require('../static/js/flight-replay.js');
 function near(a,b){assert(a.every((v,i)=>Math.abs(v-b[i])<1e-8),JSON.stringify(a));}
 near(bodyToWorld([1,0,0],0,0,0),[0,1,0]);
 near(bodyToWorld([1,0,0],0,0,90),[1,0,0]);
@@ -98,3 +98,21 @@ assert(Math.abs(orb.forward[0]-camera.forward[0])>.1);
 near(orb.screen(orb.camera(point)).slice(0,2),[400,240]);
 assert.equal(modelScaleFor(orb,'quarter',800,500,point,true,jet),1);
 console.log('aircraft mesh selection and orbit OK');
+
+const stops=[-10,0,30],colors=['#0000ff','#00ff00','#ff0000'];
+assert(validColorConfig(stops,colors));
+assert(!validColorConfig([0,0,100],colors));
+assert(!validColorConfig([0,NaN,100],colors));
+assert(!validColorConfig(stops,['bad','#00ff00','#ff0000']));
+assert.deepEqual(customColorStyle(-20,stops,colors).color,[0,0,255]);
+assert.deepEqual(customColorStyle(-5,stops,colors).color,[0,128,128]);
+assert.deepEqual(customColorStyle(0,stops,colors).color,[0,255,0]);
+assert.deepEqual(customColorStyle(15,stops,colors).color,[128,128,0]);
+assert.deepEqual(customColorStyle(50,stops,colors).color,[255,0,0]);
+assert.equal(customColorStyle(null,stops,colors).mix,0);
+assert.equal(customColorStyle(1,[0,0,100],colors).mix,0);
+assert.equal(aircraftColorStyle('rpm','fixed',{rpm:[120]},0,{}).mix,0);
+assert.equal(aircraftColorStyle('custom','fixed',{color:[-5]},0,{loaded:false,stops,colors}).mix,0);
+assert.deepEqual(aircraftColorStyle('custom','fixed',{color:[-5]},0,{loaded:true,stops,colors}).color,[0,128,128]);
+assert.equal(aircraftColorStyle('off','rotary',{rpm:[120]},0,{}).mix,0);
+console.log('custom color mapping OK');
