@@ -99,11 +99,25 @@ def main():
             assert page.locator('#wr-true-scale').is_checked()
             page.locator('#wr-aircraft').select_option('fixed')
             assert quarter.get_attribute('data-aircraft-kind')=='fixed'
-            assert quarter.get_attribute('data-model-source')=='procedural'
-            assert quarter.get_attribute('data-airframe-length')=='19'
+            assert quarter.get_attribute('data-model-source')=='KF21 OBJ'
+            assert quarter.get_attribute('data-airframe-length')=='16.9'
+            assert quarter.get_attribute('data-model-faces')=='5284'
+            assert quarter.get_attribute('data-model-opacity')=='0.75'
+            page.locator('#wr-options-summary').click()
+            page.locator('#wr-opacity').fill('40')
+            assert quarter.get_attribute('data-model-opacity')=='0.4'
+            assert page.locator('#wr-opacity-value').inner_text()=='40%'
+            page.locator('#wr-options-close').click()
             assert not page.locator('#wr-rpm-legend').is_visible()
             page.locator('#wr-wire').check()
+            assert quarter.get_attribute('data-model-opacity')=='0.045'
+            assert page.locator('#wr-opacity').is_disabled()
             page.locator('#wr-wire').uncheck()
+            assert quarter.get_attribute('data-model-opacity')=='0.4'
+            page.locator('#wr-options-summary').click()
+            page.locator('#wr-opacity-reset').click()
+            assert quarter.get_attribute('data-model-opacity')=='0.75'
+            page.locator('#wr-options-close').click()
             page.locator('#wr-aircraft').select_option('rotary')
             assert quarter.get_attribute('data-airframe-length')=='15'
             page.locator('#wr-settings-toggle').click()
