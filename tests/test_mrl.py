@@ -78,9 +78,53 @@ class MRLTests(unittest.TestCase):
 
     def test_review_duplicate_and_separator_candidates(self):
         from backend.mrl import review_matches
-        r=review_matches(['ROTOR_RPM','ROTOR-RPM','TEMP_DEG_C'],[entry('ROTOR–RPM','rotor'),entry('TEMP','temp'),entry('TEMP','temp 2')])
+        r=review_matches(['ROTOR_RPM','ROTOR-RPM','TEMP_DEG_C'],[entry('ROTOR–RPM','rotor'),entry('TEMP','temp'),entry('TEMP','temp 2')],False)
         self.assertEqual(r['duplicates'],[[1,2]])
         self.assertEqual({c['name'] for c in r['suggestions'][0]['candidates']},{'ROTOR_RPM','ROTOR-RPM'})
+
+    def test_first_separator_equivalence_default_and_opt_out(self):
+        rows=[entry('AHRS-ROLL','roll'),entry('ENG-NR_RAW','rotor'),entry('NOSE_GEAR','gear')]
+        names=['AHRS_ROLL_DEG','ENG_NR_RAW_PCT','NOSE-GEAR','ENG_NR-RAW_PCT','AHRS_ROLL']
+        matched,ambiguous,unmatched=match_descriptions(names,rows)
+        self.assertEqual(matched,{'AHRS_ROLL_DEG':'roll','ENG_NR_RAW_PCT':'rotor','NOSE-GEAR':'gear','AHRS_ROLL':'roll'})
+        self.assertEqual(ambiguous,[])
+        self.assertEqual(unmatched,['ENG_NR-RAW_PCT'])
+        self.assertEqual(match_descriptions(names,rows,False)[0],{})
+        self.assertEqual(match_descriptions(['AHRS_ROLL_DEG'],rows,False)[2],['AHRS_ROLL_DEG'])
+
+    def test_exact_wins_and_equivalent_collision_is_ambiguous(self):
+        from backend.mrl import review_matches
+        rows=[entry('ROTOR-RPM','dash'),entry('ROTOR_RPM','underscore'),entry('OTHER','ok')]
+        names=['ROTOR-RPM','ROTOR_RPM','ROTOR–RPM','ROTOR–RPM_PCT','ROTOR_RPM_PCT','OTHER']
+        matched,ambiguous,unmatched=match_descriptions(names,rows)
+        self.assertEqual(matched['ROTOR-RPM'],'dash')
+        self.assertEqual(matched['ROTOR_RPM'],'underscore')
+        self.assertEqual(matched['ROTOR_RPM_PCT'],'underscore')
+        self.assertEqual(ambiguous,['ROTOR–RPM','ROTOR–RPM_PCT'])
+        self.assertEqual(unmatched,[])
+        r=review_matches(names,rows)
+        self.assertEqual(r['ambiguous_indices'],[0,1])
+        self.assertEqual(r['issues'],[0,1])
+        self.assertEqual(r['ambiguous_candidates'][0]['indices'],[0,1])
+        self.assertEqual(r['matched'],len(matched))
+
+    def test_preview_apply_same_option(self):
+        from backend.mrl import review_file
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'db.sqlite'
+            with closing(sqlite3.connect(p)) as db,db:
+                db.execute('CREATE TABLE parameters (name TEXT)')
+                db.execute("INSERT INTO parameters VALUES ('AHRS_ROLL_DEG')")
+                db.execute("CREATE TABLE parameter_config (parameter_name TEXT,description TEXT,type TEXT)")
+            rows=[entry('AHRS-ROLL','roll')]
+            self.assertEqual(review_file(p,rows,False)['matched'],0)
+            self.assertEqual(apply_descriptions(p,rows,lambda:None,False)['matched'],0)
+            self.assertEqual(review_file(p,rows)['matched'],1)
+            self.assertEqual(apply_descriptions(p,rows,lambda:None)['matched'],1)
+            with closing(sqlite3.connect(p)) as db:
+                self.assertEqual(db.execute('SELECT parameter_name,description FROM parameter_config').fetchone(),('AHRS_ROLL_DEG','roll'))
+            with self.assertRaises(ValueError):
+                review_file(p,rows,'false')
 
     def test_invalid_json(self):
         for rows in ({},[entry('','desc')],[{'Param Code':'A','Description':None}]):

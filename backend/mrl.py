@@ -96,38 +96,71 @@ def convert_workbook(raw,mappings,keep_duplicates=False):
         wb.close()
 
 
-def match_descriptions(names,rows):
-    # Exact code, known compound suffix, then unique registered code prefix.
-    # Unknown compound units work without a hard-coded exhaustive unit list.
-    dictionary={}
+def first_separator_key(name):
+    """Only the first dash/underscore is equivalent; later punctuation stays exact."""
+    import re
+    return re.sub(r'[-‐‑‒–—−_]', '_', name.casefold(), count=1)
+
+
+def match_details(names, rows, first_separator_equivalent=True):
+    from collections import defaultdict
+    if type(first_separator_equivalent) is not bool:
+        raise ValueError('첫 구분자 동등 처리 옵션은 true/false여야 합니다.')
+    dictionary = {}
     for row in normalize_rows(rows):
-        key=row['Param Code'].casefold()
-        if key in dictionary and dictionary[key]!=row['Description']:
+        key = row['Param Code'].casefold()
+        if key in dictionary and dictionary[key] != row['Description']:
             raise ValueError('서로 다른 설명이 등록된 중복 코드: '+row['Param Code'])
-        dictionary[key]=row['Description']
-    matched={}; ambiguous=[]; unmatched=[]
-    for name in names:
-        key=name.casefold()
+        dictionary[key] = row['Description']
+    aliases = defaultdict(list)
+    if first_separator_equivalent:
+        for key in dictionary:
+            aliases[first_separator_key(key)].append(key)
+
+    def candidates(key):
+        # An actual exact match always wins over a separator alias.
         if key in dictionary:
-            matched[name]=dictionary[key];continue
-        parts=key.split('_')
-        choices=[('_'.join(parts[:i]),'_'.join(parts[i:]).upper()) for i in range(1,len(parts))
-                 if '_'.join(parts[:i]) in dictionary and all(parts[i:])]
-        known=[c for c,suffix in choices if suffix in COMPOUND_UNITS]
-        if len(known)==1:
-            matched[name]=dictionary[known[0]]
-        elif not known and len(choices)==1:
-            matched[name]=dictionary[choices[0][0]]
-        elif not known and parts[-1].upper() in SIMPLE_UNITS and '_'.join(parts[:-1]) in dictionary:
-            matched[name]=dictionary['_'.join(parts[:-1])]
-        elif choices:
-            ambiguous.append(name)
+            return [key]
+        if first_separator_equivalent:
+            return aliases.get(first_separator_key(key), [])
+        return []
+
+    matched, selected, ambiguous, unmatched = {}, {}, {}, []
+    for name in names:
+        key = name.casefold()
+        full = candidates(key)
+        if full:
+            chosen = full
+        else:
+            parts = key.split('_')
+            choices = [(c, '_'.join(parts[i:]).upper()) for i in range(1,len(parts))
+                       if all(parts[i:]) for c in candidates('_'.join(parts[:i]))]
+            known = [c for c,suffix in choices if suffix in COMPOUND_UNITS]
+            if known:
+                chosen = known
+            elif len(choices)==1:
+                chosen = [choices[0][0]]
+            elif parts[-1].upper() in SIMPLE_UNITS and len(parts)>1 and all(parts[-1:]) and candidates('_'.join(parts[:-1])):
+                chosen = candidates('_'.join(parts[:-1]))
+            else:
+                chosen = [c for c,_ in choices]
+        chosen = list(dict.fromkeys(chosen))
+        if len(chosen)==1:
+            selected[name]=chosen[0]
+            matched[name]=dictionary[chosen[0]]
+        elif chosen:
+            ambiguous[name]=chosen
         else:
             unmatched.append(name)
-    return matched,ambiguous,unmatched
+    return matched, selected, ambiguous, unmatched
 
 
-def apply_descriptions(path,rows,ensure_config):
+def match_descriptions(names,rows,first_separator_equivalent=True):
+    matched,_,ambiguous,unmatched=match_details(names,rows,first_separator_equivalent)
+    return matched,list(ambiguous),unmatched
+
+
+def apply_descriptions(path,rows,ensure_config,first_separator_equivalent=True):
     if not Path(path).is_file():
         raise ValueError('먼저 데이터를 불러오세요.')
     # Validate all entries before schema preparation or updates.
@@ -137,7 +170,7 @@ def apply_descriptions(path,rows,ensure_config):
         names=[r[0] for r in conn.execute('SELECT name FROM parameters')]
     if not names:
         raise ValueError('먼저 데이터를 불러오세요.')
-    matched,ambiguous,unmatched=match_descriptions(names,rows)
+    matched,ambiguous,unmatched=match_descriptions(names,rows,first_separator_equivalent)
     ensure_config()
     with closing(sqlite3.connect(path)) as conn,conn:
         conn.execute('BEGIN IMMEDIATE')
@@ -148,7 +181,7 @@ def apply_descriptions(path,rows,ensure_config):
     return dict(matched=len(matched),ambiguous=ambiguous,unmatched=unmatched,total=len(names))
 
 
-def review_matches(names,rows):
+def review_matches(names,rows,first_separator_equivalent=True):
     """Read-only preview. Suggestions never mutate source labels or apply implicitly."""
     from collections import defaultdict
     from difflib import SequenceMatcher
@@ -158,7 +191,8 @@ def review_matches(names,rows):
     for i,r in enumerate(rows):grouped[r['Param Code'].casefold()].append(i)
     duplicates=[ids for ids in grouped.values() if len(ids)>1]
     unique=[rows[ids[0]] for ids in grouped.values()]
-    matched,ambiguous,unmatched=match_descriptions(names,unique)
+    matched,selected,ambiguous_map,unmatched=match_details(names,unique,first_separator_equivalent)
+    ambiguous=list(ambiguous_map)
     # A conflicting group is never presented as an authoritative match.
     canonical=lambda s:re.sub(r'[-‐‑‒–—−_]+','_',s.casefold())
     by_key=defaultdict(list);by_prefix=defaultdict(list)
@@ -178,30 +212,25 @@ def review_matches(names,rows):
         return [dict(name=n,score=round(s,3)) for s,n in ranked[:5] if s>=.6]
     # Show candidate rows for unmatched/ambiguous source codes only, with paging
     # performed by the client. Cap returned suggestions explicitly.
-    used=set()
-    dictionary={r['Param Code'].casefold():r['Description'] for r in unique}
-    for n in matched:
-        key=n.casefold()
-        if key in dictionary:used.add(key);continue
-        parts=key.split('_')
-        # Include possible prefixes for display; ambiguities remain visible below.
-        for i in range(1,len(parts)):
-            k='_'.join(parts[:i])
-            if k in dictionary and dictionary[k]==matched[n]:used.add(k)
+    used=set(selected.values())
     ambiguous_candidates=[]
-    for name in ambiguous[:2000]:
-        parts=name.casefold().split('_')
-        ids=[i for k in range(1,len(parts)) for i in grouped.get('_'.join(parts[:k]),())]
-        ambiguous_candidates.append(dict(channel=name,indices=ids[:20]))
-    issues=[i for i,r in enumerate(rows) if r['Param Code'].casefold() not in used]
+    ambiguous_indices=set()
+    for name,keys in ambiguous_map.items():
+        ids=[i for key in keys for i in grouped.get(key,())]
+        ambiguous_indices.update(ids)
+        if len(ambiguous_candidates)<2000:
+            ambiguous_candidates.append(dict(channel=name,indices=ids[:20]))
+    issues=[i for i,r in enumerate(rows) if r['Param Code'].casefold() not in used or i in ambiguous_indices]
+    # Ambiguous rows come first even if a candidate code also matched another channel.
+    issues.sort(key=lambda i:(i not in ambiguous_indices,i))
     suggestions=[dict(index=i,candidates=suggest(rows[i]['Param Code'])) for i in issues[:2000]]
     return dict(duplicates=duplicates,matched=len(matched),total=len(names),ambiguous=ambiguous,
-                unmatched=unmatched,issues=issues,suggestions=suggestions,suggestion_limit=2000,ambiguous_candidates=ambiguous_candidates)
+                unmatched=unmatched,issues=issues,suggestions=suggestions,suggestion_limit=2000,ambiguous_candidates=ambiguous_candidates,ambiguous_indices=sorted(ambiguous_indices),first_separator_equivalent=first_separator_equivalent)
 
 
-def review_file(path,rows):
-    if not Path(path).is_file():return review_matches([],rows)
+def review_file(path,rows,first_separator_equivalent=True):
+    if not Path(path).is_file():return review_matches([],rows,first_separator_equivalent)
     with closing(sqlite3.connect(path)) as c:
         exists=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='parameters'").fetchone()
         names=[r[0] for r in c.execute('SELECT name FROM parameters ORDER BY name')] if exists else []
-    return review_matches(names,rows)
+    return review_matches(names,rows,first_separator_equivalent)

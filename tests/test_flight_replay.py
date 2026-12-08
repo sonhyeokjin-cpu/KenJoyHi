@@ -67,3 +67,24 @@ def test_rpm_units_and_missing_frames():
     assert r['values']['rpm'][0]==80 and r['values']['rpm'][-1]==120
     assert r['values']['rpm'][150] is None
     assert r['coverage']==1
+
+
+def test_discontinuity_edges_hidden_by_coarse_grid():
+    from backend.flight_replay import discontinuity_edges
+    grid=np.array([0.,10.,20.,30.])
+    t=np.array([0.,10.,12.,13.,14.,20.,30.])
+    y=np.array([0.,1.,2.,np.nan,4.,5.,6.])
+    assert discontinuity_edges(t,y,grid,20).tolist()==[False,False,True,False]
+    t=np.array([0.,10.,11.,19.,20.,30.])
+    assert discontinuity_edges(t,np.ones(len(t)),grid,7).tolist()==[False,True,True,True]
+
+def test_replay_reports_hidden_gap():
+    class GpsGap(Source):
+        def channel(self,n,start,end):
+            if n=='lat':
+                return np.array([0.,1000.,1000.1,1000.2,1001.,20000.]),np.array([35.,35.,np.nan,35.,35.,35.])
+            return super().channel(n,start,end)
+    p=payload();p['end']=20000;p['max_gap']=20000
+    r=replay_payload(GpsGap(),p)
+    assert any(r['break_before'])
+    assert len(r['break_before'])==len(r['time'])
