@@ -188,6 +188,33 @@ class ManeuverTemplates(unittest.TestCase):
         r=self.make('pull',{'nz':dict(channel='NZ',unit='g',sign=1)},{'NZ':(t,y)})
         self.assertEqual(len(r['points'][0]['candidates']),1)
         self.assertEqual(r['points'][0]['candidates'][0]['metric'],2.)
+    def test_signed_nz_local_baseline_and_buildup(self):
+        t=np.arange(0,30.001,.02);y=np.full_like(t,1.4)
+        for center,amp in [(5,.10),(12,.25),(19,.25),(26,.6)]:
+            y+=amp*np.maximum(0,1-np.abs(t-center)/1.5)
+        spec=dict(type='pull',mapping={'nz':dict(channel='Z',unit='m/s²',sign=-1)},extra=[],criteria={},
+                  baseline='local',buildup=dict(enabled=True,levels='0.1,0.25,0.6'),profile=dict(cert='part29a',name='test'))
+        data={'Z':(t,-9.80665*y)}
+        card=f.normalize_card(dict(title='buildup',points=[dict(id='M1',conditions=[],maneuver=spec)]),data)
+        r=f.review(card,data,[],0,30);cs=r['points'][0]['candidates']
+        self.assertEqual(len(cs),4)
+        self.assertEqual([c['buildup']['stage'] for c in cs],[1,2,2,3])
+        self.assertEqual([c['buildup']['attempt'] for c in cs],[1,1,2,1])
+        self.assertAlmostEqual(cs[-1]['normalized_nz']['max'],2.,places=5)
+        self.assertAlmostEqual(cs[-1]['baseline_nz'],1.4,delta=.06)
+        self.assertLess(cs[-1]['raw_peak']['min'],0)
+    def test_buildup_gap_direction_and_decrease(self):
+        from backend import maneuver_review as m
+        spec=m.normalize(dict(type='turn',mapping={'bank':dict(channel='B',unit='deg',sign=1),'heading':dict(channel='H',unit='deg',sign=1)},criteria={},extra=[],buildup=dict(enabled=True)),['B','H'])
+        cs=[dict(trigger=i*5,recovery=i*5+1,anchor=i*5+.5,segment=seg,direction=direction,strength=v) for i,(seg,direction,v) in enumerate([(0,1,10),(0,1,20),(0,1,15),(0,-1,30),(100,-1,40)])]
+        m.annotate_buildup(spec,cs)
+        self.assertEqual([c['buildup']['series'] for c in cs],[1,1,2,3,4])
+    def test_certification_profile_defaults_and_overrides(self):
+        from backend import maneuver_review as m
+        spec=m.normalize(dict(type='stall_approach',mapping={'speed':dict(channel='S',unit='kt',sign=1),'aoa':dict(channel='A',unit='deg',sign=1)},criteria={},extra=[],profile=dict(cert='part25',speed_basis='CAS')),['S','A'])
+        self.assertEqual(m.effective_defaults(spec)['amplitude'],.1)
+        spec['criteria']['amplitude']=.4
+        self.assertEqual(m.effective_defaults(spec)['amplitude'],.4)
     def test_catalog_sync(self):
         import json
         from backend.maneuver_review import CATALOG

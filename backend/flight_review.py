@@ -243,7 +243,7 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
             out[group].append(row)
             if p.get('maneuver'):
                 spec=p['maneuver'];definition=maneuver.TEMPLATES[spec['type']]
-                row.update(maneuver_type=spec['type'],rule=definition['rule'],rule_version=maneuver.VERSION)
+                row.update(maneuver_type=spec['type'],rule=definition['rule'],rule_version=maneuver.VERSION,profile=spec['profile'],profile_reference=maneuver.PROFILES[spec['profile']['cert']]['reference'],effective_defaults=maneuver.effective_defaults(spec))
                 missing=[spec['mapping'][r]['channel'] for r in definition['req'] if spec['mapping'][r]['channel'] not in data]
                 missing+=list({c['channel'] for c in p['conditions']}-data.keys())
                 if missing:row['reason']='Missing/unread channels: '+', '.join(missing);continue
@@ -281,6 +281,10 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
                         raw=stats(data,m['channel'],a,b)
                     item=dict(id=ident,label=p['id'],duration=b-a,status='candidate',**c,
                               raw_peak=dict(channel=m['channel'],unit=m['unit'],**{key:raw.get(key) for key in ('min','min_time','max','max_time','count')}))
+                    if c['role']=='nz' and raw.get('min') is not None and raw.get('max') is not None:
+                        fct=maneuver.factor('nz',m['unit'])*m['sign']
+                        low,high=('min','max') if fct>0 else ('max','min')
+                        item['normalized_nz']=dict(min=raw[low]*fct,max=raw[high]*fct,min_time=raw.get(low+'_time'),max_time=raw.get(high+'_time'),unit='g',sign=m['sign'])
                     if k<3:
                         names=list(dict.fromkeys(maneuver.channels(spec)+[m['channel'] for m in card['monitors']]+[c['channel'] for c in p['conditions']]))
                         item['statistics']=[stats(data,n,a,b) for n in names if n in data]
