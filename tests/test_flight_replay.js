@@ -90,10 +90,10 @@ assert.deepEqual(makeScene(flight,0,0).points,sceneRaw.points);
 console.log('GPS smoothing, gap isolation and raw preservation OK');
 
 const jet=aircraftFor('fixed'),heli=aircraftFor('rotary');
-assert.equal(jet.length,19);assert.equal(jet.width,13.6);
+assert.equal(jet.length,16.9);assert.equal(jet.width,11.2);assert.equal(jet.source,'KF21 OBJ');assert.equal(jet.faces.length,5284);assert.equal(jet.sourceVertexCount,2754);assert.equal(jet.partCount,9);assert(jet.ghostLines.length<=500);
 const jp=jet.faces.flatMap(f=>f.p);
-assert.equal(Math.max(...jp.map(p=>p[0]))-Math.min(...jp.map(p=>p[0])),19);
-assert.equal(Math.max(...jp.map(p=>p[1]))-Math.min(...jp.map(p=>p[1])),13.6);
+assert(Math.abs(Math.max(...jp.map(p=>p[0]))-Math.min(...jp.map(p=>p[0]))-16.9)<1e-8);
+assert(Math.abs(Math.max(...jp.map(p=>p[1]))-Math.min(...jp.map(p=>p[1]))-11.2)<1e-8);assert(Math.abs(Math.max(...jp.map(p=>p[2]))-Math.min(...jp.map(p=>p[2]))-4.7)<1e-8);
 assert(heli.ghostLines.length>0&&jet.ghostLines.length>0);
 assert(jet!==heli);
 for(const m of [jet,heli])assert(m.faces.every(f=>f.p.every(p=>p.every(Number.isFinite))));
@@ -163,3 +163,23 @@ for(const line of obj.toString('utf8').split(/\r?\n/)){
 }
 assert.equal(faceIndex,4690);assert.equal(faceIndex,model.faces.length);
 console.log('Exact supplied OBJ geometry, FRD axes and origin verified');
+
+const kfObj=fs.readFileSync(path.join(__dirname,'../static/models/KF21_Boramae_16.9m.obj'));
+assert.equal(crypto.createHash('sha256').update(kfObj).digest('hex'),'8107283c0ca33922fd17d719f28868bf0fbca650aa573f86900030b5dbd5b63e');
+let kfPart='',kfIndex=0;const kfVerts=[];
+for(const line of kfObj.toString('utf8').split(/\r?\n/)){
+ const fields=line.trim().split(/\s+/);
+ if(fields[0]==='o')kfPart=fields[1];
+ if(fields[0]==='v'){const [x,y,z]=fields.slice(1).map(Number);kfVerts.push([-z,x,1.8-y]);}
+ if(fields[0]==='f'){
+  const face=jet.faces[kfIndex++];assert.equal(face.part,kfPart);
+  fields.slice(1).forEach((f,k)=>near(face.p[k],kfVerts[Number(f.split('/')[0])-1]));
+ }
+}
+assert.equal(kfIndex,5284);assert.equal(kfIndex,jet.faces.length);
+const {DEFAULT_OPACITY,opacityPercent,faceOpacity}=require('../static/js/flight-replay.js');
+assert.equal(DEFAULT_OPACITY,75);assert.equal(faceOpacity(false,undefined),.75);
+assert.equal(faceOpacity(false,100),1);assert.equal(faceOpacity(false,20),.2);
+assert.equal(faceOpacity(true,100),.045);assert.equal(faceOpacity(true,10),.045);
+assert.equal(opacityPercent(NaN),75);assert.equal(opacityPercent(0),10);assert.equal(opacityPercent(101),100);
+console.log('Exact KF21 geometry and opacity controls verified');
