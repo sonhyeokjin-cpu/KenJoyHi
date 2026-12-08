@@ -74,10 +74,25 @@ def main():
             assert page.locator('#wr-value-aoa').inner_text()=='5.00 deg'
             assert page.locator('#wr-value-aos').inner_text()=='-2.00 deg'
             assert quarter.get_attribute('data-pose-source')=='ahrs'
+            assert not page.locator('#wr-display-options').evaluate('e=>e.open')
+            page.locator('#wr-options-summary').click()
+            assert page.locator('#wr-side-mode').is_visible()
             page.locator('#wr-side-mode').select_option('world')
             assert page.locator('[data-camera=side] canvas').get_attribute('data-side-mode')=='world'
             page.locator('#wr-side-mode').select_option('heading')
             assert page.locator('[data-camera=side] canvas').get_attribute('data-side-mode')=='heading'
+            page.locator('#wr-options-close').click()
+            # Normal desktop: compact readout, no expanded option rows, canvas takes most stage height.
+            assert page.locator('#wr-metrics').bounding_box()['height'] < 90
+            assert page.locator('#wr-grid').bounding_box()['height'] > page.locator('.wr-stage').bounding_box()['height'] * .55
+            page.locator('#wr-metrics-toggle').click()
+            assert not page.locator('#wr-metrics').is_visible()
+            page.locator('#wr-metrics-toggle').click()
+            assert page.locator('#wr-metrics').is_visible()
+            page.set_viewport_size({'width':1366,'height':768})
+            page.wait_for_function("document.querySelector('#wr-grid').clientHeight > 250")
+            assert page.locator('#wr-metrics').bounding_box()['height'] < 100
+            page.set_viewport_size({'width':1600,'height':1000})
             assert quarter.get_attribute('data-model-scale')=='1'
             assert page.locator('#wr-true-scale').is_checked()
             page.locator('#wr-aircraft').select_option('fixed')
@@ -103,6 +118,7 @@ def main():
             assert float(quarter.get_attribute('data-camera-azimuth'))>39.65
             page.locator('#wr-zoom-reset').click()
             assert len(requests)==1
+            page.locator('#wr-options-summary').click()
             assert page.locator('#wr-gps-smooth').is_checked()
             assert quarter.get_attribute('data-gps-smoothing')=='true'
             page.locator('#wr-gps-smooth').uncheck()
@@ -114,8 +130,10 @@ def main():
             page.locator('#wr-gps-raw').check()
             assert len(requests)==1
             assert quarter.get_attribute('data-gps-smoothing')=='true'
+            page.locator('#wr-options-close').click()
             page.locator('#wr-true-scale').uncheck()
             page.locator('#wr-true-scale').check()
+            page.locator('#wr-options-summary').click()
             page.locator('#wr-ghost').check()
             page.locator('#wr-ghost-interval').fill('1')
             page.locator('#wr-ghost-duration').fill('4')
@@ -123,6 +141,7 @@ def main():
             assert int(quarter.get_attribute('data-ghost-count'))==3
             page.locator('#wr-ghost').uncheck()
             assert quarter.get_attribute('data-ghost-count')=='0'
+            page.locator('#wr-options-close').click()
             page.locator('#wr-overview').click()
             assert quarter.get_attribute('data-camera-mode')=='perspective-overview'
             page.locator('#wr-overview').click()
@@ -138,6 +157,7 @@ def main():
                 assert page.locator('[data-camera='+view+'] canvas').is_visible()
             page.locator('[data-view=all]').click()
             assert page.locator('#wr-grid canvas:visible').count()==3
+            page.locator('#wr-options-summary').click()
             page.locator('#wr-color-mode').select_option('custom')
             page.locator('#wr-color-channel').fill('TEST-COLOR')
             page.locator('#wr-color-reload').click()
@@ -151,12 +171,15 @@ def main():
             page.locator('#wr-color-low-pick').evaluate("(e)=>{e.value='#0000ff';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             page.locator('#wr-color-mid-pick').evaluate("(e)=>{e.value='#00ff00';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             assert quarter.get_attribute('data-color-rgb')=='0,128,128'
+            page.locator('#wr-options-close').click()
             page.locator('#wr-aircraft').select_option('fixed')
             assert quarter.get_attribute('data-color-rgb')=='0,128,128'
             page.locator('#wr-seek').evaluate("(e)=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             assert quarter.get_attribute('data-color-state')=='unavailable'
             page.locator('#wr-aircraft').select_option('rotary')
+            page.locator('#wr-options-summary').click()
             page.locator('#wr-color-mode').select_option('rpm')
+            page.locator('#wr-options-close').click()
             assert len(requests)==before
             page.locator('#wr-reset').click()
             page.locator('#wr-seek').evaluate("(e)=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));}")
