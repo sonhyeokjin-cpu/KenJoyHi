@@ -12,6 +12,9 @@ import numpy as np
 from flask import Blueprint, jsonify, request
 from . import flight_review as core
 from .storage import iter_connection_chunks
+from .streaming_engine import NativeReader
+from . import tool_registry
+from .evidence_store import EvidenceStore
 
 
 def register_flight_review(app,db_path,workflow_lock,epoch):
@@ -21,6 +24,8 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
     state={}
     stop=threading.Event()
     cache={}
+    ledger=[]
+    archive_box={}
     def read_connection():
         return sqlite3.connect(Path(db_path).resolve().as_uri()+'?mode=ro',uri=True)
     def signature():
@@ -85,41 +90,51 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
             if (a is None)!=(b is None) or (a is not None and a>=b):
                 raise ValueError('Enter both range boundaries or leave both blank')
             with lock:
-                stop.clear();state.clear();cache.clear()
+                stop.clear();state.clear();cache.clear();ledger.clear()
+                old=archive_box.pop('store',None)
+                if old is not None:old.close()
                 state.update(id=secrets.token_hex(12),status='running',progress=0,epoch=epoch(),
                              depth=p['depth'],tool_count=0,started=time.perf_counter())
                 job_id=state['id']
         except Exception as e:
             workflow_lock.release();return jsonify(error=str(e)),400
         def worker():
+            archive=None
             try:
-                data={};errors=[];remaining=core.MAX_TOTAL_POINTS
-                names=core.used_channels(card)
+                from .streaming_engine import NativeReader
+                errors=[];names=core.used_channels(card)
                 with closing(read_connection()) as c:
-                    # A read transaction ensures a consistent snapshot, including legacy DBs.
                     c.execute('BEGIN')
+                    data=NativeReader(c,-np.inf if a is None else a,np.inf if b is None else b,stop.is_set)
                     for i,name in enumerate(names):
-                        if stop.is_set():raise InterruptedError('Cancelled')
-                        try:
-                            t,y=core.load_channel(c,name,-np.inf if a is None else a,np.inf if b is None else b,
-                                min(remaining,core.MAX_CHANNEL_POINTS),stop.is_set)
-                            data[name]=(t,y);remaining-=len(t)
+                        try:data.prepare(name)
                         except InterruptedError:raise
                         except Exception as e:errors.append(dict(channel=name,error=str(e)))
-                        with lock:state['progress']=int(65*(i+1)/len(names))
-                if not data:raise ValueError('No readable selected channels: '+str(errors[:5]))
-                lo=min(float(t[0]) for t,y in data.values()) if a is None else a
-                hi=max(float(t[-1]) for t,y in data.values()) if b is None else b
-                if lo>=hi:raise ValueError('No nonzero review interval')
-                result=core.review(card,data,errors,lo,hi,stop.is_set)
+                        with lock:state['progress']=int(35*(i+1)/len(names))
+                    if not data.meta:raise ValueError('No readable selected channels: '+str(errors[:5]))
+                    lo=min(r['first'] for r in data.meta.values()) if a is None else a
+                    hi=max(r['last'] for r in data.meta.values()) if b is None else b
+                    if lo>=hi:raise ValueError('No nonzero review interval')
+                    with lock:state['progress']=40;state['phase']='Evaluating native intervals and statistics'
+                    archive=EvidenceStore()
+                    def progress(stage,percent):
+                        with lock:state.update(phase=stage,progress=percent)
+                    result=core.review(card,data,errors,lo,hi,stop.is_set,archive,progress)
+                    archive.finish();result['archive_count']=archive.count
+                    result['processing']='native-stream-v1'
                 if stop.is_set():raise InterruptedError('Cancelled')
-                with lock:state.update(status='completed',progress=100,result=result,
-                    elapsed_s=time.perf_counter()-state['started'],signature=signature())
+                with lock:
+                    archive_box['store']=archive
+                    state.update(status='completed',progress=100,result=result,phase='완료',
+                        elapsed_s=time.perf_counter()-state['started'],signature=signature())
+                    archive=None
             except InterruptedError:
                 with lock:state.update(status='cancelled')
             except Exception as e:
                 with lock:state.update(status='failed',error=str(e))
-            finally:workflow_lock.release()
+            finally:
+                if archive is not None:archive.close()
+                workflow_lock.release()
         try:threading.Thread(target=worker,daemon=True,name='flight-review').start()
         except Exception:
             workflow_lock.release()
@@ -152,6 +167,30 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
         try:
             with lock:return jsonify(core.compact_evidence(checked(job_id)))
         except ValueError as e:return jsonify(error=str(e)),400
+    @bp.get('/job/<job_id>/ledger')
+    def ledger_view(job_id):
+        try:
+            with lock:
+                result=checked(job_id)
+                return jsonify(dataset_epoch=state['epoch'],job_id=job_id,records=ledger,processing=result.get('processing','batch'))
+        except ValueError as e:return jsonify(error=str(e)),400
+    @bp.get('/job/<job_id>/evidence/<ident>')
+    def evidence_row(job_id,ident):
+        try:
+            with lock:
+                row=core.evidence_index(checked(job_id)).get(ident)
+                if row is None and 'store' in archive_box:row=archive_box['store'].get(ident)
+                if row is None:raise ValueError('Unknown evidence ID')
+                return jsonify(row)
+        except ValueError as e:return jsonify(error=str(e)),400
+    @bp.get('/job/<job_id>/archive')
+    def archive_page(job_id):
+        try:
+            with lock:
+                checked(job_id)
+                if 'store' not in archive_box:raise ValueError('No interval archive')
+                return jsonify(archive_box['store'].page(int(request.args.get('offset','0')),request.args.get('kind','all')))
+        except (ValueError,TypeError) as e:return jsonify(error=str(e)),400
     def crop_image(t,y,channel,unit,lo,hi):
         # An independent numerical plot, no chart layout mutation or browser screenshot.
         from matplotlib.figure import Figure
@@ -201,32 +240,47 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
         try:
             with lock:
                 result=checked(job_id)
-                if not isinstance(p,dict) or p.get('action') not in ('statistics','spectrum','capture','compare'):
-                    raise ValueError('Unsupported read-only tool')
-                action=p['action'];channel=p.get('channel')
-                if channel not in core.used_channels(result['card']):raise ValueError('Select an approved channel')
+                action,channels,ids,query=tool_registry.validate(p,result)
                 index=core.evidence_index(result)
-                ids=[p.get('evidence_id')]+([p.get('other_id')] if action=='compare' else [])
-                if any(not isinstance(i,str) or i not in index for i in ids):raise ValueError('Unknown evidence ID')
-                key=(action,channel,*ids)
+                key=(action,tuple(channels),tuple(ids),query)
                 if key in cache:return jsonify({**cache[key],'cached':True})
                 if state['tool_count']>=core.DEPTHS[state['depth']]:raise ValueError('Tool budget exhausted')
                 state['tool_count']+=1
             started=time.perf_counter()
-            answer=dict(action=action,channel=channel,evidence_ids=ids)
-            for i in ids:
-                row=index[i];a,b=row['start'],row['end']
-                if a==b:a=max(result['range'][0],a-1);b=min(result['range'][1],b+1)
-                with closing(read_connection()) as c:t,y=core.load_channel(c,channel,a,b)
-                s=core.stats({channel:(t,y)},channel,a,b)
-                s.update(evidence_id=i,range=[a,b])
-                if action=='spectrum':s.update(spectrum=core.spectrum(t,y))
-                if action=='capture':
-                    units=next((r['unit'] for r in result['card']['monitors']+result['card']['limits'] if r['channel']==channel),'')
-                    answer['image']=crop_image(t,y,channel,units,a,b)
-                answer.setdefault('results',[]).append(s)
+            answer=dict(action=action,channel=channels[0] if channels else '',channels=channels,evidence_ids=ids)
+            if action in tool_registry.LOOKUP:
+                answer.update(tool_registry.lookup(action,query,result))
+            else:
+                with closing(read_connection()) as c:
+                    c.execute('BEGIN')
+                    for channel in channels:
+                        for i in ids:
+                            row=index[i];lo,hi=row['start'],row['end']
+                            # Exact native evidence bounds for numerical statistics.
+                            # Expand only image/PSD singleton requests; explicitly report the actual range.
+                            if lo==hi and action in ('spectrum','capture'):
+                                lo=max(result['range'][0],lo-1);hi=min(result['range'][1],hi+1)
+                            reader=NativeReader(c,lo,hi)
+                            reader.prepare(channel)
+                            s=reader.stats(channel,lo,hi)
+                            s.update(evidence_id=i,range=[lo,hi])
+                            if action in ('spectrum','capture'):
+                                t,y=core.load_channel(c,channel,lo,hi)
+                                if action=='spectrum':s.update(spectrum=core.spectrum(t,y))
+                                else:
+                                    units=next((r['unit'] for r in result['card']['monitors']+result['card']['limits'] if r['channel']==channel),'')
+                                    answer['image']=crop_image(t,y,channel,units,lo,hi)
+                            answer.setdefault('results',[]).append(s)
             answer['elapsed_s']=time.perf_counter()-started
-            with lock:cache[key]=answer
+            with lock:
+                checked(job_id)
+                answer['tool_evidence_id']='T-'+str(state['tool_count'])
+                ledger.append(dict(id=answer['tool_evidence_id'],dataset_epoch=state['epoch'],job_id=job_id,
+                    algorithm='native-stream-v1' if action not in ('spectrum','capture') else 'flight-review-1',
+                    action=action,channels=channels,evidence_ids=ids,query=query,
+                    results=answer.get('results',[]),elapsed_s=answer['elapsed_s']))
+                if 'store' in archive_box:archive_box['store'].add_tool(ledger[-1])
+                cache[key]=answer
             return jsonify({**answer,'cached':False})
         except (ValueError,TypeError,KeyError) as e:return jsonify(error=str(e)),400
         except Exception as e:return jsonify(error='Analysis tool failed: '+type(e).__name__),500

@@ -252,6 +252,7 @@ async function refreshTimeSegments() {
         if (version !== segmentRequestVersion) return;
         timeSegments = Array.isArray(data) ? data : [];
         redrawRelativeXAxis();
+        document.dispatchEvent(new Event('wavelab-logs-changed'));
     } catch (error) { console.warn(error); }
 }
 function setSegmentColor(color) {
@@ -1478,7 +1479,9 @@ function scheduleChartChromeLayout(){
     if(chartChromeLayoutFrame!==null||typeof requestAnimationFrame!=='function')return;
     chartChromeLayoutFrame=requestAnimationFrame(()=>{chartChromeLayoutFrame=null;updateGridLayout();});
 }
+let gridLayoutGeneration=0;
 function updateGridLayout() {
+    const generation=++gridLayoutGeneration;
     const plotArea = document.getElementById('plot-area');
     const chartCount = charts.length;
     if (!plotArea) return;
@@ -1498,7 +1501,7 @@ function updateGridLayout() {
     const contentWidth = Math.max(1, plotArea.clientWidth - paddingLeft - paddingRight);
     const contentHeight = Math.max(1, plotArea.clientHeight - paddingTop - paddingBottom);
     const chartWidth = Math.max(1, Math.floor((contentWidth - gap * (cols - 1)) / cols));
-    const chartHeight = Math.max(1, Math.floor((contentHeight - gap * (visibleRows - 1)) / visibleRows));
+    const chartHeight = Math.max(1, (adaptive?Math.ceil:Math.floor)((contentHeight - gap * (visibleRows - 1)) / visibleRows));
 
     plotArea.style.gridTemplateColumns = Array(cols).fill(`${chartWidth}px`).join(' ');
     plotArea.style.gap = `${gap}px`;
@@ -1575,6 +1578,7 @@ function updateGridLayout() {
     // initially measured while the tab was still being laid out.
     if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => {
+            if(generation!==gridLayoutGeneration)return;
             if (plotArea.clientWidth !== firstViewport.width ||
                     plotArea.clientHeight !== firstViewport.height) {
                 updateGridLayout();
@@ -1585,6 +1589,7 @@ function updateGridLayout() {
     }
 }
 function resetPlotArea() {
+    globalThis.WaveLabReviewEvidence?.clear();
     clearUndoHistory();
     invalidateChannelCache();
     // Destroy existing charts and clear the array
@@ -3697,6 +3702,7 @@ function updateButtonStates() {
         }
     }
     updateInspectorSelection();
+    document.dispatchEvent(new Event('wavelab-selection-changed'));
 }
 
 // FFT 버튼 클릭 이벤트

@@ -183,6 +183,7 @@ def duration(sp):
 
 
 def get_spans(data,c,valid_only=False):
+    if hasattr(data,'intervals'):return data.intervals(c,valid_only)
     t,y=data[c['channel']]
     g=gap_policy(t,c['max_gap_s'])
     max_rate=c.get('max_rate_per_s')
@@ -202,6 +203,7 @@ def fnum(v):
 
 
 def stats(data,channel,a,b):
+    if hasattr(data,'stats'):return data.stats(channel,a,b)
     t,y=data[channel]; i,j=np.searchsorted(t,[a,b]); j=np.searchsorted(t,b,side='right')
     t=t[i:j]; y=y[i:j]; valid=np.isfinite(y)
     n=int(valid.sum())
@@ -215,15 +217,19 @@ def stats(data,channel,a,b):
                 peak_to_peak=fnum(yy[hi]-yy[lo]),first=float(tt[0]),last=float(tt[-1]))
 
 
-def review(card,data,errors,start,end,stop=lambda:False):
+def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=lambda stage,percent:None):
     """All supplied points and limits are evaluated; bounded details are explicitly counted."""
     out=dict(version=VERSION,card=card,range=[start,end],points=[],phases=[],events=[],
              limits=[],monitors=[],coverage=[],errors=errors,omitted_details=0)
-    for name,(t,y) in data.items():
-        gap=gap_policy(t,None)
+    streaming=hasattr(data,'coverage')
+    def channel_gap(name,explicit):return data.gap(name,explicit) if streaming else gap_policy(data[name][0],explicit)
+    for name in data.keys():
+        if streaming:out['coverage'].append(data.coverage(name));continue
+        t,y=data[name];gap=gap_policy(t,None)
         covered=spans(t,np.isfinite(y),gap)
         out['coverage'].append(dict(channel=name,samples=len(t),finite=int(np.isfinite(y).sum()),
             first=float(t[0]),last=float(t[-1]),auto_gap_s=gap,observed_span_s=duration(covered)))
+    progress('시험점 조건 계산',40)
     detail_budget=MAX_DETAILS
     for group in ('points','phases'):
         for idx,p in enumerate(card[group]):
@@ -235,7 +241,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 row['reason']='Missing/unread channels: '+', '.join(missing);continue
             covered=combine(data,p['conditions'],True)
             matched=combine(data,p['conditions'])
-            row['effective_gaps_s']=[dict(channel=c['channel'],gap_s=gap_policy(data[c['channel']][0],c['max_gap_s']),max_rate_per_s=c.get('max_rate_per_s')) for c in p['conditions']]
+            row['effective_gaps_s']=[dict(channel=c['channel'],gap_s=channel_gap(c['channel'],c['max_gap_s']),max_rate_per_s=c.get('max_rate_per_s')) for c in p['conditions']]
             row['coverage_s']=duration(covered)
             row['coverage_fraction']=min(1.,duration(covered)/(end-start))
             if not len(matched):
@@ -254,6 +260,10 @@ def review(card,data,errors,start,end,stop=lambda:False):
             row['status']=('candidate' if p['dwell_s'] is not None else 'duration_unspecified') if len(accepted) else 'partial'
             # Show longest first; retain actual chronological time and repeated candidates.
             order=np.argsort(-(accepted[:,1]-accepted[:,0]),kind='stable')
+            if archive is not None:
+                for k,j in enumerate(order):
+                    if k%4096==0 and stop():raise InterruptedError('Cancelled')
+                    a,b=accepted[j];archive.add(f"{group[0].upper()}{idx+1}-{k+1}", 'point' if group=='points' else 'phase',p['id'],a,b)
             for k,j in enumerate(order[:min(MAX_INTERVALS,detail_budget)]):
                 a,b=map(float,accepted[j])
                 row['candidates'].append(dict(id=f"{group[0].upper()}{idx+1}-{k+1}",label=p['id'],
@@ -275,6 +285,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
             if max(c['start'],d['start'])<min(c['end'],d['end']):
                 out['order_warnings'].append(dict(previous=name,next=other,reason='Longest candidates overlap; review ambiguity'))
     # Reserve independent event detail budget so candidates cannot hide limit events.
+    progress('제한값 초과 계산',65)
     event_budget=MAX_DETAILS
     # Cache native coverage/exceedance spans only for limits explicitly linked to test points.
     evaluations={}
@@ -286,7 +297,6 @@ def review(card,data,errors,start,end,stop=lambda:False):
         out['limits'].append(summary)
         if {r['channel'],*(c['channel'] for c in r['when'])}-data.keys():
             summary['reason']='Missing limit or condition channel';continue
-        t,y=data[r['channel']]
         covered=get_spans(data,r,True); event=get_spans(data,r)
         condition_known=None; applicable=None
         if r['when']:
@@ -301,8 +311,14 @@ def review(card,data,errors,start,end,stop=lambda:False):
         summary['observed_fraction']=min(1.,duration(covered)/(end-start))
         event=event[event[:,1]-event[:,0]>=r['min_duration_s']]
         summary['total_events']=len(event)
-        if r['id'] in linked:evaluations[r['id']]=(covered,event,applicable,condition_known)
+        if r['id'] in linked:
+            if streaming:data.retain((covered,event,applicable,condition_known))
+            evaluations[r['id']]=(covered,event,applicable,condition_known)
         summary['status']='exceedance_observed' if len(event) else 'none_observed' if len(covered) else 'not_applicable_observed' if condition_known is not None and summary['condition_known_s']>=(end-start)*.999999 and summary['condition_observed_s']==0 else 'unknown'
+        if archive is not None:
+            for k,(a,b) in enumerate(event):
+                if k%4096==0 and stop():raise InterruptedError('Cancelled')
+                archive.add(f'L{idx+1}-{k+1}','limit',r['id'],a,b,r['channel'])
         shown=min(len(event),MAX_INTERVALS,event_budget)
         for k,(a,b) in enumerate(event[:shown]):
             a,b=float(a),float(b)
@@ -315,6 +331,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
                 exceedance=None if peak is None else abs(peak-r['threshold']),source=r['source']))
         event_budget-=shown
         out['omitted_details']+=len(event)-shown
+    progress('시험점 평가 한계 대조',80)
     # Keep condition match independent of linked evaluation observations.
     for group in ('points','phases'):
         for p,row in zip(card[group],out[group]):
@@ -340,6 +357,7 @@ def review(card,data,errors,start,end,stop=lambda:False):
                     candidate['evaluation_status']=('exceedance_observed' if any(x['status']=='exceedance_observed' for x in results) else
                         'unknown' if any(x['status']=='unknown' for x in results) else 'none_observed' if any(x['status']=='none_observed' for x in results) else 'not_applicable_observed')
                 else:candidate['evaluation_status']='not_configured'
+    progress('평가 채널 통계 및 진동 시간창',90)
     for idx,m in enumerate(card['monitors']):
         if stop():raise InterruptedError('Cancelled')
         name=m['channel']; row=dict(channel=name,kind=m['kind'],unit=m['unit'],status='unknown')
@@ -348,30 +366,35 @@ def review(card,data,errors,start,end,stop=lambda:False):
         row.update(status='observed',statistics=stats(data,name,start,end))
         if row['statistics']['count']==0:row['status']='unknown'
         if m['kind']!='vibration' or m['window_s'] is None:continue
-        t,y=data[name]; gap=gap_policy(t,m['max_gap_s']); w=m['window_s']
+        gap=channel_gap(name,m['max_gap_s']); w=m['window_s']
         # Non-overlapping windows, strict finite and gap coverage; no synthetic resampling.
         count=int(math.floor((end-start)/w))
         if count>100000:
             row['window_status']='Window count exceeds 100000; increase window length';continue
         valid_windows=0; maximum=None; event_count=0; shown_before=len(out['events'])
-        for k in range(count):
-            if k%256==0 and stop():raise InterruptedError('Cancelled')
-            a=start+k*w; b=a+w
-            i,j=np.searchsorted(t,[a,b]); ts=t[i:j]; v=y[i:j]
-            if len(ts)<2 or gap<=0 or ts[0]-a>gap or b-ts[-1]>gap or np.any(np.diff(ts)>gap) or not np.isfinite(v).all():
-                continue
-            value=fnum(np.sqrt(np.mean((v-np.mean(v))**2)))
-            if value is None:continue
+        def batch_windows():
+            t,y=data[name]
+            for k in range(count):
+                if k%256==0 and stop():raise InterruptedError('Cancelled')
+                a=start+k*w; b=a+w
+                i,j=np.searchsorted(t,[a,b]); ts=t[i:j]; v=y[i:j]
+                if len(ts)<2 or gap<=0 or ts[0]-a>gap or b-ts[-1]>gap or np.any(np.diff(ts)>gap) or not np.isfinite(v).all():
+                    continue
+                value=fnum(np.sqrt(np.mean((v-np.mean(v))**2)))
+                if value is not None:yield float(ts[0]),float(ts[-1]),value
+        windows=data.windows(name,start,end,w,gap) if streaming else batch_windows()
+        for first,last,value in windows:
             valid_windows+=1
             if maximum is None or value>maximum['ac_rms']:
-                maximum=dict(start=float(ts[0]),end=float(ts[-1]),ac_rms=value)
+                maximum=dict(start=first,end=last,ac_rms=value)
             if m['rms_limit'] is not None and value>m['rms_limit']:
                 event_count+=1
+                if archive is not None:archive.add(f'V{idx+1}-{event_count}','vibration','AC RMS threshold',first,last,name)
                 if event_count<=MAX_INTERVALS and event_budget>0:
                     event_budget-=1
                     out['events'].append(dict(id=f"V{idx+1}-{event_count}",label='AC RMS threshold',
-                        kind='vibration',channel=name,unit=m['unit'],start=float(ts[0]),end=float(ts[-1]),
-                        duration=float(ts[-1]-ts[0]),peak=value,threshold=m['rms_limit'],source=m['source']))
+                        kind='vibration',channel=name,unit=m['unit'],start=first,end=last,
+                        duration=last-first,peak=value,threshold=m['rms_limit'],source=m['source']))
         row.update(window_s=w,windows=count,evaluated_windows=valid_windows,peak_window=maximum,total_events=event_count,
                    window_status='threshold evaluated' if m['rms_limit'] is not None else 'descriptive only; no approved RMS threshold')
         out['omitted_details']+=event_count-(len(out['events'])-shown_before)
