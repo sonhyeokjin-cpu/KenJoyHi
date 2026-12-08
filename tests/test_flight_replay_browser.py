@@ -103,7 +103,21 @@ def main():
             assert quarter.get_attribute('data-airframe-length')=='16.9'
             assert quarter.get_attribute('data-model-faces')=='5284'
             assert quarter.get_attribute('data-model-opacity')=='0.75'
+            assert quarter.get_attribute('data-terrain-style')=='natural'
+            initial_steps={v:page.locator('[data-camera='+v+'] canvas').get_attribute('data-terrain-step') for v in ['quarter','top','side']}
+            initial_detail=quarter.get_attribute('data-terrain-detail-step')
+            page.locator('#wr-seek').evaluate("e=>{e.value='4';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            for v,step in initial_steps.items():
+                canvas=page.locator('[data-camera='+v+'] canvas')
+                assert canvas.get_attribute('data-terrain-step')==step
+                assert int(canvas.get_attribute('data-terrain-cells'))>0
+            assert quarter.get_attribute('data-terrain-detail-step')==initial_detail
+            page.locator('#wr-reset').click()
             page.locator('#wr-options-summary').click()
+            page.locator('#wr-terrain-style').select_option('grid')
+            assert quarter.get_attribute('data-terrain-style')=='grid'
+            page.locator('#wr-terrain-style').select_option('natural')
+            assert quarter.get_attribute('data-terrain-style')=='natural'
             page.locator('#wr-opacity').fill('40')
             assert quarter.get_attribute('data-model-opacity')=='0.4'
             assert page.locator('#wr-opacity-value').inner_text()=='40%'
@@ -156,6 +170,15 @@ def main():
             page.locator('#wr-ghost-duration').fill('4')
             page.locator('#wr-seek').evaluate("(e)=>{e.value='4';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             assert int(quarter.get_attribute('data-ghost-count'))==3
+            assert quarter.get_attribute('data-ghost-mode')=='wire'
+            page.locator('#wr-aircraft').select_option('fixed')
+            for view in ['quarter','top','side']:
+                canvas=page.locator('[data-camera='+view+'] canvas')
+                assert canvas.get_attribute('data-ghost-mode')=='silhouette'
+                assert int(canvas.get_attribute('data-ghost-count'))==3
+                assert int(canvas.get_attribute('data-ghost-shape-count'))>=30
+            page.locator('#wr-aircraft').select_option('rotary')
+            assert quarter.get_attribute('data-ghost-mode')=='wire'
             page.locator('#wr-ghost').uncheck()
             assert quarter.get_attribute('data-ghost-count')=='0'
             page.locator('#wr-options-close').click()

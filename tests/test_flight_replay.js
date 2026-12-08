@@ -183,3 +183,70 @@ assert.equal(faceOpacity(false,100),1);assert.equal(faceOpacity(false,20),.2);
 assert.equal(faceOpacity(true,100),.045);assert.equal(faceOpacity(true,10),.045);
 assert.equal(opacityPercent(NaN),75);assert.equal(opacityPercent(0),10);assert.equal(opacityPercent(101),100);
 console.log('Exact KF21 geometry and opacity controls verified');
+
+const {convexHull2D,ghostSilhouettes}=require('../static/js/flight-replay.js');
+assert.deepEqual(convexHull2D([[0,0],[1,0],[1,1],[0,1],[.5,.5],[0,0]]),[[0,0],[1,0],[1,1],[0,1]]);
+assert.deepEqual(convexHull2D([[0,0],[1,1],[2,2]]),[]);
+assert.equal(jet.ghostComponents.length,12);
+assert.equal(heli.ghostComponents,undefined);
+for(const part of ['MainWings','HorizontalTails','VerticalTails']){
+ const c=jet.ghostComponents.filter(x=>x.part===part);assert.equal(c.length,2);
+ assert(c.some(x=>x.points.every(p=>p[1]<0)));assert(c.some(x=>x.points.every(p=>p[1]>0)));
+}
+const ortho={camera:p=>p,screen:p=>[p[0],p[1]],near:-Infinity};
+const outlines=ghostSilhouettes(jet.ghostComponents,p=>p,ortho);
+assert.equal(outlines.length,12);
+const mainWing=outlines.filter(x=>x.part==='MainWings').flatMap(x=>x.points);
+assert(Math.abs(Math.max(...mainWing.map(p=>p[1]))-5.54)<1e-8);
+assert(Math.abs(Math.min(...mainWing.map(p=>p[1]))+5.54)<1e-8);
+for(const view of ['quarter','top','side']){
+ const cam=cameraFor(view,large,point,800,500,true,1,false,jet,{sideHeading:40});
+ const pose=(r,p,y)=>v=>bodyToWorld(v,r,p,y).map((n,i)=>n+point[i]);
+ const a=ghostSilhouettes(jet.ghostComponents,pose(0,0,40),cam),b=ghostSilhouettes(jet.ghostComponents,pose(35,20,85),cam);
+ assert(a.length>=10&&b.length>=10);
+ assert(a.every(x=>x.points.length>=3&&x.points.every(p=>p.every(Number.isFinite))));
+ assert.notDeepEqual(a,b);
+}
+const crossNear={part:'test',points:[[-1,-1,0],[1,-1,2],[0,1,2]],edges:[[0,1],[1,2],[2,0]]};
+const perspective={camera:p=>p,screen:p=>[p[0]/p[2],p[1]/p[2]],near:1};
+assert(ghostSilhouettes([crossNear],p=>p,perspective)[0].points.every(p=>p.every(Number.isFinite)));
+assert.equal(ghostSilhouettes([crossNear],p=>[p[0],p[1],p[2]-10],perspective).length,0);
+console.log('KF21 closed component ghost silhouettes and historical attitude verified');
+
+const {terrainViewPlan,terrainCell,terrainTint,syntheticTerrain}=require('../static/js/flight-replay.js');
+const groundScene={center:[0,0,500],extent:3000,span:3000,terrainDatum:20,maxWorldAltitude:1200,terrain:(x,y)=>20+syntheticTerrain(x,y,3000),terrainCache:new Map()};
+for(const view of ['quarter','top','side']){
+ const camA=cameraFor(view,groundScene,[2,3,100],800,500,true,1,false,jet,{sideHeading:15});
+ const camB=cameraFor(view,groundScene,[240,330,1000],800,500,true,1,false,jet,{sideHeading:95});
+ const a=terrainViewPlan(groundScene,camA,800,500),b=terrainViewPlan(groundScene,camB,800,500);
+ assert.equal(a.step,b.step);assert((a.ix1-a.ix0+1)*(a.iy1-a.iy0+1)<=35**2);
+ assert((b.ix1-b.ix0+1)*(b.iy1-b.iy0+1)<=35**2);
+ const shared=terrainCell(groundScene,a.step,0,0);assert.deepEqual(shared,terrainCell(groundScene,b.step,0,0));
+ const adjacent=terrainCell(groundScene,a.step,1,0);assert.deepEqual(shared.world[1],adjacent.world[0]);assert.deepEqual(shared.colors[1],adjacent.colors[0]);assert.deepEqual(shared.world[2],adjacent.world[3]);assert.deepEqual(shared.colors[2],adjacent.colors[3]);
+ if(view==='top'){
+  // With unchanged zoom, fixed landmarks translate by exactly the camera displacement.
+  const p=[16,16,groundScene.terrain(16,16)],q=camA.screen(camA.camera(p)),r=camB.screen(camB.camera(p));
+  near([r[0]-q[0],r[1]-q[1]],[-238*camA.scale,327*camA.scale]);
+  for(const [cam,plan] of [[camA,a],[camB,b]]){assert(plan.ix0*plan.step<cam.center[0]-800/(2*cam.scale));assert((plan.ix1+1)*plan.step>cam.center[0]+800/(2*cam.scale));}
+ }
+}
+const contourScene={terrainDatum:0,terrain:(x,y)=>x+y,terrainCache:new Map()};
+const c0=terrainCell(contourScene,8,0,0),c1=terrainCell(contourScene,8,1,0);
+assert(c0.contours.flat().some(p=>p[0]===8&&Math.abs(p[1]-2)<1e-8&&p[2]===10));
+assert(c1.contours.flat().some(p=>p[0]===8&&Math.abs(p[1]-2)<1e-8&&p[2]===10));
+assert.equal(terrainTint(4,5,groundScene.terrain,8).length,3);
+assert.equal(s.points[0][2]-s.terrain(...s.points[0]),100);
+console.log('World-anchored terrain, continuous contours and unchanged radar altitude verified');
+
+const lowCam=cameraFor('quarter',groundScene,[0,0,40],800,500,true,1,false,jet);
+const highCam=cameraFor('quarter',groundScene,[240,330,1000],800,500,true,1,false,jet);
+const lowPlan=terrainViewPlan(groundScene,lowCam,800,500),highPlan=terrainViewPlan(groundScene,highCam,800,500);
+assert.equal(lowPlan.step,highPlan.step);
+assert(lowPlan.detail&&highPlan.detail);
+assert.equal(lowPlan.detail.step,highPlan.detail.step);
+assert(lowPlan.detail.step<lowPlan.step);
+assert(lowPlan.detail.opacity>highPlan.detail.opacity);
+assert((lowPlan.detail.ix1-lowPlan.detail.ix0+1)*(lowPlan.detail.iy1-lowPlan.detail.iy0+1)<=29**2);
+assert.deepEqual(terrainCell(groundScene,lowPlan.detail.step,0,0),terrainCell(groundScene,highPlan.detail.step,0,0));
+assert.notDeepEqual(terrainTint(0,0,groundScene.terrain,1024),terrainTint(10000,6000,groundScene.terrain,1024));
+console.log('Fixed near-field detail and broad terrain tones verified');
