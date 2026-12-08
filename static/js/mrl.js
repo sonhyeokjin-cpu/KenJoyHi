@@ -10,7 +10,7 @@ const PAGE=100,MAX=100000,MAX_FILE=25*1024*1024;
 const status=s=>{$('mrl-status').textContent=s;};
 function setBusy(v){
  busy=v;dialog.setAttribute('aria-busy',String(v));
- for(const id of ['mrl-tab','library-export','library-import','mrl-preview','mrl-filter','mrl-delete-selected','mrl-select-page','mrl-select-duplicates','mrl-close','mrl-load','mrl-convert','mrl-add','mrl-export','mrl-apply','mrl-search','mrl-prev','mrl-next','mrl-library','library-save','library-search','library-channel','library-description','library-advanced'])$(id).disabled=v;
+ for(const id of ['mrl-tab','library-export','library-import','mrl-preview','mrl-first-separator','mrl-filter','mrl-delete-selected','mrl-select-page','mrl-select-duplicates','mrl-close','mrl-load','mrl-convert','mrl-add','mrl-export','mrl-apply','mrl-search','mrl-prev','mrl-next','mrl-library','library-save','library-search','library-channel','library-description','library-advanced'])$(id).disabled=v;
  for(const el of dialog.querySelectorAll('#mrl-sheets input,#mrl-sheets select,#mrl-rows input,#mrl-rows textarea,#mrl-rows button,#mrl-rows select,#mrl-ambiguity-choices select,#mrl-ambiguity-choices button,#library-profile input'))el.disabled=v;
  if(!v&& !$('mrl-editor').hidden)renderRows();
 }
@@ -38,7 +38,7 @@ function showTab(tab){
  $('mrl-title').textContent=m?'MRL · Parameter Descriptions':'Parameter Library';$('mrl-filename').textContent=m?(file?.name||'파일 미선택'):'Current database';
  if(m&&stage==='editor')renderRows();
 }
-function dirty(){preview=null;$('mrl-result').hidden=true;$('mrl-ambiguity-choices')?.replaceChildren();$('mrl-preview-status').textContent='변경됨 · 매칭 검토를 다시 실행하세요.';}
+function dirty(){preview=null;$('mrl-ambiguity-panel').hidden=true;$('mrl-result').hidden=true;$('mrl-ambiguity-choices')?.replaceChildren();$('mrl-preview-status').textContent='변경됨 · 매칭 검토를 다시 실행하세요.';}
 function duplicateIndices(){const groups=new Map();rows.forEach((r,i)=>{const key=r['Param Code'].trim().toLocaleLowerCase();if(!key)return;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(i);});return new Set([...groups.values()].filter(g=>g.length>1).flat());}
 function buildMapping(sheets){
  mappingControls=[];$('mrl-sheets').replaceChildren();
@@ -66,28 +66,31 @@ function buildMapping(sheets){
  stage='mapping';preview=null;showTab('mrl');
 }
 function openEditor(data){
- rows=data;page=0;stage='editor';preview=null;checked.clear();view=duplicateIndices().size?'duplicates':'all';$('mrl-filter').value=view;$('mrl-search').value='';$('mrl-preview-status').textContent='매칭 검토를 실행하여 후보를 확인하세요.';showTab('mrl');
+ rows=data;page=0;stage='editor';preview=null;$('mrl-ambiguity-panel').hidden=true;$('mrl-ambiguity-choices').replaceChildren();checked.clear();view=duplicateIndices().size?'duplicates':'all';$('mrl-filter').value=view;$('mrl-search').value='';$('mrl-preview-status').textContent='매칭 검토를 실행하여 후보를 확인하세요.';showTab('mrl');
  status(rows.length.toLocaleString()+'개 항목 · '+(view==='duplicates'?'중복 코드 '+duplicateIndices().size+'행을 먼저 확인하세요.':'코드 및 설명을 편집할 수 있습니다.'));
 }
 function renderRows(){
  const query=$('mrl-search').value.trim().toLowerCase();
- const duplicates=duplicateIndices(),issues=new Set(preview?.issues||[]),suggestions=new Map((preview?.suggestions||[]).map(r=>[r.index,r.candidates]));
- const indices=rows.map((r,i)=>i).filter(i=>(view==='all'||view==='duplicates'&&duplicates.has(i)||view==='issues'&&issues.has(i))&&(!query||(rows[i]['Param Code']+' '+rows[i].Description).toLowerCase().includes(query)));
+ const duplicates=duplicateIndices(),issues=new Set(preview?.issues||[]),ambiguous=new Set(preview?.ambiguous_indices||[]),suggestions=new Map((preview?.suggestions||[]).map(r=>[r.index,r.candidates]));
+ const indices=rows.map((r,i)=>i).filter(i=>(view==='all'||view==='duplicates'&&duplicates.has(i)||view==='issues'&&issues.has(i)||view==='ambiguous'&&ambiguous.has(i))&&(!query||(rows[i]['Param Code']+' '+rows[i].Description).toLowerCase().includes(query)));
+ const rank=i=>ambiguous.has(i)?0:duplicates.has(i)?1:issues.has(i)?2:3;
+ indices.sort((a,b)=>rank(a)-rank(b)||a-b);
  $('mrl-duplicate-count').textContent=duplicates.size+'개 중복 행 · '+checked.size+'개 선택';
  const last=Math.max(0,Math.ceil(indices.length/PAGE)-1);page=Math.max(0,Math.min(page,last));
  const body=$('mrl-rows');body.replaceChildren();
  for(const i of indices.slice(page*PAGE,(page+1)*PAGE)){
   const row=rows[i],tr=document.createElement('tr'),a=document.createElement('td'),b=document.createElement('td'),c=document.createElement('td'),d=document.createElement('td');
-  tr.classList.toggle('mrl-duplicate',duplicates.has(i));const check=document.createElement('input');check.type='checkbox';check.checked=checked.has(row);check.setAttribute('aria-label','Select MRL row '+(i+1));check.onchange=()=>{if(check.checked)checked.add(row);else checked.delete(row);$('mrl-duplicate-count').textContent=duplicateIndices().size+'개 중복 행 · '+checked.size+'개 선택';};d.append(check);
+  tr.classList.toggle('mrl-duplicate',duplicates.has(i));tr.classList.toggle('mrl-ambiguous',ambiguous.has(i));const check=document.createElement('input');check.type='checkbox';check.checked=checked.has(row);check.setAttribute('aria-label','Select MRL row '+(i+1));check.onchange=()=>{if(check.checked)checked.add(row);else checked.delete(row);$('mrl-duplicate-count').textContent=duplicateIndices().size+'개 중복 행 · '+checked.size+'개 선택';};d.append(check);
   const code=document.createElement('input');code.value=row['Param Code'];code.maxLength=1024;code.setAttribute('aria-label','Param Code');code.oninput=()=>{row['Param Code']=code.value;dirty();};code.onchange=renderRows;
   const desc=document.createElement('textarea');desc.rows=1;desc.value=row.Description;desc.maxLength=8192;desc.setAttribute('aria-label','Description');desc.oninput=()=>{row.Description=desc.value;dirty();};
   const del=document.createElement('button');del.type='button';del.className='btn mrl-delete';del.textContent='Delete';del.setAttribute('aria-label','Delete '+row['Param Code']);del.onclick=()=>{checked.delete(row);rows.splice(i,1);dirty();renderRows();};
-  a.append(code);if(duplicates.has(i)){const note=document.createElement('small');note.textContent='중복 코드';note.className='mrl-conflict-label';a.append(note);}
+  a.append(code);if(ambiguous.has(i)){const note=document.createElement('small');note.textContent='모호한 매칭 · 위에서 확인';note.className='mrl-conflict-label';a.append(note);}if(duplicates.has(i)){const note=document.createElement('small');note.textContent='중복 코드';note.className='mrl-conflict-label';a.append(note);}
   const candidates=suggestions.get(i)||[];if(candidates.length){const pick=document.createElement('select');selectOption(pick,'','DB 매칭 후보 (선택 시 코드 수정)');for(const n of candidates)selectOption(pick,n.name,n.name+' · 유사도 '+Math.round(n.score*100)+'%');pick.onchange=()=>{if(pick.value){row['Param Code']=pick.value;dirty();renderRows();}};a.append(pick);}
   b.append(desc);c.append(del);tr.append(d,a,b,c);body.append(tr);
  }
  $('mrl-select-page').onclick=()=>{for(const i of indices.slice(page*PAGE,(page+1)*PAGE))checked.add(rows[i]);renderRows();};
  $('mrl-prev').disabled=busy||page===0;$('mrl-next').disabled=busy||page===last;
+ if(busy)for(const el of body.querySelectorAll('input,textarea,button,select'))el.disabled=true;
  $('mrl-count').textContent=(page+1)+' / '+(last+1)+' 페이지 · '+indices.length.toLocaleString()+' / '+rows.length.toLocaleString()+'개';
 }
 function openMRL(){if(busy)return;if(libraryDraftDirty&&!confirm('적용하지 않은 라이브러리 수정사항을 버릴까요?'))return;libraryDraftDirty=false;if(!dialog.open)dialog.showModal();showTab('mrl');status(stage==='empty'?'새 XLSX/JSON 파일을 선택하세요.':'기존 MRL 편집 상태를 유지합니다.');}
@@ -199,7 +202,7 @@ $('mrl-file').onchange=async()=>{
  if(selected.size>MAX_FILE){showNotification('파일은 최대 25 MiB입니다.','error');return;}
  setBusy(true);
  try{
-  if(/\.json$/i.test(selected.name)){const data=validate(JSON.parse((await selected.text()).replace(/^\uFEFF/,'')));file=selected;openEditor(data);}
+  if(/\.json$/i.test(selected.name)){const data=validate(JSON.parse((await selected.text()).replace(/^\uFEFF/,'')));file=selected;openEditor(data);if(data.length)await reviewAndPrioritize(true);}
   else if(/\.xlsx$/i.test(selected.name)){const form=new FormData();form.append('file',selected);const result=await api('inspect',form);file=selected;buildMapping(result.sheets);status('시트별 열을 지정하세요.');}
   else throw Error('XLSX 또는 JSON 파일을 선택하세요.');
   $('mrl-filename').textContent=selected.name;
@@ -213,20 +216,30 @@ $('mrl-convert').onclick=async()=>{
   const mappings=mappingControls.filter(m=>m.use.checked).map(m=>({name:m.name,row:Number(m.header.value),code:Number(m.code.value),description:Number(m.desc.value)}));
   if(!mappings.length||mappings.some(m=>!m.row||!m.code||!m.description||m.code===m.description))throw Error('사용할 각 시트에 서로 다른 두 열을 지정하세요.');
   const form=new FormData();form.append('file',file);form.append('mappings',JSON.stringify(mappings));
-  const result=await api('convert',form);openEditor(validate(result.rows));status(rows.length+'개 항목 통합 · 중복 및 매칭 검토 후 JSON을 저장하세요.');
+  const result=await api('convert',form);openEditor(validate(result.rows));if(rows.length)await reviewAndPrioritize(true);
  }catch(e){status(e.message);}finally{setBusy(false);}
 };
 $('mrl-filter').onchange=()=>{view=$('mrl-filter').value;page=0;renderRows();};
 $('mrl-delete-selected').onclick=()=>{if(!checked.size)return;if(!confirm(checked.size+'개 MRL 행을 삭제할까요? 원본 DB 채널은 삭제되지 않습니다.'))return;rows=rows.filter(r=>!checked.has(r));checked.clear();dirty();renderRows();};
 $('mrl-select-duplicates').onclick=()=>{for(const i of duplicateIndices())checked.add(rows[i]);renderRows();};
 async function previewRows(){
- const data=validate(rows);preview=await api('preview',{rows:data});
+ const data=validate(rows);preview=await api('preview',{rows:data,first_separator_equivalent:$('mrl-first-separator').checked});
  $('mrl-preview-status').textContent='정상 매칭 '+preview.matched+' / '+preview.total+' · 모호 '+preview.ambiguous.length+' · 미매칭 DB '+preview.unmatched.length+' · 후보 미확정 MRL '+preview.issues.length+(preview.issues.length>preview.suggestion_limit?' (후보는 처음 '+preview.suggestion_limit+'개만 표시)':'');
  $('mrl-result-text').textContent='모호한 DB 채널\n'+preview.ambiguous.join('\n')+'\n\n미매칭 DB 채널\n'+preview.unmatched.join('\n');$('mrl-result').hidden=!preview.ambiguous.length&&!preview.unmatched.length;
- const target=$('mrl-ambiguity-choices');target.replaceChildren();for(const item of preview.ambiguous_candidates||[]){const line=document.createElement('div');line.className='mrl-bar';const title=document.createElement('strong');title.textContent=item.channel;const select=document.createElement('select');select.style.width='auto';selectOption(select,'','MRL 설명 후보');for(const i of item.indices)selectOption(select,i,rows[i]['Param Code']+' · '+rows[i].Description);const add=document.createElement('button');add.type='button';add.className='btn';add.textContent='정확한 코드 추가';add.onclick=()=>{if(select.value===''||rows.length>=MAX)return;const src=rows[Number(select.value)];if(!src)return;rows.unshift({'Param Code':item.channel,Description:src.Description});dirty();target.replaceChildren();view='all';$('mrl-filter').value=view;page=0;renderRows();};line.append(title,select,add);target.append(line);}
+ const target=$('mrl-ambiguity-choices');target.replaceChildren();$('mrl-ambiguity-panel').hidden=!preview.ambiguous.length;$('mrl-ambiguity-heading').textContent='매칭 확인 필요 · '+preview.ambiguous.length+'개 DB 채널'+(preview.ambiguous.length>2000?' (처음 2,000개)':'');for(const item of preview.ambiguous_candidates||[]){const line=document.createElement('div');line.className='mrl-bar';const title=document.createElement('strong');title.textContent=item.channel;const select=document.createElement('select');select.style.width='auto';selectOption(select,'','MRL 설명 후보');for(const i of item.indices)selectOption(select,i,rows[i]['Param Code']+' · '+rows[i].Description);const add=document.createElement('button');add.type='button';add.className='btn';add.textContent='정확한 코드 추가';add.onclick=async()=>{if(busy||select.value===''||rows.length>=MAX)return;const src=rows[Number(select.value)];if(!src)return;if(rows.some(r=>r['Param Code'].toLowerCase()===item.channel.toLowerCase())){status('이미 정확한 코드가 있습니다. 중복 코드를 먼저 확인하세요.');return;}rows.unshift({'Param Code':item.channel,Description:src.Description});dirty();await reviewAndPrioritize();};line.append(title,select,add);target.append(line);}
  return preview;
 }
-$('mrl-preview').onclick=async()=>{if(busy)return;setBusy(true);try{await previewRows();view=duplicateIndices().size?'duplicates':'issues';$('mrl-filter').value=view;page=0;status('중복 및 후보를 확인하고 MRL 코드를 수정하세요. 유사 후보는 자동 적용하지 않습니다.');}catch(e){status(e.message);}finally{setBusy(false);}};
+async function reviewAndPrioritize(alreadyBusy=false){
+ if(busy&&!alreadyBusy)return;
+ if(!alreadyBusy)setBusy(true);
+ try{
+  await previewRows();view='all';$('mrl-filter').value=view;page=0;
+  $('mrl-search').value='';
+  status('모호한 매칭 및 중복 항목을 목록 상단에 배치했습니다. 유사 후보는 자동 적용하지 않습니다.');
+ }catch(e){dirty();status(e.message);}finally{if(!alreadyBusy)setBusy(false);else renderRows();}
+}
+$('mrl-preview').onclick=()=>reviewAndPrioritize();
+$('mrl-first-separator').onchange=()=>{dirty();if(stage==='editor'&&rows.length)reviewAndPrioritize();};
 $('mrl-search').oninput=()=>{page=0;renderRows();};
 $('mrl-prev').onclick=()=>{page--;renderRows();};$('mrl-next').onclick=()=>{page++;renderRows();};
 $('mrl-add').onclick=()=>{if(rows.length>=MAX){status('최대 100,000개 항목입니다.');return;}rows.unshift({'Param Code':'',Description:''});dirty();$('mrl-search').value='';page=0;renderRows();$('mrl-rows').querySelector('input')?.focus();};
@@ -238,7 +251,7 @@ $('mrl-apply').onclick=async()=>{
  setBusy(true);const epoch=typeof beginUndoWork==='function'?beginUndoWork():null;
  try{
   const reviewed=await previewRows();if((reviewed.ambiguous.length||reviewed.unmatched.length)&&!confirm('미매칭 및 모호한 DB 채널은 기존 설명을 유지합니다. 확정 매칭만 적용할까요?'))return;
-  const result=await api('apply',{rows:data,epoch:reviewed.epoch});
+  const result=await api('apply',{rows:data,epoch:reviewed.epoch,first_separator_equivalent:$('mrl-first-separator').checked});
   window.configData=[];
   const toggle=$('show-description-toggle');
   if(toggle){toggle.checked=true;isShowDescription=true;}
