@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh}=require('../static/js/flight-replay.js');
+const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal}=require('../static/js/flight-replay.js');
 function near(a,b){assert(a.every((v,i)=>Math.abs(v-b[i])<1e-8),JSON.stringify(a));}
 near(bodyToWorld([1,0,0],0,0,0),[0,1,0]);
 near(bodyToWorld([1,0,0],0,0,90),[1,0,0]);
@@ -60,3 +60,27 @@ const mapCamera=cameraFor('top',large,point,800,500,false,1);
 assert.equal(modelScaleFor(mapCamera,'top',800,500,point,true),1);
 assert(modelScaleFor(mapCamera,'top',800,500,point,false)>1);
 console.log('nominal airframe dimensions / actual scale OK');
+
+const times=Array.from({length:11},(_,i)=>i*.5);
+const linear=times.map(t=>[100+3*t,200-2*t]);
+const straight=smoothHorizontal(linear,times,2);
+assert.equal(straight.radius,2);
+linear.forEach((p,i)=>near(straight.points[i],p));
+const jitter=times.map((t,i)=>[10*t,(-1)**i]);
+const smoothed=smoothHorizontal(jitter,times,2);
+assert(Math.abs(smoothed.points[5][1])<Math.abs(jitter[5][1]));
+near(smoothed.points[0],jitter[0]);near(smoothed.points[10],jitter[10]);
+assert.equal(jitter[5][1],-1);
+const gapPoints=[[0,0],[0,0],[0,0],null,[100,0],[100,0],[100,0]];
+const gapTime=gapPoints.map((_,i)=>i);
+assert.deepEqual(smoothHorizontal(gapPoints,gapTime,10).points,gapPoints);
+const hiddenGap=[[0,0],[0,0],[0,0],[100,0],[100,0],[100,0]];
+assert.deepEqual(smoothHorizontal(hiddenGap,hiddenGap.map((_,i)=>i),10,[false,false,false,true,false,false]).points,hiddenGap);
+assert.deepEqual(smoothHorizontal(jitter,times,.5).points,jitter);
+const flight={time:times,valid:times.map(()=>true),altitude_source:'baro',values:{lat:times.map((t,i)=>35+(-1)**i*.00001),lon:times.map(t=>128+t*.0001),baro:times.map(t=>300+t)}};
+const sceneRaw=makeScene(flight,0,0),sceneSmooth=makeScene(flight,0,2);
+assert(sceneSmooth.smoothing.max>0);
+assert.deepEqual(sceneSmooth.rawPoints,sceneRaw.points);
+assert.deepEqual(sceneSmooth.points.map(p=>p[2]),flight.values.baro);
+assert.deepEqual(makeScene(flight,0,0).points,sceneRaw.points);
+console.log('GPS smoothing, gap isolation and raw preservation OK');

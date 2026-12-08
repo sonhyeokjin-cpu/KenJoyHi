@@ -39,6 +39,24 @@ def interpolate(t, y, grid, circular=False, max_gap=None):
         out = (out+180)%360-180
     return out
 
+def discontinuity_edges(t, y, grid, max_gap=None):
+    """Mark replay edges crossing an invalid source interval even if no grid
+    sample falls inside it. Input timestamps have been validated by interpolate."""
+    t, y = np.asarray(t, float), np.asarray(y, float)
+    if len(t) < 2:
+        return np.zeros(len(grid), dtype=bool)
+    delta = np.diff(t)
+    gap = max_gap if max_gap is not None else 3*np.median(delta)
+    bad = (delta > gap) | ~np.isfinite(y[:-1]) | ~np.isfinite(y[1:])
+    # Edge i covers [grid[i-1], grid[i]]. Open source interval overlap.
+    starts = np.clip(np.searchsorted(grid, t[:-1][bad], side='right'), 1, len(grid))
+    ends = np.clip(np.searchsorted(grid, t[1:][bad], side='left')+1, 1, len(grid))
+    diff = np.zeros(len(grid)+1, dtype=np.int64)
+    np.add.at(diff, starts, 1)
+    np.add.at(diff, ends, -1)
+    return np.cumsum(diff[:-1]) > 0
+
+
 def replay_payload(source, body):
     if not isinstance(body, dict):
         raise ValueError('Invalid replay request.')
@@ -65,6 +83,7 @@ def replay_payload(source, body):
     count = min(MAX_FRAMES, max(2, int(min(MAX_FRAMES-1, (end-start)*30))+1))
     grid = np.linspace(start, end, count)
     data, cache = {}, {}
+    breaks = np.zeros(len(grid), dtype=bool)
     # Read only the selected interval (no silent extrapolation at boundaries).
     for key in FIELDS:
         spec = channels.get(key)
@@ -91,11 +110,13 @@ def replay_payload(source, body):
         if key in ('radar', 'rpm'):
             y = np.where(y>=0, y, np.nan)
         data[key] = interpolate(t,y,grid,key in ('lon','roll','yaw'),gap)
+        if key in ('lat','lon','roll','pitch','yaw',mode):
+            breaks |= discontinuity_edges(t,y,grid,gap)
     valid = np.logical_and.reduce([np.isfinite(data[k]) for k in ('lat','lon','roll','pitch','yaw',mode)])
     if not np.any(valid):
         raise ValueError('No synchronized position/attitude/altitude samples. Check units, time range and gap.')
     return dict(time=grid.tolist(), values={k:[float(v) if np.isfinite(v) else None for v in y] for k,y in data.items()},
-                valid=valid.tolist(), frame_rate=(count-1)/(end-start), altitude_source=mode,
+                valid=valid.tolist(), break_before=breaks.tolist(), frame_rate=(count-1)/(end-start), altitude_source=mode,
                 range=[start,end], coverage=float(np.mean(valid)))
 
 def register_flight_replay(app, db_path, workflow_lock, epoch):

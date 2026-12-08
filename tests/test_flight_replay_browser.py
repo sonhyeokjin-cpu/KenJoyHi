@@ -57,6 +57,17 @@ def main():
             assert quarter.get_attribute('data-airframe-length')=='15'
             assert quarter.get_attribute('data-model-scale')=='1'
             assert page.locator('#wr-true-scale').is_checked()
+            assert page.locator('#wr-gps-smooth').is_checked()
+            assert quarter.get_attribute('data-gps-smoothing')=='true'
+            page.locator('#wr-gps-smooth').uncheck()
+            assert quarter.get_attribute('data-gps-smoothing')=='false'
+            assert page.locator('#wr-gps-window').is_disabled()
+            page.locator('#wr-gps-smooth').check()
+            page.locator('#wr-gps-window').fill('4')
+            page.locator('#wr-gps-window').press('Tab')
+            page.locator('#wr-gps-raw').check()
+            assert len(requests)==1
+            assert quarter.get_attribute('data-gps-smoothing')=='true'
             page.locator('#wr-true-scale').uncheck()
             page.locator('#wr-true-scale').check()
             page.locator('#wr-ghost').check()
