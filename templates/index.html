@@ -2745,7 +2745,7 @@
     <input id="mrl-file" type="file" accept=".xlsx,.json" hidden>
     <dialog id="mrl-dialog" aria-labelledby="mrl-title">
       <div class="mrl-bar"><h2 id="mrl-title">Parameter Library</h2><span class="mrl-grow"></span><button id="mrl-close" class="btn" type="button">닫기</button></div>
-      <div class="mrl-bar"><button id="mrl-load" class="btn" type="button">XLSX / JSON 불러오기</button><span id="mrl-filename" class="mrl-note"></span><button id="mrl-library" class="btn" type="button">Parameter Library</button></div>
+      <div class="mrl-bar" role="tablist" aria-label="Parameter metadata"><button id="mrl-import-tab" role="tab" class="btn" type="button">MRL 가져오기 / 편집</button><button id="mrl-library" role="tab" class="btn" type="button">Parameter Library</button></div><div class="mrl-bar"><button id="mrl-load" class="btn" type="button">XLSX / JSON 파일 선택</button><span id="mrl-filename" class="mrl-note"></span></div><p id="mrl-empty" class="mrl-note" hidden>파일 선택으로 새 MRL을 불러오세요. 탭 이동 시 편집 내용은 유지됩니다.</p>
       <section id="mrl-mapping" hidden>
         <p class="mrl-note">시트별로 헤더 행, Param Code 열, Description 열을 지정하세요. 사용하지 않을 시트는 선택 해제할 수 있습니다. 헤더는 처음 20행에서 선택합니다.</p>
         <div id="mrl-sheets" class="mrl-scroll"></div>
@@ -2753,11 +2753,11 @@
       </section>
       <section id="mrl-editor" hidden>
         <p class="mrl-note">MRL은 코드·설명 목록입니다. 추가/삭제는 목록에만 적용됩니다. DB 적용 시 매칭된 설명만 변경하며 계측 데이터와 다른 Configuration 항목은 유지합니다.</p>
-        <div class="mrl-bar"><input id="mrl-search" placeholder="코드 또는 설명 검색" style="flex:1;min-width:140px;width:auto"><button id="mrl-add" class="btn" type="button">신규 파라미터</button><button id="mrl-export" class="btn" type="button">JSON 저장</button></div>
-        <div class="mrl-scroll"><table><thead><tr><th style="width:32%">Param Code</th><th>Description</th><th style="width:76px">Delete</th></tr></thead><tbody id="mrl-rows"></tbody></table></div>
-        <div class="mrl-bar"><button id="mrl-prev" class="btn" type="button">이전</button><span id="mrl-count"></span><button id="mrl-next" class="btn" type="button">다음</button><span class="mrl-grow"></span><button id="mrl-apply" class="btn primary" type="button">현재 DB에 적용</button></div>
+        <div class="mrl-bar"><input id="mrl-search" placeholder="코드 또는 설명 검색" style="flex:1;min-width:140px;width:auto"><button id="mrl-add" class="btn" type="button">신규 파라미터</button><button id="mrl-export" class="btn" type="button">JSON 저장</button><button id="mrl-duplicates" class="btn" type="button" aria-pressed="false">중복 코드</button><button id="mrl-select-page" class="btn" type="button">현재 페이지 선택</button><button id="mrl-delete-selected" class="btn" type="button">선택 삭제 (0)</button></div>
+        <div class="mrl-scroll"><table><thead><tr><th style="width:36px">선택</th><th style="width:32%">Param Code</th><th>Description</th><th style="width:76px">Delete</th></tr></thead><tbody id="mrl-rows"></tbody></table></div>
+        <div class="mrl-bar"><button id="mrl-prev" class="btn" type="button">이전</button><span id="mrl-count"></span><button id="mrl-next" class="btn" type="button">다음</button><span class="mrl-grow"></span><button id="mrl-match" class="btn" type="button">매칭 검토</button><button id="mrl-apply" class="btn primary" type="button">현재 DB에 적용</button></div>
       </section>
-      <section id="parameter-library-panel" hidden>
+      <section id="mrl-match-panel" hidden><h3>매칭 검토 · 추천 후보</h3><p class="mrl-note">유사도는 이름 기반 추천일 뿐입니다. 원본 채널은 변경하지 않습니다. 후보를 선택하면 정확한 코드의 MRL 행을 추가하고 기존 행은 유지합니다.</p><div class="mrl-scroll"><table><thead><tr><th>실제 DB 채널</th><th>MRL 후보 · 설명</th><th>편집</th></tr></thead><tbody id="mrl-match-rows"></tbody></table></div><div class="mrl-bar"><button id="mrl-match-prev" class="btn" type="button">이전</button><span id="mrl-match-count"></span><button id="mrl-match-next" class="btn" type="button">다음</button></div></section><section id="parameter-library-panel" hidden><div class="mrl-bar"><button id="library-export" class="btn" type="button">Library JSON 저장</button><button id="library-import" class="btn" type="button">Library JSON 불러오기</button><input id="library-file" type="file" accept=".json" hidden></div>
         <p class="mrl-note">현재 DB 파라미터의 설명과 고유 표시 범위를 관리합니다. 원본 데이터 및 계산 수식은 변경하지 않습니다.</p>
         <div class="mrl-bar"><input id="library-search" type="search" placeholder="Search parameter or description" aria-label="Search parameters"></div>
         <div class="library-grid">
@@ -2776,7 +2776,7 @@
       <div id="mrl-status" role="status" aria-live="polite"></div>
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
-    <script src="{{ url_for('static', filename='js/mrl.js', v='3') }}"></script>
+    <script src="{{ url_for('static', filename='js/mrl.js', v='4') }}"></script>
     <script src="{{ url_for('static', filename='js/log-batch.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='2') }}"></script>
 </body>

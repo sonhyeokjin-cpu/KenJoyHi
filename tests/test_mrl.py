@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from contextlib import closing
 from openpyxl import Workbook
-from backend.mrl import inspect_workbook,convert_workbook,match_descriptions,apply_descriptions,normalize_rows
+from backend.mrl import inspect_workbook,convert_workbook,match_descriptions,apply_descriptions,normalize_rows,preview_matches
 
 def entry(code,description):
     return {'Param Code':code,'Description':description}
@@ -75,6 +75,15 @@ class MRLTests(unittest.TestCase):
         self.assertEqual(matched,{'A_01_G':'correct'})
         self.assertEqual(ambiguous,['X_Y_CUSTOM'])
         self.assertEqual(unmatched,[])
+
+    def test_preview_preserves_duplicates_and_suggests_separator(self):
+        rows=[entry('A-B','one'),entry('A-B','two'),entry('ROTOR_RPM','rotor')]
+        result=preview_matches(['A-B','ROTOR-RPM'],rows)
+        self.assertEqual(result['duplicates'][0]['indices'],[0,1])
+        self.assertEqual(result['matched'],0)
+        rotor=next(x for x in result['suggestions'] if x['channel']=='ROTOR-RPM')
+        self.assertEqual(rotor['candidates'][0]['code'],'ROTOR_RPM')
+        self.assertEqual(rotor['candidates'][0]['score'],1.)
 
     def test_invalid_json(self):
         for rows in ({},[entry('','desc')],[{'Param Code':'A','Description':None}]):

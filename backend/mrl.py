@@ -21,7 +21,7 @@ def clean(v):
     return '' if v is None else str(v).strip()
 
 
-def normalize_rows(rows):
+def normalize_rows(rows,keep_duplicates=False):
     if not isinstance(rows,list) or len(rows)>MAX_ROWS:
         raise ValueError('MRL은 최대 100,000개 행의 JSON 배열이어야 합니다.')
     result=[]; seen=set()
@@ -31,7 +31,7 @@ def normalize_rows(rows):
         code,desc=clean(row['Param Code']),clean(row['Description'])
         if not code or len(code)>1024 or len(desc)>8192:
             raise ValueError('빈 Param Code 또는 허용 길이를 초과한 항목이 있습니다.')
-        if (code,desc) not in seen:
+        if keep_duplicates or (code,desc) not in seen:
             seen.add((code,desc));result.append({'Param Code':code,'Description':desc})
     return result
 
@@ -67,7 +67,7 @@ def inspect_workbook(raw):
         wb.close()
 
 
-def convert_workbook(raw,mappings):
+def convert_workbook(raw,mappings,keep_duplicates=False):
     if not isinstance(mappings,list) or not mappings or len(mappings)>MAX_SHEETS:
         raise ValueError('최소 한 개 시트의 열을 지정하세요.')
     wb=open_workbook(raw)
@@ -91,7 +91,7 @@ def convert_workbook(raw,mappings):
                 value=clean(row[code-1])
                 if value:
                     rows.append({'Param Code':value,'Description':clean(row[desc-1])})
-        return normalize_rows(rows)
+        return normalize_rows(rows,keep_duplicates=keep_duplicates)
     finally:
         wb.close()
 
@@ -146,3 +146,41 @@ def apply_descriptions(path,rows,ensure_config):
             if not result.rowcount:
                 conn.execute("INSERT INTO parameter_config (parameter_name,description,type) VALUES (?,?,'Raw')",(name,description))
     return dict(matched=len(matched),ambiguous=ambiguous,unmatched=unmatched,total=len(names))
+
+
+def preview_matches(names,rows):
+    """Review only: never mutate names, descriptions or choose fuzzy matches."""
+    from collections import defaultdict
+    from difflib import SequenceMatcher
+    import re
+    rows=normalize_rows(rows,keep_duplicates=True)
+    groups=defaultdict(list)
+    for i,r in enumerate(rows):groups[r['Param Code'].casefold()].append(i)
+    duplicates=[dict(code=rows[ids[0]]['Param Code'],indices=ids) for ids in groups.values() if len(ids)>1]
+    # Conflicts are excluded from the preview mapping until explicitly resolved.
+    clean_rows=[rows[ids[0]] for ids in groups.values() if len(ids)==1]
+    matched,ambiguous,unmatched=match_descriptions(names,clean_rows)
+    def key(s):return re.sub(r'[-‐‑‒–—−_]+','_',s.casefold())
+    indexed=defaultdict(list);prefix=defaultdict(list)
+    for i,r in enumerate(rows):
+        k=key(r['Param Code']);indexed[k].append(i)
+        prefix[k[:3]].append(i)
+    suggestions=[]
+    ambiguous_set=set(ambiguous)
+    pending=sorted(ambiguous_set.union(unmatched))
+    for name in pending:
+        k=key(name);parts=k.split('_')
+        exact=set(indexed.get(k,[]))
+        # Separator-equivalent and unit-suffixed candidates rank ahead of fuzzy similarity.
+        for j in range(1,len(parts)):exact.update(indexed.get('_'.join(parts[:j]),[]))
+        candidates=list(sorted(exact)[:30])
+        candidates.extend(i for i in prefix.get(k[:3],[])[:200] if i not in exact)
+        ranked=[]
+        for i in candidates:
+            r=rows[i];rk=key(r['Param Code'])
+            score=1. if rk==k else .96 if k.startswith(rk+'_') else SequenceMatcher(None,k,rk,autojunk=False).ratio()
+            if score>=.60:ranked.append((score,i))
+        ranked.sort(key=lambda x:(-x[0],x[1]))
+        suggestions.append(dict(channel=name,kind='ambiguous' if name in ambiguous_set else 'unmatched',
+            candidates=[dict(index=i,code=rows[i]['Param Code'],description=rows[i]['Description'],score=round(score,3)) for score,i in ranked[:5]]))
+    return dict(duplicates=duplicates,matched=len(matched),total=len(names),unmatched=len(unmatched),ambiguous=len(ambiguous),suggestions=suggestions)
