@@ -71,6 +71,8 @@ def main():
             assert page.locator('[data-camera=side] canvas').get_attribute('data-camera-mode')=='ortho-follow'
             assert int(quarter.get_attribute('data-aircraft-pixels'))>=100
             assert quarter.get_attribute('data-airframe-length')=='15'
+            assert quarter.get_attribute('data-model-source')=='AH64 OBJ'
+            assert int(quarter.get_attribute('data-model-faces'))>4600
             assert page.locator('#wr-value-aoa').inner_text()=='5.00 deg'
             assert page.locator('#wr-value-aos').inner_text()=='-2.00 deg'
             assert quarter.get_attribute('data-pose-source')=='ahrs'
@@ -97,6 +99,7 @@ def main():
             assert page.locator('#wr-true-scale').is_checked()
             page.locator('#wr-aircraft').select_option('fixed')
             assert quarter.get_attribute('data-aircraft-kind')=='fixed'
+            assert quarter.get_attribute('data-model-source')=='procedural'
             assert quarter.get_attribute('data-airframe-length')=='19'
             assert not page.locator('#wr-rpm-legend').is_visible()
             page.locator('#wr-wire').check()

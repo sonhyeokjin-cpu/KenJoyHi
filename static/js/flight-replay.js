@@ -84,8 +84,10 @@ function makeScene(d,datum=0,windowSeconds=0){
  const center=[(minX+maxX)/2,(minY+maxY)/2,(minZ+maxZ)/2], extent=Math.max(span,maxZ-minZ,100);
  return {points,rawPoints,span,extent,center,terrain,smoothing};
 }
-// Nominal 15 m nose-to-tail airframe, separate illustrative 16.2 m rotor disc.
-const AIRFRAME_LENGTH=15,ROTOR_RADIUS=8.1,ROTOR_DIAMETER=2*ROTOR_RADIUS;
+// User-supplied OBJ: total longitudinal extent 15 m, rotor span 12.37224 m.
+const AIRFRAME_LENGTH=15,ROTOR_DIAMETER=12.37224;
+const rotaryModel=typeof module!=='undefined'&&module.exports?require('./flight-replay-rotary-model.js'):root.WaveLabRotaryModel;
+if(!rotaryModel)throw new Error('Flight Replay rotary model asset is missing');
 const bodyShape=p=>[p[0]*AIRFRAME_LENGTH/12,p[1],p[2]];
 // Original exterior-only, approximate FRD models (metres), no downloaded assets.
 function smoothStations(stations,subdivisions=3){
@@ -107,6 +109,7 @@ function smoothStations(stations,subdivisions=3){
  out.push(stations[n-1].slice());return out;
 }
 function mesh(kind='rotary'){
+ if(kind!=='fixed')return rotaryModel.create();
  const faces=[],lines=[],ghostLines=[],skin=[151,181,194],glass=[70,143,176],dark=[83,112,128];
  const detail='rgba(132,208,235,.58)';
  const face=(p,c=skin)=>faces.push({p,c});
@@ -146,25 +149,9 @@ function mesh(kind='rotary'){
    seam([[-2.8,s*6.75,.015],[-3.4,s*5.4,.015],[-4.6,s*3.9,-.03],[-5.7,s*2.15,-.12]]);
    seam([[-6.8,s*3.5,-.10],[-8.4,s*2.7,-.10],[-8.6,s*1.6,-.08]]);
   }
- }else{
-  loft([[-3.6,.65,-1.14,.53],[-2.3,1.12,-1.43,1.1],[.4,1.19,-1.48,1.22],[2.6,.95,-1.22,1],[4.2,.68,-.57,.61],[5.5,.08,-.08,.16]],skin,10);
-  const canopy=loft([[.5,.68,-1.48,-.76],[1.8,.73,-2.18,-.74],[2.9,.68,-1.96,-.51],[4.45,.46,-1.21,-.20],[5.05,.12,-.36,.03]],glass,8);for(const [a,b] of [[6,12],[12,18]]){windowPanel(canopy,1,5,a,b);windowPanel(canopy,6,10,a,b);}
-  loft([[-9.3,.17,-.48,-.10],[-7.7,.28,-.57,.04],[-5.4,.45,-.73,.33],[-3,.7,-1,.64]],skin,8);
-  slab([[-8.1,0,-.30],[-9.5,0,-.35],[-9.18,0,-2.47],[-8.44,0,-2.64]],.12,skin,1);
-  for(const s of [-1,1]){
-   slab([[.5,s*.87,.30],[-.3,s*2.95,.44],[-1.27,s*2.88,.44],[-1.42,s*.91,.30]],.18);
-   slab([[-6.45,s*.25,-.42],[-7.10,s*1.73,-.39],[-7.65,s*1.65,-.39],[-7.4,s*.25,-.42]],.10);
-   loft([[-2.75,.35,-1.72,-.74],[-1.7,.48,-2.12,-.72],[.62,.40,-1.95,-.71],[1.12,.21,-1.54,-.85]],dark,8,s*.91);
-   seam([[-2.4,s*1.15,-.66],[-1.9,s*1.19,-.50],[-.2,s*1.19,-.46],[.4,s*1.15,-.62]]);
-   seam([[.35,s*1.15,.24],[.15,s*2.72,.35],[-.85,s*2.72,.35]]);
-   line([-1.25,s*.78,.89],[-1.63,s*1.04,1.77],'rgba(190,220,232,.86)',1.6);ring([-1.63,s*1.04,1.83],.36,'xz',16,false);
-  }
-  line([3.1,0,.74],[3.35,0,1.67],'rgba(190,220,232,.86)',1.6);ring([3.35,0,1.76],.29,'xz',16,false);
-  loft([[-.42,.15,-2.76,-2.49],[-.23,.43,-2.82,-2.43],[.23,.43,-2.82,-2.43],[.42,.15,-2.76,-2.49]],dark,8);line([0,0,-1.45],[0,0,-2.65],'rgba(205,230,241,.91)',2);ring([0,0,-2.65],ROTOR_RADIUS,'xy',72);
-  for(let i=0;i<4;i++){const a=i*Math.PI/2,b=a+.034;loop([[.30*Math.cos(a),.30*Math.sin(a),-2.65],[7.94*Math.cos(a),7.94*Math.sin(a),-2.65],[7.94*Math.cos(b),7.94*Math.sin(b),-2.65],[.30*Math.cos(b+.23),.30*Math.sin(b+.23),-2.65]],'rgba(190,220,235,.78)',1,false);}
-  ring([-8.98,.12,-1.62],.93,'xz',40);for(let k=0;k<4;k++){const a=k*Math.PI/2;line([-8.98,.12,-1.62],[-8.98+.92*Math.cos(a),.12,-1.62+.92*Math.sin(a)],'rgba(185,216,229,.75)',1,false);}
  }
- return {faces,lines,ghostLines,length:kind==='fixed'?19:15,width:kind==='fixed'?13.6:ROTOR_DIAMETER,kind};
+
+ return {faces,lines,ghostLines,length:19,width:13.6,kind:'fixed',source:'procedural'};
 }
 const AIRCRAFT={rotary:mesh('rotary'),fixed:mesh('fixed')};
 function aircraftFor(kind){return AIRCRAFT[kind==='fixed'?'fixed':'rotary'];}
@@ -301,7 +288,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  }
  if(settings.rawTrail&&scene.smoothing.requested>0)trail(scene.rawPoints,true);
  trail(scene.points);
- const v=d.values,pose=(index,boost)=>{const center=scene.points[index],a=index===i?att:displayPose(d,scene,index,settings.estimate),basis=[[1,0,0],[0,1,0],[0,0,1]].map(p=>bodyToWorld(p,a.roll,a.pitch,a.yaw));return p=>add(center,mul(add(add(mul(basis[0],p[0]),mul(basis[1],p[1])),mul(basis[2],p[2])),boost));};
+ const v=d.values,pose=(index,boost)=>{const center=scene.points[index],a=index===i?att:displayPose(d,scene,index,settings.estimate),basis=[[1,0,0],[0,1,0],[0,0,1]].map(p=>bodyToWorld(p,a.roll,a.pitch,a.yaw));const cache=new Map();return p=>{let q=cache.get(p);if(!q){q=[0,1,2].map(k=>center[k]+boost*(basis[0][k]*p[0]+basis[1][k]*p[1]+basis[2][k]*p[2]));cache.set(p,q);}return q;};};
  const boost=pt?modelScaleFor(cam,view,w,h,pt,settings.trueScale!==false,aircraft):1;
  function ghost(g){
   const gp=scene.points[g.index];if(!gp)return;const transform=pose(g.index,boost),color='rgba(171,218,242,'+g.alpha.toFixed(3)+')';
@@ -317,7 +304,9 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
    polys.push({p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgba('+tintRgb(f.c,rpm).map(c=>Math.round(c*light)).join(',')+','+(settings.wireOnly?.045:.20)+')'});
   }
   polys.sort((a,b)=>a.z-b.z).forEach(f=>poly(f.p,f.c,null));
-  for(const f of aircraft.lines)line(transform(f.a),transform(f.b),rotorColor(f.c,rpm),f.w);
+  // Batch equal-style feature edges, including imported OBJ edges.
+  const batches=new Map();for(const f of aircraft.lines){const key=f.c+'|'+f.w;if(!batches.has(key))batches.set(key,{c:f.c,w:f.w,edges:[]});batches.get(key).edges.push(f);}
+  ctx.lineJoin='round';ctx.lineCap='round';for(const batch of batches.values()){ctx.strokeStyle=rotorColor(batch.c,rpm);ctx.lineWidth=batch.w;ctx.beginPath();for(const f of batch.edges){const p=projected([transform(f.a),transform(f.b)],false);if(p.length===2){ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);}}ctx.stroke();}
   const cg=project(pt);
   if(settings.airVector){const av=airDirection(v.aoa?.[i],v.aos?.[i]);if(av){const tip=transform(mul(av,Math.max(aircraft.length,aircraft.width)*.85)),end=project(tip);line(pt,tip,'#62e9ed',2,[5,3]);if(end&&cg){const a=Math.atan2(end[1]-cg[1],end[0]-cg[0]);ctx.strokeStyle='#62e9ed';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(end[0]-8*Math.cos(a-.5),end[1]-8*Math.sin(a-.5));ctx.lineTo(end[0],end[1]);ctx.lineTo(end[0]-8*Math.cos(a+.5),end[1]-8*Math.sin(a+.5));ctx.stroke();text('V AIR',clamp(end[0]+5,5,w-48),clamp(end[1]-7,15,h-35),'#62e9ed');}}}
   if(cg){
@@ -326,7 +315,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
     const end=transform(axis),q=project(end);line(pt,end,color,2);if(q){let x=clamp(q[0]+4,5,w-63),y=clamp(q[1]-4,16,h-32);while(labels.some(l=>Math.abs(l[0]-x)<55&&Math.abs(l[1]-y)<13)&&y<h-45)y+=14;labels.push([x,y]);text(label,x,y,color);}
    }
    ctx.beginPath();ctx.arc(cg[0],cg[1],4.8,0,Math.PI*2);ctx.fillStyle='#ff423d';ctx.fill();ctx.strokeStyle='#ffe0d8';ctx.lineWidth=1;ctx.stroke();text('CG*',cg[0]+7,cg[1]+13,'#ffe0d8');
-   text(boost>1.03?'Aircraft display ×'+boost.toFixed(1)+' · not to scale':'Nominal airframe '+aircraft.length+' m · 1:1 world scale',10,49,boost>1.03?'#f4dfae':'#e0ede5');
+   text(boost>1.03?'Aircraft display ×'+boost.toFixed(1)+' · not to scale':(aircraft.kind==='rotary'?'OBJ extent ':'Nominal airframe ')+aircraft.length+' m · 1:1 world scale',10,49,boost>1.03?'#f4dfae':'#e0ede5');
   }
  }else{text('동기화 데이터 없음 · 자세 숨김',w/2,h/2,'#ffd29c','center','14px Segoe UI');}
  text(view==='top'?'N ↑   E →':view==='side'?(settings.sideMode==='world'?'UP ↑   E →':'UP ↑   NOSE → · HEADING RELATIVE'):cam.local?'PERSPECTIVE · CG FOLLOW':'PERSPECTIVE · OVERVIEW',10,h-28);
@@ -334,7 +323,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  else{const bar=Math.pow(10,Math.floor(Math.log10(75/scale)));ctx.strokeStyle='#c3d9e3';ctx.beginPath();ctx.moveTo(10,h-12);ctx.lineTo(10+bar*scale,h-12);ctx.stroke();text(bar+' m',14+bar*scale,h-9,'#c3d9e3');}
  canvas.dataset.cameraMode=cam.perspective?(cam.local?'perspective-follow':'perspective-overview'):(cam.local?'ortho-follow':'ortho-overview');
  canvas.dataset.aircraftPixels=pt?String(Math.round(Math.max(aircraft.length,aircraft.width)*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
- canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
+ canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.modelSource=aircraft.source;canvas.dataset.modelFaces=String(aircraft.faces.length);canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
 }
 const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
@@ -480,7 +469,7 @@ function gpsChanged(){
 }
 rebuildScene();
 function draw(){
- if(!dialog.open)return;const model=aircraftFor($('wr-aircraft').value);$('wr-ready').textContent=data?'DATA LOADED':'SETUP';$('wr-ready').dataset.loaded=String(!!data);$('wr-model-info').textContent=model.length+' m · '+(model.kind==='fixed'?'고정익':'회전익')+' · illustrative';const i=indexAt(elapsed),v=data?.values;
+ if(!dialog.open)return;const model=aircraftFor($('wr-aircraft').value);$('wr-ready').textContent=data?'DATA LOADED':'SETUP';$('wr-ready').dataset.loaded=String(!!data);$('wr-model-info').textContent=model.length+' m · '+(model.kind==='fixed'?'고정익 · illustrative':'회전익 · AH-64 OBJ');const i=indexAt(elapsed),v=data?.values;
  for(const key of metricNames){
   const val=v?.[key]?.[i],unit=['lat','lon','roll','pitch','yaw','aoa','aos'].includes(key)?'deg':key==='speed'?'m/s':key==='rpm'?'%':'m';
   const metric=$('wr-value-'+key),display=Number.isFinite(val)?val.toFixed(['lat','lon'].includes(key)?6:2)+' '+unit:'—';metric.textContent=display;metric.title=display;
