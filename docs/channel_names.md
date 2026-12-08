@@ -25,3 +25,5 @@ If the upstream exporter has already changed channel keys, WaveLab cannot infer 
     ROTOR_RPM,ROTOR-RPM
 
 Unmapped keys are preserved exactly. Unknown source keys, duplicate map rows, and collisions with mapped or unmapped channels are rejected before writing channels. The resulting SQLite channel names are the explicit original names, and existing exact-name ch("...") syntax works. The source file is not modified. The selected sidecar remains selected until Clear mapping or page reload; saved DB import requires clearing it. Mapping affects fresh imports only, not historical DBs. Upload audit reports the number of restored names, and warns if source names contain underscores but no dashes; this is diagnostic, not proof of upstream normalization.
+
+The sidecar is limited to 256 KiB. Explicit mapping keys and collisions are preflighted against CSV headers or MAT metadata before the current DB reset, so an invalid name map alone does not destroy the active dataset.

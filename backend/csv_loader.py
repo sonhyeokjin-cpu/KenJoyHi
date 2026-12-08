@@ -26,8 +26,8 @@ def parse_original_name_map(text):
     """Explicit, exact names only; never guess dash/underscore substitutions."""
     if not text:
         return {}
-    if not isinstance(text, str) or len(text.encode('utf-8')) > 1_048_576:
-        raise ValueError('Original name map must be a UTF-8 CSV of at most 1 MB')
+    if not isinstance(text, str) or len(text.encode('utf-8')) > 262_144:
+        raise ValueError('Original name map must be a UTF-8 CSV of at most 256 KiB')
     reader = csv.reader(io.StringIO(text.lstrip('\ufeff'), newline=''), strict=True)
     if next(reader, None) != ['source_name', 'original_name']:
         raise ValueError('Name map header must be source_name,original_name')

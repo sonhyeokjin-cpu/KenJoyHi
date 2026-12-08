@@ -118,7 +118,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  const ratio=Math.min(root.devicePixelRatio||1,2),w=rect.width,h=rect.height;
  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
- ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';return;}
+ ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
  const pt=scene.points[i],cam=cameraFor(view,scene,pt,w,h,follow,zoom,settings.overview),scale=cam.scale;
  const project=v=>{const q=cam.camera(v);return q[2]>=cam.near?cam.screen(q):null;};
  const projected=(points,closed=true)=>clipNear(points.map(cam.camera),cam.near,closed).map(cam.screen);
@@ -260,7 +260,8 @@ function draw(){
  const enabled=$('wr-ghost').checked,valid=Number.isFinite(interval)&&Number.isFinite(duration)&&interval>=.1&&duration>=interval&&interval<=300&&duration<=300;
  const ghosts=enabled&&valid&&data?ghostFrames(data,i,interval,duration):[];
  const note=$('wr-ghost-note');note.textContent=!enabled?'원본 시간 기준 · 최대 16개':!valid?'0.1–300 s · 유지 ≥ 간격':Math.floor(duration/interval)>MAX_GHOSTS?'최근 '+MAX_GHOSTS+'개만 표시 · '+ghosts.length+'개 유효':ghosts.length+'개 표시 · 원본 시간 기준';
- note.classList.toggle('wr-warn',enabled&&!valid);
+ if(enabled&&valid&&data&&interval<1/data.frame_rate)note.textContent+=' · 간격 < 재생 데이터 해상도';
+ note.classList.toggle('wr-warn',enabled&&(!valid||!!(data&&interval<1/data.frame_rate)));
  for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,ghosts});
 }
 function tick(now){if(!playing||!data||!dialog.open)return;const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0])draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=(data.range[0]+elapsed).toFixed(3)+' s / +'+elapsed.toFixed(2)+' s';}if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}

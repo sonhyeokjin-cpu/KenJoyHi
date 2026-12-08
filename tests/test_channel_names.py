@@ -143,3 +143,15 @@ class ImportChannelNamesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Duplicate source'):
             parse_original_name_map('source_name,original_name\nA_B,A-B\nA_B,A–B\n')
         self.assertEqual(resolve_channel_names(['A-B','A_B','A–B']),{'A-B':'A-B','A_B':'A_B','A–B':'A–B'})
+
+
+    def test_map_preflight_keeps_active_db(self):
+        from backend.loader import process_file, validate_import_name_map
+        p=self.root/'existing.csv'
+        p.write_text('Time,ROTOR-RPM,ROTOR_RPM\n001 00:00:00.000000,100,10\n001 00:00:01.000000,200,20\n001 00:00:02.000000,300,30\n', encoding='utf-8')
+        process_file(str(p))
+        p=self.root/'conflict.csv'
+        p.write_text('Time,A-B,A_B\n001 00:00:00.000000,1,2\n', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'merge distinct'):
+            validate_import_name_map(str(p),'regular',{'A_B':'A-B'})
+        self.check_channels()

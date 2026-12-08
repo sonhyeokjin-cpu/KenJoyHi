@@ -1,3 +1,4 @@
+import csv
 import scipy.io as sio
 import h5py
 import numpy as np
@@ -28,6 +29,34 @@ def _h5_flat_slice(dataset, start, end):
     if len(shape) == 2 and shape[1] == 1:
         return np.asarray(dataset[start:end, :]).reshape(-1)
     raise ValueError(f"Expected a vector dataset, got shape {shape}")
+
+def validate_import_name_map(filepath, file_type, original_name_map):
+    """Preflight the explicit mapping without changing the live database."""
+    if not original_name_map:
+        return
+    extension = os.path.splitext(filepath)[1].lower()
+    if extension == '.csv':
+        with open(filepath, encoding='utf-8-sig', newline='') as source:
+            header = next((row for row in csv.reader(source) if row and any(row)), [])
+        if not header or not header[0]:
+            raise ValueError('CSV time column must have a name')
+        names = [name for name in header if name]
+        if len(names) != len(set(names)):
+            raise ValueError('Duplicate original CSV headers')
+        sources = [name for name in header[1:] if name]
+    else:
+        time_suffix, data_suffix = ('_X', '_Y') if file_type == 'fixed_wing' else ('_time', '_data')
+        try:
+            keys = [name for name, _, _ in sio.whosmat(filepath)]
+        except NotImplementedError:
+            with h5py.File(filepath, 'r') as f:
+                keys = list(f.keys())
+        keyset = set(keys)
+        sources = [name[:-len(time_suffix)] for name in keys
+                   if name.endswith(time_suffix) and not name.startswith('__')
+                   and name[:-len(time_suffix)]+data_suffix in keyset]
+    resolve_channel_names(sources, original_name_map)
+
 
 def process_file(filepath, file_type='regular', original_name_map=None):
     """

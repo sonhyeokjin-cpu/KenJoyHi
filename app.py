@@ -24,7 +24,7 @@ import traceback
 import stat
 import time
 from datetime import datetime
-from backend.loader import process_file
+from backend.loader import process_file, validate_import_name_map
 from backend.csv_loader import parse_original_name_map
 from backend.db import (init_db, get_parameters, get_timeseries_data, 
                       debug_database, save_timeseries_data, cleanup_database,
@@ -463,6 +463,17 @@ def upload_file():
                 logger.error(traceback.format_exc())
                 return jsonify({'error': f'Error replacing database: {str(e)}'}), 500
         else:
+            # Validate explicit original names before resetting the active dataset.
+            if original_name_map:
+                try:
+                    validate_import_name_map(filename, file_type, original_name_map)
+                except Exception as e:
+                    logger.warning('Original name map rejected before database reset: %s', e)
+                    try:
+                        os.remove(filename)
+                    except OSError:
+                        pass
+                    return jsonify({'error': str(e)}), 400
             # 새로운 파일 업로드 시 기존 데이터베이스 초기화
             try:
                 logger.info("Resetting database for new file upload...")
@@ -477,7 +488,7 @@ def upload_file():
             # Process the file (기존 .mat, .csv 처리)
             try:
                 loader_module = get_backend_module('loader')
-                source_names=loader_module['process_file'](filename, file_type=file_type, original_name_map=original_name_map)
+                source_names=loader_module['process_file'](filename, file_type=file_type, **({'original_name_map': original_name_map} if original_name_map else {}))
                 name_audit=None
                 if source_names is not None:
                     actual=db_module['get_parameters']()

@@ -1125,7 +1125,7 @@ async function appendOriginalNameMap(formData,file){
     const mapping=originalNameInput?.files?.[0];
     if(!mapping)return;
     if(/\.db$/i.test(file.name))throw Error('Original channel mapping is for new CSV/MAT imports only. Clear the mapping to open a saved DB.');
-    if(mapping.size>1048576)throw Error('Original name map must be at most 1 MB.');
+    if(mapping.size>262144)throw Error('Original name map must be at most 256 KiB.');
     formData.append('original_name_map',new TextDecoder('utf-8',{fatal:true}).decode(await mapping.arrayBuffer()));
 }
 function channelAuditText(result,fallback){
