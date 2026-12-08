@@ -121,7 +121,7 @@ function templateEditor(parent,r){
   field(fields,spec.criteria,'amplitude',what,'number',null,'','공란: '+(d.defaults.amplitude??'신호의 차분 잡음/변동폭으로 추정')+'. 값이 클수록 검출 민감도가 낮아집니다.');
  }
  if(!method.startsWith('peak_'))field(fields,spec.criteria,'min_duration','최소 기동 시간 (s)','number',null,'','공란: '+d.defaults.duration+'초. 검출 핵심 구간에 적용합니다.');
- field(fields,spec.criteria,'max_duration','최대 기동 시간 (s)','number',null,'','공란: 제한 없음. 핵심 구간 길이 기준.');
+ if(!method.startsWith('peak_'))field(fields,spec.criteria,'max_duration','최대 기동 시간 (s)','number',null,'','공란: 제한 없음. 핵심 구간 길이 기준.');
  field(fields,spec.criteria,'pre','기동 전 여유 (s)','number',null,'','공란: 동적 극값·선회·입력 기동 1초, 정상상태 0초. 결측을 넘지 않습니다.');
  field(fields,spec.criteria,'post','기동 후 여유 (s)','number',null,'','공란: 기동 전 여유와 동일. 회복 응답 확인용.');
  field(fields,spec.criteria,'gap','허용 최대 샘플 간격 (s)','number',null,'','공란: 원본 중앙 간격 3배와 탐색 상한(동적 0.5초/정적·준정적 2초) 중 작은 값. 원본 Peak 모드는 3배만 적용.');
@@ -222,7 +222,7 @@ function renderReview(){
  const summary=el('div',undefined,'fr-summary-list');
  for(const [k,v] of [['시험카드',card.title||'제목 미입력'],['개정 / 형상',[card.revision,card.aircraft].filter(Boolean).join(' · ')||'미기재'],['시험점 / 제한값 / 평가 채널',card.points.length+' / '+card.limits.length+' / '+card.monitors.length],['비행 단계 규칙',card.phases.length]]){const row=el('div',undefined,'fr-summary-line');row.append(el('span',k),el('strong',v));summary.append(row);}root.append(summary);
  for(const g of ['points','phases'])for(const [i,r] of card[g].entries()){
-  const b=el('div',undefined,'fr-review-point');const head=el('div',undefined,'fr-row');head.append(el('strong',itemLabel(g,r,i)),quiet('수정',()=>goGroup(g,i)));b.append(head,el('p',conditionsText(r.conditions)),el('p',r.maneuver?('룰 기반 · '+(maneuverDefs[r.maneuver.type]?.rule||'')+' · 입력 Criteria: '+JSON.stringify(r.maneuver.criteria)):'안정화 '+fmt(r.settle_s)+'초 · 최소 획득 '+(r.dwell_s==null?'미정':fmt(r.dwell_s)+'초')+(r.max_span_s==null?'':' · 최대 '+fmt(r.max_span_s)+'초')),el('p','결과 평가: '+((r.evaluation_limit_ids||[]).join(', ')||'별도 제한값 연결 없음'),'fr-help'));root.append(b);
+  const b=el('div',undefined,'fr-review-point');const head=el('div',undefined,'fr-row');head.append(el('strong',itemLabel(g,r,i)),quiet('수정',()=>goGroup(g,i)));b.append(head,el('p',conditionsText(r.conditions)),el('p',r.maneuver?('룰 기반 · '+(maneuverDefs[r.maneuver.type]?.rule||'')+' · 입력 Criteria: '+JSON.stringify(r.maneuver.criteria)):'안정화 '+fmt(r.settle_s)+'초 · 최소 획득 '+(r.dwell_s==null?'미정':fmt(r.dwell_s)+'초')+(r.max_span_s==null?'':' · 최대 '+fmt(r.max_span_s)+'초')),el('p','결과 평가: '+((r.evaluation_limit_ids||[]).join(', ')||'별도 제한값 연결 없음'),'fr-help'));if(r.maneuver){const mapped=Object.entries(r.maneuver.mapping).filter(([,m])=>m.channel);table(b,['역할','DB 코드','저장 단위','부호'],mapped.map(([role,m])=>[maneuverRoles[role]?.[0]||role,m.channel,m.unit,m.sign===-1?'반전':'유지']));if(r.maneuver.extra.length)table(b,['추가 평가 채널','저장 단위'],r.maneuver.extra.map(m=>[m.channel,m.unit]));}root.append(b);
  }
  if(card.limits.length){root.append(el('div','제한값 · 초과 판정','fr-subhead'));table(root,['ID / 채널','초과 조건','출처','적용 조건'],card.limits.map(r=>[r.id+' / '+r.channel,r.operator+' '+fmt(r.threshold)+' '+(r.unit||''),r.source||'미입력',r.when.length?conditionsText(r.when):'전체 범위']));}
  if(card.monitors.length){root.append(el('div','평가 채널','fr-subhead'));table(root,['채널','단위','유형','AC RMS 시간창 / 한계'],card.monitors.map(r=>[r.channel,r.unit,r.kind,r.kind==='vibration'?fmt(r.window_s)+' s / '+fmt(r.rms_limit):'—']));}

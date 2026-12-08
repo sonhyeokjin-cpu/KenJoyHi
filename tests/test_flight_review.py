@@ -172,6 +172,16 @@ class ManeuverTemplates(unittest.TestCase):
         r=self.make('stall_approach',{'speed':dict(channel='S',unit='m/s',sign=1),'aoa':dict(channel='A',unit='deg',sign=1)},{'S':(t,speed),'A':(t,aoa)})
         self.assertTrue(r['points'][0]['candidates'])
         self.assertEqual(r['points'][0]['candidates'][0]['criteria_status'],'heuristic')
+    def test_steady_extra_condition_splits_long_segment(self):
+        t=np.arange(0,20.001,.1);s=np.full_like(t,50.);v=np.zeros_like(t);b=np.zeros_like(t)
+        alt=np.where((t>=6)&(t<=14),1000.,2000.)
+        data={'S':(t,s),'V':(t,v),'B':(t,b),'ALT':(t,alt)}
+        m={'speed':dict(channel='S',unit='m/s',sign=1),'vs':dict(channel='V',unit='m/s',sign=1),'bank':dict(channel='B',unit='deg',sign=1)}
+        r=self.make('level',m,data,conditions=[cond('ALT',950,1050)])
+        cs=r['points'][0]['candidates']
+        self.assertEqual(len(cs),1)
+        self.assertGreaterEqual(cs[0]['start'],6.)
+        self.assertLessEqual(cs[0]['end'],14.)
     def test_catalog_sync(self):
         import json
         from backend.maneuver_review import CATALOG

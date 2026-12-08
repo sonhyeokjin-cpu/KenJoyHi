@@ -167,7 +167,7 @@ def native_peaks(spec,data,start,end,stop):
             if len(out)>MAX_CANDIDATES:raise ValueError('Native peak candidate budget exceeded')
     return out,coverage,[]
 
-def detect(spec,data,start,end,stop):
+def detect(spec,data,start,end,stop,steady_match=None,steady_known=None):
     if spec['type'] in ('peak_max','peak_min'):return native_peaks(spec,data,start,end,stop)
     tdef=TEMPLATES[spec['type']];method=tdef['method'];c=spec['criteria']
     step=.5 if tdef['type'] in ('정적','준정적') else .1
@@ -180,7 +180,15 @@ def detect(spec,data,start,end,stop):
     if method in ('pull','push') and 'q' in spec['mapping']:needed.append('q')
     z={r:grid_signal(data,spec['mapping'][r],r,g,c['gap'],stop,step) for r in needed}
     valid=np.logical_and.reduce([np.isfinite(z[r]) for r in required])
+    def interval_mask(intervals):
+        mask=np.zeros(n,dtype=bool)
+        for a,b in intervals:
+            lo=np.searchsorted(g,a,side='left');hi=np.searchsorted(g,b,side='right')
+            mask[lo:hi]=True
+        return mask
+    if steady_known is not None:valid&=interval_mask(steady_known)
     cov=sum((b-a)*step for a,b in runs(valid))
+    if steady_match is not None:valid&=interval_mask(steady_match)
     zs={}
     for r,x in z.items():
         if r in ('heading','bank','pitch'):

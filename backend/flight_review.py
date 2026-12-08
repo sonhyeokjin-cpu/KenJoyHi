@@ -247,15 +247,16 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
                 missing=[spec['mapping'][r]['channel'] for r in definition['req'] if spec['mapping'][r]['channel'] not in data]
                 missing+=list({c['channel'] for c in p['conditions']}-data.keys())
                 if missing:row['reason']='Missing/unread channels: '+', '.join(missing);continue
-                found,cov,warnings=maneuver.detect(spec,data,start,end,stop)
+                steady=definition['type'] in ('정적','준정적')
+                match=combine(data,p['conditions']) if p['conditions'] else None
+                known=combine(data,p['conditions'],True) if p['conditions'] else None
+                found,cov,warnings=maneuver.detect(spec,data,start,end,stop,match if steady else None,known if steady else None)
                 row.update(coverage_s=cov,coverage_fraction=min(1.,cov/(end-start)),warnings=warnings+[('Unread evaluation channel: '+n) for n in maneuver.channels(spec) if n not in data])
                 if p['conditions']:
-                    match=combine(data,p['conditions']);known=combine(data,p['conditions'],True)
                     def contains(intervals,a,b):
                         i=int(np.searchsorted(intervals[:,0],a,side='right'))-1
                         return i>=0 and intervals[i,1]>=b
                     for c in found:
-                        steady=definition['type'] in ('정적','준정적')
                         a=c['trigger'] if steady else c['trigger']-1.
                         t=c['recovery'] if steady else c['trigger']
                         c['target_status']=c['criteria_status']
