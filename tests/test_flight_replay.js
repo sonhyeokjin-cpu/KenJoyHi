@@ -33,7 +33,7 @@ const camera=cameraFor('quarter',large,point,800,500,false,1);
 assert(camera.perspective&&camera.local);
 const center=camera.screen(camera.camera(point));assert(Math.abs(center[0]-400)<1e-8&&Math.abs(center[1]-240)<1e-8);
 assert(camera.horizon>0&&camera.horizon<250);
-assert(16.2*camera.scale*modelScaleFor(camera,'quarter',800,500,point)>=150);
+assert(Math.max(AIRFRAME_LENGTH,ROTOR_DIAMETER)*camera.scale*modelScaleFor(camera,'quarter',800,500,point)>=150);
 assert(cameraFor('quarter',large,point,800,500,false,16).scale>camera.scale);
 assert(!cameraFor('quarter',large,point,800,500,false,1,true).local);
 assert(!cameraFor('top',large,point,800,500,false,1).perspective);
@@ -54,7 +54,11 @@ console.log('flight replay perspective / ghost OK');
 const model=mesh(),xs=model.faces.flatMap(f=>f.p.map(p=>p[0]));
 assert.equal(AIRFRAME_LENGTH,15);
 assert(Math.abs(Math.max(...xs)-Math.min(...xs)-15)<1e-9);
-assert.equal(ROTOR_DIAMETER,16.2);
+assert.equal(ROTOR_DIAMETER,12.37224);
+assert.equal(model.source,'AH64 OBJ');assert.equal(model.sourceVertexCount,2589);assert.equal(model.sourceFaceCount,4690);assert.equal(model.partCount,15);assert(model.faces.length>4600&&model.faces.length<=4690);assert(model.ghostLines.length<=500);assert(model.lines.length>model.ghostLines.length);
+const vertices=model.faces.flatMap(f=>f.p);assert(Math.abs(Math.max(...vertices.map(p=>p[1]))-Math.min(...vertices.map(p=>p[1]))-12.37224)<1e-8);assert(Math.abs(Math.max(...vertices.map(p=>p[2]))-1.7)<1e-8);assert(model.faces.some(f=>f.part==='Canopy'&&f.c[2]>f.c[0]));
+assert(model.faces.filter(f=>f.part==='Main_Rotor_Blades').every(f=>f.p.every(p=>p[2]<0)));
+assert(Math.min(...model.faces.filter(f=>f.part==='Tail_Boom').flatMap(f=>f.p.map(p=>p[0])))<0);
 assert.equal(modelScaleFor(camera,'quarter',800,500,point,true),1);
 const mapCamera=cameraFor('top',large,point,800,500,false,1);
 assert.equal(modelScaleFor(mapCamera,'top',800,500,point,true),1);
@@ -142,3 +146,20 @@ const est=displayPose(dAir,sAir,10,true);assert(est.estimated);near([est.pitch,e
 dAir.break_before=Array(21).fill(false);dAir.break_before[11]=true;assert.equal(estimateAt(dAir,sAir,10),null);
 dAir.altitude_source='radar';assert.equal(estimateAt(dAir,sAir,10),null);
 console.log('airflow, conditional inverse attitude and heading side view OK');
+
+// Exact source-to-rendered mesh regression, including axis, origin and part membership.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const obj=fs.readFileSync(path.join(__dirname,'../static/models/AH64_combat_helicopter_15m_noradome.obj'));
+assert.equal(crypto.createHash('sha256').update(obj).digest('hex'),'c8ad2ffe0c8216520052dc62b662f8ec26e1579bb51fec52ce74302e24b52d63');
+let part='',faceIndex=0;const sourceVerts=[];
+for(const line of obj.toString('utf8').split(/\r?\n/)){
+ const fields=line.trim().split(/\s+/);
+ if(fields[0]==='o')part=fields[1];
+ if(fields[0]==='v'){const [x,y,z]=fields.slice(1).map(Number);sourceVerts.push([-z-1.31388,x,1.7-y]);}
+ if(fields[0]==='f'){
+  const face=model.faces[faceIndex++];assert.equal(face.part,part);
+  fields.slice(1).forEach((f,k)=>near(face.p[k],sourceVerts[Number(f.split('/')[0])-1]));
+ }
+}
+assert.equal(faceIndex,4690);assert.equal(faceIndex,model.faces.length);
+console.log('Exact supplied OBJ geometry, FRD axes and origin verified');
