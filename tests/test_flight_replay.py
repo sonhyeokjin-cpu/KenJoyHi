@@ -144,3 +144,22 @@ def test_replay_channel_descriptions_read_only(tmp_path):
     with PlotData(p) as source:
         assert source.channel_descriptions()=={'AHRS-ROLL':'Roll angle'}
         assert source.channels()==['AHRS-ROLL']
+
+
+def test_optional_aerodynamic_angles_units_and_missing():
+    class AirSource(Source):
+        def channels(self): return super().channels()+['alpha','beta']
+        def channel(self,n,start,end):
+            if n=='alpha': return np.array([0.,5.,10.]),np.array([.1,np.nan,-.2])
+            if n=='beta': return np.array([0.,5.,10.]),np.array([-5.,100.,5.])
+            return super().channel(n,start,end)
+    p=payload()
+    p['channels']['aoa']=dict(name='alpha',unit='rad')
+    p['channels']['aos']=dict(name='beta',unit='deg')
+    r=replay_payload(AirSource(),p)
+    assert r['values']['aoa'][0]==pytest.approx(.1*180/np.pi)
+    assert r['values']['aoa'][-1]==pytest.approx(-.2*180/np.pi)
+    assert r['values']['aoa'][150] is None
+    assert r['values']['aos'][150] is None
+    assert r['values']['aos'][0]==-5
+    assert r['coverage']==1

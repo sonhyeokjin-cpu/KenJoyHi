@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations}=require('../static/js/flight-replay.js');
+const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose}=require('../static/js/flight-replay.js');
 function near(a,b){assert(a.every((v,i)=>Math.abs(v-b[i])<1e-8),JSON.stringify(a));}
 near(bodyToWorld([1,0,0],0,0,0),[0,1,0]);
 near(bodyToWorld([1,0,0],0,0,90),[1,0,0]);
@@ -118,3 +118,27 @@ assert.equal(aircraftColorStyle('off','rotary',{rpm:[120]},0,{}).mix,0);
 console.log('custom color mapping OK');
 
 const ss=smoothStations([[0,0,-1,1],[1,2,-2,2],[3,1,-1,1]],3);assert.equal(ss.length,7);assert.deepEqual(ss[0],[0,0,-1,1]);assert.deepEqual(ss.at(-1),[3,1,-1,1]);assert(ss.every(p=>p[1]>=0&&p[1]<=2));assert.equal(ghostFrames({time:Array.from({length:101},(_,i)=>i/10),valid:Array(101).fill(true)},100,.2,3).length,15);
+
+near(airDirection(0,0),[1,0,0]);
+near(airDirection(30,0),[Math.sqrt(3)/2,0,.5]);
+near(airDirection(0,30),[Math.sqrt(3)/2,.5,0]);
+assert.equal(airDirection(null,0),null);
+for(const [r,p,y,a,b] of [[0,10,45,5,3],[30,12,179,8,-6],[-25,-7,-95,-4,10]]){
+ const vel=bodyToWorld(airDirection(a,b).map(x=>x*50),r,p,y);
+ const q=inferNose(r,a,b,vel);near([q.roll,q.pitch,q.yaw],[r,p,y]);
+}
+assert.equal(inferNose(0,5,0,[0,0,1]),null);
+assert.equal(inferNose(0,5,null,[30,0,0]),null);
+for(const h of [0,90,180,-90,35]){
+ const side=cameraFor('side',large,point,800,500,true,1,false,heli,{sideHeading:h});
+ const nose=bodyToWorld([10,0,0],20,15,h);
+ const v=side.camera(point.map((p,i)=>p+nose[i]));
+ assert(v[0]>9);assert(Math.abs(v[2])<1e-8);assert(v[1]>2);
+}
+const tAir=Array.from({length:21},(_,i)=>i/10),dAir={time:tAir,altitude_source:'baro',values:{speed:tAir.map(()=>50),roll:tAir.map(()=>0),pitch:tAir.map(()=>0),yaw:tAir.map(()=>90),aoa:tAir.map(()=>5),aos:tAir.map(()=>0)}};
+const sAir={points:tAir.map(t=>[50*t,0,0])};
+assert.equal(displayPose(dAir,sAir,10).estimated,false);
+const est=displayPose(dAir,sAir,10,true);assert(est.estimated);near([est.pitch,est.yaw],[5,90]);
+dAir.break_before=Array(21).fill(false);dAir.break_before[11]=true;assert.equal(estimateAt(dAir,sAir,10),null);
+dAir.altitude_source='radar';assert.equal(estimateAt(dAir,sAir,10),null);
+console.log('airflow, conditional inverse attitude and heading side view OK');
