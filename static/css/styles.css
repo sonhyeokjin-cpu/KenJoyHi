@@ -3297,3 +3297,5 @@ th {
 .wl-chart-expand:hover,.wl-chart-expand[aria-pressed=true]{background:#e2f0fa;border-color:#8bb6d0}
 .popup .popup-header,dialog>.fr-head,dialog>.ws-header,dialog>.diagnostics-titlebar,dialog>.batch-bar,dialog>.wl-palette-head,dialog>.mrl-bar:first-child,dialog>header{cursor:move;touch-action:none}
 .wl-popup-dragging{cursor:grabbing!important;user-select:none}
+
+.chart-dialog-head,.help-modal-header{cursor:move;touch-action:none}

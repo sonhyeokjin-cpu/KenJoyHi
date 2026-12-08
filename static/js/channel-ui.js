@@ -9,7 +9,7 @@ function label(name){const d=description(name);return d?name+' · '+d:name;}
 function matches(name,q){return label(name).toLocaleLowerCase().includes(q.toLocaleLowerCase());}
 async function refresh(){
  const ticket=++generation;
- try{const r=await fetch('/api/mrl/library',{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(ticket===generation&&Array.isArray(d.rows))setDescriptions(d.rows);}catch{}
+ try{const r=await fetch('/api/config/load',{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(ticket===generation&&Array.isArray(d.config_data))setDescriptions(d.config_data);}catch{}
 }
 function checkboxList(select){
  if(!select?.multiple)return;

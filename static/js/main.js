@@ -892,7 +892,7 @@ function selectUnitConversionParameter(parameter) {
     const status = document.getElementById('unit-conversion-status');
     const chooseButton = document.getElementById('choose-unit-source');
     if (source) {
-        source.textContent = parameter;
+        source.textContent = globalThis.WaveLabChannelUI?.label(parameter)||parameter;
         source.classList.remove('empty');
     }
     if (applyButton) applyButton.disabled = false;
@@ -1177,7 +1177,7 @@ fileInput.addEventListener('change', async (e) => {
                     document.querySelector('[data-tab="file"]').click();
                 }
             } else {
-                uploadStatus.textContent = 'File uploaded successfully!';
+                uploadStatus.textContent = result.channel_name_audit?.verified ? 'Loaded · exact names verified ('+result.channel_name_audit.source_count+' channels, '+result.channel_name_audit.dash_count+' with dash, '+result.channel_name_audit.underscore_count+' with underscore)' : 'File uploaded successfully!';
                 clearTimeSegmentCache();
                 const sessionNotesTextarea = document.getElementById('session-notes-textarea');
                 if (sessionNotesTextarea) {
@@ -1275,7 +1275,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                         document.querySelector('[data-tab="file"]').click();
                     }
                 } else {
-                    uploadStatus.textContent = 'Fixed-wing file uploaded successfully!';
+                    uploadStatus.textContent = result.channel_name_audit?.verified ? 'Loaded · exact names verified ('+result.channel_name_audit.source_count+' channels, '+result.channel_name_audit.dash_count+' with dash, '+result.channel_name_audit.underscore_count+' with underscore)' : 'Fixed-wing file uploaded successfully!';
                     clearTimeSegmentCache();
                     const sessionNotesTextarea = document.getElementById('session-notes-textarea');
                     if (sessionNotesTextarea) {
@@ -2244,7 +2244,7 @@ function openSeriesManager(chart){
     const table=document.createElement('div');table.className='chart-series-table';
     for(const label of ['Parameter','Color','Show','Focus','Axis']){const e=document.createElement('strong');e.textContent=label;table.append(e);}
     for(const s of state.series){
-        const name=document.createElement('span');name.textContent=s.name;name.title=s.name;
+        const name=document.createElement('span');name.textContent=globalThis.WaveLabChannelUI?.label(s.name)||s.name;name.title=name.textContent;
         const color=document.createElement('input');color.type='color';color.value=s.color;color.setAttribute('aria-label','Color '+s.name);color.oninput=()=>s.color=color.value;
         const visible=document.createElement('input');visible.type='checkbox';visible.checked=!s.hidden;visible.setAttribute('aria-label','Show '+s.name);visible.onchange=()=>{s.hidden=!visible.checked;if(s.hidden&&state.focus===s.name)state.focus=null;};
         const focus=document.createElement('input');focus.type='radio';focus.name='series-focus';focus.checked=state.focus===s.name;focus.setAttribute('aria-label','Focus '+s.name);focus.onchange=()=>{state.focus=s.name;s.hidden=false;visible.checked=true;};

@@ -182,3 +182,17 @@ def apply_descriptions(path,rows,ensure_config):
             count+=1
         token=log_receipt(conn,'parameter_profiles',changes) if changes else None
     return dict(count=count,missing=len(catalog)-count,undo_token=token)
+
+
+def channel_descriptions(conn):
+    """Lightweight label metadata for channel pickers, independent of profiles."""
+    tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {'parameters','parameter_config'}<=tables:return []
+    fields={r[1] for r in conn.execute('PRAGMA table_info(parameter_config)')}
+    if not {'id','parameter_name','description'}<=fields:return []
+    return [dict(parameter_name=n,description=d) for n,d in conn.execute("""
+        SELECT p.name,c.description FROM parameters p
+        JOIN (SELECT parameter_name,MAX(id) AS id FROM parameter_config GROUP BY parameter_name) latest
+        ON latest.parameter_name=p.name JOIN parameter_config c ON c.id=latest.id
+        WHERE c.description IS NOT NULL AND c.description!='' ORDER BY p.name
+    """)]

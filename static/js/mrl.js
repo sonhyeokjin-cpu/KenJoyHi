@@ -11,7 +11,7 @@ const status=s=>{$('mrl-status').textContent=s;};
 function setBusy(v){
  busy=v;dialog.setAttribute('aria-busy',String(v));
  for(const id of ['mrl-tab','library-export','library-import','mrl-preview','mrl-filter','mrl-delete-selected','mrl-select-page','mrl-select-duplicates','mrl-close','mrl-load','mrl-convert','mrl-add','mrl-export','mrl-apply','mrl-search','mrl-prev','mrl-next','mrl-library','library-save','library-search','library-channel','library-description','library-advanced'])$(id).disabled=v;
- for(const el of dialog.querySelectorAll('#mrl-sheets input,#mrl-sheets select,#mrl-rows input,#mrl-rows textarea,#mrl-rows button,#library-profile input'))el.disabled=v;
+ for(const el of dialog.querySelectorAll('#mrl-sheets input,#mrl-sheets select,#mrl-rows input,#mrl-rows textarea,#mrl-rows button,#mrl-rows select,#mrl-ambiguity-choices select,#mrl-ambiguity-choices button,#library-profile input'))el.disabled=v;
  if(!v&& !$('mrl-editor').hidden)renderRows();
 }
 async function api(path,body){
@@ -34,11 +34,11 @@ function exportRows(){
 function selectOption(select,value,label){const o=document.createElement('option');o.value=String(value);o.textContent=label;select.append(o);}
 function showTab(tab){
  const m=tab==='mrl';$('mrl-tab').setAttribute('aria-selected',String(m));$('mrl-library').setAttribute('aria-selected',String(!m));
- $('mrl-empty').hidden=!m||stage!=='empty';$('mrl-mapping').hidden=!m||stage!=='mapping';$('mrl-editor').hidden=!m||stage!=='editor';$('parameter-library-panel').hidden=m;$('mrl-result').hidden=true;
+ $('mrl-empty').hidden=!m||stage!=='empty';$('mrl-mapping').hidden=!m||stage!=='mapping';$('mrl-editor').hidden=!m||stage!=='editor';$('parameter-library-panel').hidden=m;$('mrl-load').hidden=!m;$('mrl-result').hidden=!m||!preview||(!preview.ambiguous.length&&!preview.unmatched.length);
  $('mrl-title').textContent=m?'MRL · Parameter Descriptions':'Parameter Library';$('mrl-filename').textContent=m?(file?.name||'파일 미선택'):'Current database';
  if(m&&stage==='editor')renderRows();
 }
-function dirty(){preview=null;$('mrl-ambiguity-choices')?.replaceChildren();$('mrl-preview-status').textContent='변경됨 · 매칭 검토를 다시 실행하세요.';}
+function dirty(){preview=null;$('mrl-result').hidden=true;$('mrl-ambiguity-choices')?.replaceChildren();$('mrl-preview-status').textContent='변경됨 · 매칭 검토를 다시 실행하세요.';}
 function duplicateIndices(){const groups=new Map();rows.forEach((r,i)=>{const key=r['Param Code'].trim().toLocaleLowerCase();if(!key)return;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(i);});return new Set([...groups.values()].filter(g=>g.length>1).flat());}
 function buildMapping(sheets){
  mappingControls=[];$('mrl-sheets').replaceChildren();
@@ -66,8 +66,8 @@ function buildMapping(sheets){
  stage='mapping';preview=null;showTab('mrl');
 }
 function openEditor(data){
- rows=data;page=0;stage='editor';preview=null;checked.clear();view='all';$('mrl-filter').value='all';$('mrl-search').value='';$('mrl-preview-status').textContent='매칭 검토를 실행하여 후보를 확인하세요.';showTab('mrl');
- status(rows.length.toLocaleString()+'개 항목 · 코드 및 설명을 편집할 수 있습니다.');
+ rows=data;page=0;stage='editor';preview=null;checked.clear();view=duplicateIndices().size?'duplicates':'all';$('mrl-filter').value=view;$('mrl-search').value='';$('mrl-preview-status').textContent='매칭 검토를 실행하여 후보를 확인하세요.';showTab('mrl');
+ status(rows.length.toLocaleString()+'개 항목 · '+(view==='duplicates'?'중복 코드 '+duplicateIndices().size+'행을 먼저 확인하세요.':'코드 및 설명을 편집할 수 있습니다.'));
 }
 function renderRows(){
  const query=$('mrl-search').value.trim().toLowerCase();
@@ -166,11 +166,12 @@ $('library-save').onclick=async()=>{
  finally{endUndoWork();setBusy(false);$('library-save').disabled=!librarySelected;}
 };
 function downloadLibrary(){
+ if(libraryDraftDirty){status('수정사항을 먼저 Apply Parameter로 적용하세요.');return;}
  const normalized=libraryRows.map(r=>{const p={...(r.profile||{})};if(p.lo==null||p.hi==null||!(p.lo<p.hi))p.lo=p.hi=null;return {parameter_name:r.parameter_name,description:r.description||'',profile:p};});
  const blob=new Blob([JSON.stringify({format:'wavelab-parameter-library',version:1,rows:normalized},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='parameter-library.wllib.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
 $('library-export').onclick=()=>{if(!busy&&libraryRows.length){downloadLibrary();status('현재 DB에 적용된 설명·표시 범위를 JSON으로 저장했습니다.');}};
-$('library-import').onclick=()=>$('library-file').click();
+$('library-import').onclick=()=>{if(!libraryDraftDirty||confirm('미적용 수정사항을 버리고 저장된 라이브러리를 불러올까요?'))$('library-file').click();};
 $('library-file').onchange=async()=>{
  const selected=$('library-file').files[0];$('library-file').value='';if(!selected||busy||undoBlocked())return;
  let undo=null;
