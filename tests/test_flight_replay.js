@@ -146,3 +146,20 @@ const est=displayPose(dAir,sAir,10,true);assert(est.estimated);near([est.pitch,e
 dAir.break_before=Array(21).fill(false);dAir.break_before[11]=true;assert.equal(estimateAt(dAir,sAir,10),null);
 dAir.altitude_source='radar';assert.equal(estimateAt(dAir,sAir,10),null);
 console.log('airflow, conditional inverse attitude and heading side view OK');
+
+// Exact source-to-rendered mesh regression, including axis, origin and part membership.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const obj=fs.readFileSync(path.join(__dirname,'../static/models/AH64_combat_helicopter_15m_noradome.obj'));
+assert.equal(crypto.createHash('sha256').update(obj).digest('hex'),'c8ad2ffe0c8216520052dc62b662f8ec26e1579bb51fec52ce74302e24b52d63');
+let part='',faceIndex=0;const sourceVerts=[];
+for(const line of obj.toString('utf8').split(/\r?\n/)){
+ const fields=line.trim().split(/\s+/);
+ if(fields[0]==='o')part=fields[1];
+ if(fields[0]==='v'){const [x,y,z]=fields.slice(1).map(Number);sourceVerts.push([-z-1.31388,x,1.7-y]);}
+ if(fields[0]==='f'){
+  const face=model.faces[faceIndex++];assert.equal(face.part,part);
+  fields.slice(1).forEach((f,k)=>near(face.p[k],sourceVerts[Number(f.split('/')[0])-1]));
+ }
+}
+assert.equal(faceIndex,4690);assert.equal(faceIndex,model.faces.length);
+console.log('Exact supplied OBJ geometry, FRD axes and origin verified');

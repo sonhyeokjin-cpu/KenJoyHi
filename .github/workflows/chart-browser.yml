@@ -13,6 +13,7 @@ on:
       - 'static/js/extended-analysis.js'
       - 'tests/test_flight_review_browser.py'
       - 'tests/test_flight_replay_browser.py'
+      - 'tests/test_flight_replay.js'
       - 'static/js/flight-replay.js'
       - 'static/js/flight-replay-rotary-model.js'
       - 'static/models/**'
@@ -40,6 +41,7 @@ on:
       - 'static/js/extended-analysis.js'
       - 'tests/test_flight_review_browser.py'
       - 'tests/test_flight_replay_browser.py'
+      - 'tests/test_flight_replay.js'
       - 'static/js/flight-replay.js'
       - 'static/js/flight-replay-rotary-model.js'
       - 'static/models/**'
@@ -63,6 +65,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/test_flight_replay.js
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
