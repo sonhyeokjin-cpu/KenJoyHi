@@ -1,4 +1,5 @@
 import csv
+import io
 from collections import Counter
 import pandas as pd
 import numpy as np
@@ -19,6 +20,44 @@ logger = logging.getLogger(__name__)
 def sanitize_parameter_name(param_name):
     """Keep source channel names intact (including hyphens)."""
     return param_name
+
+
+def parse_original_name_map(text):
+    """Explicit, exact names only; never guess dash/underscore substitutions."""
+    if not text:
+        return {}
+    if not isinstance(text, str) or len(text.encode('utf-8')) > 1_048_576:
+        raise ValueError('Original name map must be a UTF-8 CSV of at most 1 MB')
+    reader = csv.reader(io.StringIO(text.lstrip('\ufeff'), newline=''), strict=True)
+    if next(reader, None) != ['source_name', 'original_name']:
+        raise ValueError('Name map header must be source_name,original_name')
+    result = {}
+    for row in reader:
+        if not row:
+            continue
+        if len(row) != 2 or any(not n.strip() or '\x00' in n or '\n' in n or '\r' in n or len(n)>2048 for n in row):
+            raise ValueError('Each name map row requires two nonempty exact names')
+        source, original = row
+        if source in result:
+            raise ValueError('Duplicate source name in map: '+source)
+        result[source] = original
+    return result
+
+
+def resolve_channel_names(source_names, original_name_map=None):
+    """Resolve names before writing any channel, including untouched names."""
+    mapping = original_name_map or {}
+    source_names = list(source_names)
+    if len(source_names) != len(set(source_names)):
+        raise ValueError('Duplicate source channel names')
+    unknown = sorted(set(mapping)-set(source_names))
+    if unknown:
+        raise ValueError('Name map refers to absent source channels: '+repr(unknown[:20]))
+    result = {name: mapping.get(name, name) for name in source_names}
+    duplicates = [name for name, count in Counter(result.values()).items() if count > 1]
+    if duplicates:
+        raise ValueError('Original name map would merge distinct channels: '+repr(duplicates[:20]))
+    return result
 
 
 def parse_time(time_str):
@@ -95,7 +134,7 @@ def parse_time_series(series):
     return result.where(valid).astype('float64')
 
 
-def process_csv_file(filepath, file_type='regular'):
+def process_csv_file(filepath, file_type='regular', original_name_map=None):
     """Stream a wide CSV into SQLite using two physical file scans."""
     try:
         logger.info(f"Processing CSV file: {filepath} (type: {file_type})")
@@ -115,7 +154,8 @@ def process_csv_file(filepath, file_type='regular'):
             raise ValueError("CSV must have at least a time and a data column.")
         time_col = all_columns[0]
         data_cols = all_columns[1:]
-        parameter_names = list(data_cols)  # Exact source header; no identifier normalization.
+        resolved_names = resolve_channel_names(data_cols, original_name_map)
+        parameter_names = [resolved_names[n] for n in data_cols]  # Exact header or explicit original name.
         if len(set(parameter_names)) != len(parameter_names):
             raise ValueError("CSV parameter names must be unique.")
 

@@ -1098,6 +1098,12 @@
                         <input type="file" id="file-input" accept=".mat,.matlab,.csv,.db" style="display: none;">
                         <button id="upload-btn" class="btn"><span aria-hidden="true">＋</span><span>Open data file<br><small>CSV · MAT · DB</small></span></button>
                         <button id="upload-fixed-wing-btn" class="btn"><span aria-hidden="true">＋</span><span>Open fixed-wing data</span></button>
+                        <details id="original-name-options" style="font-size:11px;margin:6px 0">
+                            <summary style="cursor:pointer;color:#54728b">Original channel names · optional</summary>
+                            <div style="padding:6px 0;color:#52687a;line-height:1.4">If the exporter already replaced dashes, attach a UTF-8 CSV with header <code>source_name,original_name</code>. Only explicitly mapped names change; duplicates are rejected.</div>
+                            <input type="file" id="original-name-map" accept=".csv,text/csv" aria-label="Original channel name mapping CSV" style="max-width:100%;font-size:11px">
+                            <button type="button" id="original-name-clear" style="font-size:11px;margin-top:4px">Clear mapping</button>
+                        </details>
                         <div id="current-file"></div>
                         <div id="upload-status"></div>
                         <div class="sidebar-section-label">WORKSPACE</div>
@@ -1595,7 +1601,7 @@
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261208-sidebar-hotfix-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261208-exact-name-map-v2') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='5') }}"></script>
 
     <!-- Chart Popup Modal -->

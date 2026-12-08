@@ -7,7 +7,7 @@ import logging
 import os
 import traceback
 import stat
-from .csv_loader import process_csv_file
+from .csv_loader import process_csv_file, resolve_channel_names
 from .db import set_global_time
 
 # 로깅 설정
@@ -29,7 +29,7 @@ def _h5_flat_slice(dataset, start, end):
         return np.asarray(dataset[start:end, :]).reshape(-1)
     raise ValueError(f"Expected a vector dataset, got shape {shape}")
 
-def process_file(filepath, file_type='regular'):
+def process_file(filepath, file_type='regular', original_name_map=None):
     """
     Process file and store data in SQLite database
     Supports both .mat and .csv files
@@ -53,9 +53,9 @@ def process_file(filepath, file_type='regular'):
         file_ext = os.path.splitext(filepath)[1].lower()
         
         if file_ext == '.csv':
-            return process_csv_file(filepath, file_type)
+            return process_csv_file(filepath, file_type, original_name_map)
         elif file_ext in ['.mat', '.matlab']:
-            return process_matlab_file(filepath, file_type)
+            return process_matlab_file(filepath, file_type, original_name_map)
         else:
             raise ValueError(f"Unsupported file format: {file_ext}")
             
@@ -64,7 +64,7 @@ def process_file(filepath, file_type='regular'):
         logger.error(traceback.format_exc())
         raise Exception(f"Error processing file: {str(e)}")
 
-def process_matlab_file(filepath, file_type):
+def process_matlab_file(filepath, file_type, original_name_map=None):
     """
     Process MATLAB file and store data in SQLite database
     """
@@ -89,14 +89,14 @@ def process_matlab_file(filepath, file_type):
             logger.info("Attempting to load with scipy.io (v7.2 and below)")
             mat_data = sio.loadmat(filepath)
             logger.info(f"Successfully loaded with scipy.io. Keys found: {list(mat_data.keys())}")
-            return process_matlab_v7(mat_data, file_type)
+            return process_matlab_v7(mat_data, file_type, original_name_map)
         except NotImplementedError:
             # If scipy.io fails, try h5py (for v7.3 and above)
             logger.info("Attempting to load with h5py (v7.3 and above)")
             try:
                 with h5py.File(filepath, 'r') as f:
                     logger.info(f"Successfully loaded with h5py. Keys found: {list(f.keys())}")
-                    return process_matlab_v73(f, file_type)
+                    return process_matlab_v73(f, file_type, original_name_map)
             except Exception as e:
                 logger.error(f"Error loading with h5py: {str(e)}")
                 logger.error(traceback.format_exc())
@@ -116,7 +116,7 @@ def process_matlab_file(filepath, file_type):
             logger.warning(f"Failed to clean up uploaded file: {str(e)}")
             logger.warning(traceback.format_exc())
 
-def process_matlab_v7(mat_data, file_type='regular'):
+def process_matlab_v7(mat_data, file_type='regular', original_name_map=None):
     """
     Process MATLAB v7.2 and below format
     """
@@ -138,6 +138,9 @@ def process_matlab_v7(mat_data, file_type='regular'):
     logger.info(f"Found time variables: {time_vars}")
     if not time_vars:
         raise ValueError(f"No time variables found in MATLAB file (looking for *{time_suffix})")
+
+    sources = [key[:-len(time_suffix)] for key in time_vars if key[:-len(time_suffix)]+data_suffix in mat_data]
+    resolved_names = resolve_channel_names(sources, original_name_map)
 
     # 모든 파라미터의 첫/마지막 타임스탬프만 모아서 global_time 계산
     first_times = []
@@ -176,7 +179,8 @@ def process_matlab_v7(mat_data, file_type='regular'):
 
     global_start_time = min(first_times)
     for time_var in time_vars:
-        param_name = time_var[:-len(time_suffix)]  # Remove only the time suffix; preserve source name.
+        source_name = time_var[:-len(time_suffix)]
+        param_name = resolved_names.get(source_name, source_name)  # Never normalize punctuation.
         data_var = time_var[:-len(time_suffix)] + data_suffix  # Use data suffix for data lookup
         if data_var in mat_data:
             logger.info(f"Processing time series: {param_name}")
@@ -199,9 +203,9 @@ def process_matlab_v7(mat_data, file_type='regular'):
         else:
             logger.warning(f"No matching data variable found for {param_name} (looking for {data_var})")
 
-    return [key[:-len(time_suffix)] for key in time_vars if key[:-len(time_suffix)]+data_suffix in mat_data]
+    return list(resolved_names.values())
 
-def process_matlab_v73(h5_data, file_type='regular'):
+def process_matlab_v73(h5_data, file_type='regular', original_name_map=None):
     """
     Process MATLAB v7.3 and above format, chunking large variables.
     """
@@ -218,6 +222,9 @@ def process_matlab_v73(h5_data, file_type='regular'):
     time_vars = [key for key in h5_data.keys() if key.endswith(time_suffix) and not key.startswith('__')]
     if not time_vars:
         raise ValueError(f"No time variables found in MATLAB v7.3 file (looking for *{time_suffix})")
+
+    sources = [key[:-len(time_suffix)] for key in time_vars if key[:-len(time_suffix)]+data_suffix in h5_data]
+    resolved_names = resolve_channel_names(sources, original_name_map)
 
     # Pass 1: Determine global start time from all time variables
     global_start_time = float('inf')
@@ -242,7 +249,8 @@ def process_matlab_v73(h5_data, file_type='regular'):
 
     # Pass 2: Process each variable, chunking if necessary
     for time_var in time_vars:
-        param_name = time_var[:-len(time_suffix)]  # Preserve exact source name.
+        source_name = time_var[:-len(time_suffix)]
+        param_name = resolved_names.get(source_name, source_name)
         data_var = time_var[:-len(time_suffix)] + data_suffix
         
         if data_var in h5_data:
@@ -268,4 +276,4 @@ def process_matlab_v73(h5_data, file_type='regular'):
                 continue # Skip to next parameter
         else:
             logger.warning(f"No matching data variable found for {param_name} (looking for {data_var})")
-    return [key[:-len(time_suffix)] for key in time_vars if key[:-len(time_suffix)]+data_suffix in h5_data]
+    return list(resolved_names.values())

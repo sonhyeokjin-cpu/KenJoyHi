@@ -25,6 +25,7 @@ import stat
 import time
 from datetime import datetime
 from backend.loader import process_file
+from backend.csv_loader import parse_original_name_map
 from backend.db import (init_db, get_parameters, get_timeseries_data, 
                       debug_database, save_timeseries_data, cleanup_database,
                       get_global_start_time, get_global_end_time, get_global_time,
@@ -42,6 +43,7 @@ from backend.jobs import cancel_job, public_job, submit_job
 import sqlite3
 import re
 import json
+import csv
 
 # numpy와 scipy는 필요할 때만 import (지연 로딩)
 _numpy_loaded = False
@@ -396,6 +398,12 @@ def upload_file():
         logger.error(f"Invalid file type: {filename_str}")
         return jsonify({'error': 'Invalid file type. Supported formats: .mat, .matlab, .csv, .db'}), 400
     
+    try:
+        original_name_map = parse_original_name_map(request.form.get('original_name_map', ''))
+        if file_ext == '.db' and original_name_map:
+            raise ValueError('Original name map applies to new CSV/MAT imports, not saved DB files')
+    except (ValueError, TypeError, csv.Error) as e:
+        return jsonify({'error': str(e)}), 400
     db_module = None
     
     try:
@@ -469,7 +477,7 @@ def upload_file():
             # Process the file (기존 .mat, .csv 처리)
             try:
                 loader_module = get_backend_module('loader')
-                source_names=loader_module['process_file'](filename, file_type=file_type)
+                source_names=loader_module['process_file'](filename, file_type=file_type, original_name_map=original_name_map)
                 name_audit=None
                 if source_names is not None:
                     actual=db_module['get_parameters']()
@@ -478,6 +486,7 @@ def upload_file():
                         raise ValueError('Original channel name audit failed. Missing: '+repr(missing[:20])+'; unexpected: '+repr(unexpected[:20]))
                     separators='-‐‑‒–—−'
                     name_audit=dict(verified=True,source_count=len(source_names),db_count=len(actual),
+                        explicit_map_count=sum(k!=v for k,v in original_name_map.items()),
                         dash_count=sum(any(ch in name for ch in separators) for name in source_names),
                         underscore_count=sum('_' in name for name in source_names))
                     logger.info('Exact channel name audit: %s',name_audit)

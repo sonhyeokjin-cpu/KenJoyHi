@@ -1118,6 +1118,21 @@ document.querySelectorAll('.tab').forEach(tab => {
     });
 });
 
+// Explicit original-name sidecar; source data remains untouched.
+const originalNameInput=document.getElementById('original-name-map');
+document.getElementById('original-name-clear')?.addEventListener('click',()=>{if(originalNameInput)originalNameInput.value='';});
+async function appendOriginalNameMap(formData,file){
+    const mapping=originalNameInput?.files?.[0];
+    if(!mapping)return;
+    if(/\.db$/i.test(file.name))throw Error('Original channel mapping is for new CSV/MAT imports only. Clear the mapping to open a saved DB.');
+    if(mapping.size>1048576)throw Error('Original name map must be at most 1 MB.');
+    formData.append('original_name_map',new TextDecoder('utf-8',{fatal:true}).decode(await mapping.arrayBuffer()));
+}
+function channelAuditText(result,fallback){
+    const a=result.channel_name_audit;
+    if(!a?.verified)return fallback;
+    return 'Loaded · exact names verified ('+a.source_count+' channels, '+a.dash_count+' with dash, '+a.underscore_count+' with underscore)'+(a.explicit_map_count?' · '+a.explicit_map_count+' original names restored':a.dash_count===0&&a.underscore_count>0?' · no dash in source names; check exporter or use an explicit original-name map':'');
+}
 // File upload handling
 uploadBtn.addEventListener('click', () => fileInput.click());
 
@@ -1132,6 +1147,7 @@ fileInput.addEventListener('change', async (e) => {
     formData.append('file', file);
 
     try {
+        await appendOriginalNameMap(formData,file);
         uploadStatus.textContent = 'Uploading File…';
         uploadStatus.className = 'uploading';
         
@@ -1179,7 +1195,7 @@ fileInput.addEventListener('change', async (e) => {
                     document.querySelector('[data-tab="file"]').click();
                 }
             } else {
-                uploadStatus.textContent = result.channel_name_audit?.verified ? 'Loaded · exact names verified ('+result.channel_name_audit.source_count+' channels, '+result.channel_name_audit.dash_count+' with dash, '+result.channel_name_audit.underscore_count+' with underscore)' : 'File uploaded successfully!';
+                uploadStatus.textContent = channelAuditText(result,'File uploaded successfully!');
                 clearTimeSegmentCache();
                 const sessionNotesTextarea = document.getElementById('session-notes-textarea');
                 if (sessionNotesTextarea) {
@@ -1230,6 +1246,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
         formData.append('file_type', 'fixed_wing'); // Fixed-wing 파일임을 표시
 
         try {
+            await appendOriginalNameMap(formData,file);
             uploadStatus.textContent = 'Uploading Fixed-wing File…';
             uploadStatus.className = 'uploading';
             
@@ -1277,7 +1294,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                         document.querySelector('[data-tab="file"]').click();
                     }
                 } else {
-                    uploadStatus.textContent = result.channel_name_audit?.verified ? 'Loaded · exact names verified ('+result.channel_name_audit.source_count+' channels, '+result.channel_name_audit.dash_count+' with dash, '+result.channel_name_audit.underscore_count+' with underscore)' : 'Fixed-wing file uploaded successfully!';
+                    uploadStatus.textContent = channelAuditText(result,'Fixed-wing file uploaded successfully!');
                     clearTimeSegmentCache();
                     const sessionNotesTextarea = document.getElementById('session-notes-textarea');
                     if (sessionNotesTextarea) {
