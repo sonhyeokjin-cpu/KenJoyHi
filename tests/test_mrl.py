@@ -76,6 +76,12 @@ class MRLTests(unittest.TestCase):
         self.assertEqual(ambiguous,['X_Y_CUSTOM'])
         self.assertEqual(unmatched,[])
 
+    def test_review_duplicate_and_separator_candidates(self):
+        from backend.mrl import review_matches
+        r=review_matches(['ROTOR_RPM','ROTOR-RPM','TEMP_DEG_C'],[entry('ROTOR–RPM','rotor'),entry('TEMP','temp'),entry('TEMP','temp 2')])
+        self.assertEqual(r['duplicates'],[[1,2]])
+        self.assertEqual({c['name'] for c in r['suggestions'][0]['candidates']},{'ROTOR_RPM','ROTOR-RPM'})
+
     def test_invalid_json(self):
         for rows in ({},[entry('','desc')],[{'Param Code':'A','Description':None}]):
             with self.assertRaises(ValueError):
