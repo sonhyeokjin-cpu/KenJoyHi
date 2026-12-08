@@ -127,3 +127,20 @@ def test_color_channel_does_not_change_mapped_unit_or_pose():
     r=replay_payload(Empty(),p)
     assert all(v is None for v in r['values']['color'])
     assert r['coverage']==1
+
+
+def test_replay_channel_descriptions_read_only(tmp_path):
+    import sqlite3
+    from backend.plot_data import PlotData
+    p=tmp_path/'test.db'
+    with sqlite3.connect(p) as c:
+        c.execute('CREATE TABLE parameters (name TEXT)')
+        c.execute("INSERT INTO parameters VALUES ('AHRS-ROLL')")
+    with PlotData(p) as source:
+        assert source.channel_descriptions()=={}
+    with sqlite3.connect(p) as c:
+        c.execute('CREATE TABLE parameter_config (parameter_name TEXT, description TEXT)')
+        c.execute("INSERT INTO parameter_config VALUES ('AHRS-ROLL','Roll angle')")
+    with PlotData(p) as source:
+        assert source.channel_descriptions()=={'AHRS-ROLL':'Roll angle'}
+        assert source.channels()==['AHRS-ROLL']

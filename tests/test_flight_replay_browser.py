@@ -17,7 +17,7 @@ def main():
             requests=[]
             def mock(route):
                 if route.request.url.endswith('/channels'):
-                    return route.fulfill(json=dict(channels=available,epoch=1,token='demo'))
+                    return route.fulfill(json=dict(channels=available,descriptions={'lat':'GPS latitude','TEST-COLOR':'Test torque'},epoch=1,token='demo'))
                 body=route.request.post_data_json
                 requests.append(body)
                 assert body['start']==2 and body['end']==6
@@ -46,6 +46,14 @@ def main():
             page.locator('#wl-group-more').click()
             page.locator('.wl-command-menu').get_by_role('button',name='Flight Replay',exact=False).first.click()
             page.wait_for_function("!document.getElementById('wr-load').disabled")
+            assert page.locator('#wr-ghost-interval').input_value()=='0.2'
+            assert page.locator('#wr-ghost-duration').input_value()=='3'
+            assert page.locator('#wr-aircraft option[value=rotary]').inner_text()=='회전익'
+            assert page.locator('#wr-aircraft option[value=fixed]').inner_text()=='고정익'
+            page.locator('#wr-lat').fill('GPS latitude')
+            page.locator('.wr-picker-item').filter(has_text='GPS latitude').click()
+            assert page.locator('#wr-lat').input_value()=='lat'
+            assert page.locator('#wr-desc-lat').inner_text()=='GPS latitude'
             for name in names:page.locator('#wr-'+name).fill(name)
             page.locator('#wr-unit-speed').select_option('m/s')
             page.locator('#wr-load').click()

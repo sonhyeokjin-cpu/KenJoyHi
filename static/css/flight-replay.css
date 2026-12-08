@@ -134,3 +134,11 @@
 #wl-replay .wr-color-bar input[aria-invalid=true]{border-color:#b77934}
 #wl-replay #wr-color-note{flex:1;font-size:11px}
 #wl-replay #wr-color-reload{font-size:11px;padding:4px 8px}
+
+#wl-replay .wr-channel-desc{grid-column:1/-1;color:#526d82;font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+#wl-replay .wr-color-channel{flex-wrap:wrap}#wl-replay .wr-color-channel .wr-channel-desc{flex-basis:100%}
+#wl-replay .wr-channel-picker{position:absolute;z-index:30;max-height:260px;overflow:auto;background:#fff;border:1px solid #9fb9ca;border-radius:8px;box-shadow:0 8px 24px #17364b38;padding:4px;box-sizing:border-box}
+#wl-replay .wr-channel-picker[hidden],#wl-replay .wr-channel-desc[hidden]{display:none!important}
+#wl-replay .wr-picker-item{padding:7px 9px;border-radius:4px;cursor:pointer;display:grid;gap:2px;overflow-wrap:anywhere}
+#wl-replay .wr-picker-item strong{font:600 12px Consolas,monospace;color:#23445d}#wl-replay .wr-picker-item small{font-size:11px;color:#526d82}
+#wl-replay .wr-picker-item:hover,#wl-replay .wr-picker-item[aria-selected=true]{background:#e1edf7}#wl-replay .wr-picker-empty{padding:8px;font-size:12px;color:#526d82}
