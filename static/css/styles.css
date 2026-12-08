@@ -3306,3 +3306,17 @@ th {
 .wl-popup-dragging{cursor:grabbing!important;user-select:none}
 
 .chart-dialog-head,.help-modal-header{cursor:move;touch-action:none}
+
+
+/* Frequency plot slot: independent of intrinsic canvas size. Only peaks scroll. */
+#fft-popup #fft-chart{flex:1 1 0px;height:0!important;min-height:0;min-width:0;padding:8px 10px;overflow:hidden}
+#fft-popup #fft-chart>.uplot{margin:0;max-width:100%}
+#fft-popup #fft-chart .u-legend{font-size:11px;line-height:1.2;padding:0;margin:0 auto;max-width:100%}
+#fft-popup #fft-chart .u-series>*{padding:2px}
+#fft-popup #fft-chart .u-inline tr{margin-right:10px}
+#fft-popup #fft-chart canvas.spectrogram-canvas{width:auto;height:auto;max-width:100%;max-height:100%;margin:0}
+#fft-popup #freq-peaks{flex:0 0 auto;max-height:clamp(64px,16vh,145px);padding:4px 10px;overflow:auto}
+#fft-popup #freq-peaks:empty{display:none}
+#fft-popup #freq-status{padding:5px 10px;max-height:72px;overflow:auto}
+#fft-popup .ext-controls{padding:6px 10px;gap:5px 9px}
+#fft-popup .popup-header{min-height:38px;flex-basis:38px}
