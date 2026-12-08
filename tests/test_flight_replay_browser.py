@@ -73,6 +73,7 @@ def main():
             page.locator('#wr-maximize').click()
             page.locator('[data-focus=quarter]').click()
             assert page.locator('#wr-grid canvas:visible').count()==1
+            assert page.locator('[data-view=quarter]').get_attribute('aria-pressed')=='true'
             page.locator('[data-focus=quarter]').click()
             assert page.locator('#wr-grid canvas:visible').count()==3
             quarter.focus()
