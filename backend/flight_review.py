@@ -7,6 +7,7 @@ import numpy as np
 from .diagnostics import profile_settings, combine_profile_intervals
 from .storage import iter_connection_chunks
 from . import maneuver_review as maneuver
+from . import maneuver_evidence as evidence
 
 VERSION = 'flight-review-1'
 MAX_CHANNELS = 60
@@ -236,6 +237,7 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
             first=float(t[0]),last=float(t[-1]),auto_gap_s=gap,observed_span_s=duration(covered)))
     progress('시험점 조건 계산',40)
     detail_budget=MAX_DETAILS
+    maneuver_order_reference={}
     for group in ('points','phases'):
         for idx,p in enumerate(card[group]):
             if stop(): raise InterruptedError('Cancelled')
@@ -264,16 +266,28 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
                         if c['entry_status']!='observed':c['criteria_status']=c['entry_status']
                         c['entry_range']=[a,t]
                 found.sort(key=lambda c:(c['criteria_status'] not in ('heuristic','criteria_observed'),c['start']))
+                if found:
+                    evaluator=evidence.EvidenceEvaluator(spec,definition,data,stop,start,end)
+                    row['evidence_version']=evidence.VERSION
+                    for ordinal,c in enumerate(found,1):
+                        c['_ordinal']=ordinal
+                        c['evidence_coverage']=evaluator.evaluate(c)
+                    found.sort(key=evidence.priority)
+                row['ranking']='criteria_then_evidence_coverage'
                 row['total_candidates']=len(found)
                 row['status']='candidate' if found else ('not_observed' if row['coverage_fraction']>=.999999 else 'unknown')
                 row['reason']='룰 기반 후보 · 승인 시험기준 충족 여부는 별도 검토. '+definition['rule']
                 row['longest_match_s']=max((c['end']-c['start'] for c in found),default=0.)
+                if found:
+                    longest=max(found,key=lambda c:(c['end']-c['start'],-c['start']))
+                    maneuver_order_reference[p['id']]={k:longest[k] for k in ('start','end')}
                 for k,c in enumerate(found):
                     if stop():raise InterruptedError('Cancelled')
-                    ident=f"P{idx+1}-{k+1}"
+                    ident=f"P{idx+1}-{c.pop('_ordinal')}"
                     a,b=c['start'],c['end']
                     if archive is not None:archive.add(ident,'point',p['id'],a,b)
                     if k>=min(MAX_INTERVALS,detail_budget):continue
+                    c['evidence_coverage']=evaluator.evaluate(c,details=True)
                     m=spec['mapping'][c['role']]
                     # Raw extremes over detected maneuver core, excluding context padding.
                     raw=stats(data,m['channel'],c['trigger'],c['recovery'])
@@ -333,7 +347,7 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
                     candidate['statistics']=[stats(data,n,candidate['start'],candidate['end']) for n in channels if n in data]
                 row['statistics_candidates']=min(3,len(row['candidates']))
     # Planned-order flag is a heuristic based on longest candidates, not sequence enforcement.
-    primary=[(r['id'],r['candidates'][0]) for r in out['points'] if r['candidates']]
+    primary=[(r['id'],maneuver_order_reference[r['id']] if r['id'] in maneuver_order_reference else r['candidates'][0]) for r in out['points'] if r['id'] in maneuver_order_reference or r['candidates']]
     out['order_warnings']=[dict(previous=a[0],next=b[0],reason='Longest candidate is out of order')
         for a,b in zip(primary,primary[1:]) if a[1]['start']>b[1]['start']]
     for i,(name,c) in enumerate(primary):

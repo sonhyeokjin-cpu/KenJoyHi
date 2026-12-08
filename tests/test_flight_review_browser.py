@@ -29,8 +29,14 @@ CANDIDATE=dict(id='P1-1',label='TP1',start=2,end=20,duration=18,status='candidat
                evaluation_status='exceedance_observed',
                evaluation=[dict(id='TQ-LIM',status='exceedance_observed',observed_s=18,applicable_s=18,events=1)],
                statistics=[dict(channel='IAS',count=19,min=100,max=100,mean=100,ac_rms=0)])
+CANDIDATE.update(trigger=3,anchor=7,recovery=8,metric=1.5,role='nz',criteria_status='heuristic',
+                 evidence_coverage=dict(score=50,required_joint_pct=100,scope='maneuver_core',
+                     roles=[dict(role='nz',channel='IAS',required=True,weight=35,credit=35,native_pct=100,cadence_pct=100,joint_pct=100,target_gap_s=.2,status='observed')]))
+SECOND=dict(id='P1-2',label='TP1',start=10,end=20,duration=10,status='candidate',
+            trigger=11,anchor=14,recovery=18,metric=2.0,role='nz',criteria_status='heuristic',
+            evaluation_status='not_configured',evidence_coverage=dict(score=90,required_joint_pct=100,scope='maneuver_core',roles=[]))
 RESULT=dict(version='flight-review-1',card=CARD,range=[0,20],
-            points=[dict(id='TP1',name='Level',status='candidate',total_candidates=1,candidates=[CANDIDATE],
+            points=[dict(id='TP1',name='Level',status='candidate',maneuver_type='pull',total_candidates=2,candidates=[CANDIDATE,SECOND],
                          coverage_s=20,longest_match_s=20)],
             phases=[],events=[dict(id='L1-1',label='TQ-LIM',kind='limit',channel='TQ',unit='%',start=7,end=8,
                 peak=115,threshold=100,related_points=['TP1'],related_phases=[])],
@@ -126,6 +132,14 @@ def main():
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('수치 분석 완료')")
             page.locator('[data-fr-tab=points]').click()
             assert page.locator('#fr-result').get_by_text('초과 관측',exact=True).count()>0
+            sort=page.get_by_label('후보 정렬',exact=True)
+            assert page.locator('#fr-result input[data-fr-evidence]').first.get_attribute('data-fr-evidence')=='P1-2'
+            sort.select_option('time')
+            assert page.locator('#fr-result input[data-fr-evidence]').first.get_attribute('data-fr-evidence')=='P1-1'
+            page.locator('.fr-evidence-detail summary').first.click()
+            assert page.get_by_text('기여 35 / 35점',exact=True).is_visible()
+            sort.select_option('evidence')
+            assert page.locator('#fr-result input[data-fr-evidence]').first.get_attribute('data-fr-evidence')=='P1-2'
             page.locator('#fr-result input[aria-label="P1-1 선택"]').check()
             page.locator('#fr-logs').click()
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('Time Log 등록 완료')")
