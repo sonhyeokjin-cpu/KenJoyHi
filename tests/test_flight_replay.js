@@ -237,3 +237,16 @@ assert(c1.contours.flat().some(p=>p[0]===8&&Math.abs(p[1]-2)<1e-8&&p[2]===10));
 assert.equal(terrainTint(4,5,groundScene.terrain,8).length,3);
 assert.equal(s.points[0][2]-s.terrain(...s.points[0]),100);
 console.log('World-anchored terrain, continuous contours and unchanged radar altitude verified');
+
+const lowCam=cameraFor('quarter',groundScene,[0,0,40],800,500,true,1,false,jet);
+const highCam=cameraFor('quarter',groundScene,[240,330,1000],800,500,true,1,false,jet);
+const lowPlan=terrainViewPlan(groundScene,lowCam,800,500),highPlan=terrainViewPlan(groundScene,highCam,800,500);
+assert.equal(lowPlan.step,highPlan.step);
+assert(lowPlan.detail&&highPlan.detail);
+assert.equal(lowPlan.detail.step,highPlan.detail.step);
+assert(lowPlan.detail.step<lowPlan.step);
+assert(lowPlan.detail.opacity>highPlan.detail.opacity);
+assert((lowPlan.detail.ix1-lowPlan.detail.ix0+1)*(lowPlan.detail.iy1-lowPlan.detail.iy0+1)<=29**2);
+assert.deepEqual(terrainCell(groundScene,lowPlan.detail.step,0,0),terrainCell(groundScene,highPlan.detail.step,0,0));
+assert.notDeepEqual(terrainTint(0,0,groundScene.terrain,1024),terrainTint(10000,6000,groundScene.terrain,1024));
+console.log('Fixed near-field detail and broad terrain tones verified');

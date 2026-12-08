@@ -105,11 +105,13 @@ def main():
             assert quarter.get_attribute('data-model-opacity')=='0.75'
             assert quarter.get_attribute('data-terrain-style')=='natural'
             initial_steps={v:page.locator('[data-camera='+v+'] canvas').get_attribute('data-terrain-step') for v in ['quarter','top','side']}
+            initial_detail=quarter.get_attribute('data-terrain-detail-step')
             page.locator('#wr-seek').evaluate("e=>{e.value='4';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             for v,step in initial_steps.items():
                 canvas=page.locator('[data-camera='+v+'] canvas')
                 assert canvas.get_attribute('data-terrain-step')==step
                 assert int(canvas.get_attribute('data-terrain-cells'))>0
+            assert quarter.get_attribute('data-terrain-detail-step')==initial_detail
             page.locator('#wr-reset').click()
             page.locator('#wr-options-summary').click()
             page.locator('#wr-terrain-style').select_option('grid')

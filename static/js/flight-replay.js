@@ -229,7 +229,7 @@ function ghostSilhouettes(components,transform,cam){
 // cannot shift the lattice or recolor an already existing world cell.
 function terrainViewPlan(scene,cam,w,h){
  const diagonal=Math.hypot(w,h)/Math.max(cam.scale,1e-9);
- let cx=cam.center[0],cy=cam.center[1],radius=Math.max(110,diagonal*.85);
+ let cx=cam.center[0],cy=cam.center[1],radius=Math.max(110,diagonal*.85),actualReach=0;
  if(cam.perspective){
   const down=Math.max(.05,-cam.forward[2]),distance=Math.hypot(...sub(cam.center,cam.eye));
   const datum=scene.terrainDatum??0,highest=scene.maxWorldAltitude??(scene.center[2]+scene.extent/2);
@@ -237,22 +237,36 @@ function terrainViewPlan(scene,cam,w,h){
   // Bound the whole selected interval, not the current frame altitude.
   const reach=(Math.max(0,highest-datum)+16.2+distance*down)/down;
   radius=Math.max(220,diagonal*2,reach*1.8);
-  const actualReach=Math.max(0,cam.eye[2]-scene.terrain(cam.eye[0],cam.eye[1]))/down;
+  actualReach=Math.max(0,cam.eye[2]-scene.terrain(cam.eye[0],cam.eye[1]))/down;
   cx=cam.eye[0]+cam.forward[0]*actualReach;cy=cam.eye[1]+cam.forward[1]*actualReach;
  }
  const step=2**Math.ceil(Math.log2(Math.max(2,2*radius/30)));
  // Absolute integer cell indices; one extra tile covers partial boundaries.
- return {step,ix0:Math.floor((cx-radius)/step)-1,ix1:Math.floor((cx+radius)/step)+1,
-         iy0:Math.floor((cy-radius)/step)-1,iy1:Math.floor((cy+radius)/step)+1};
+ const bounds=(r,s)=>({step:s,ix0:Math.floor((cx-r)/s)-1,ix1:Math.floor((cx+r)/s)+1,
+                       iy0:Math.floor((cy-r)/s)-1,iy1:Math.floor((cy+r)/s)+1});
+ const plan=bounds(radius,step);
+ // A second, fixed-resolution world lattice retains local detail during
+ // low flight even if the same interval contains much higher altitudes.
+ // Continuous feathering replaces abrupt per-frame resolution switches.
+ if(cam.perspective&&cam.local){
+  const r=Math.max(160,diagonal*2.5),s=2**Math.ceil(Math.log2(Math.max(2,2*r/24)));
+  if(s<step){
+   const pixels=cam.focal*s/Math.max(1,actualReach),opacity=clamp((pixels-2)/4,0,1);
+   plan.detail={...bounds(r,s),cx,cy,radius:r,opacity};
+  }
+ }
+ return plan;
 }
 function terrainTint(x,y,terrain,step){
  // Broad, continuous vegetation/relief tones, not a checkerboard. Fade
  // details finer than the mesh resolution; all phases are world-fixed.
  const f=(period,phase)=>Math.max(0,Math.min(1,1-step/(period*.22)))*Math.sin(phase);
- const pattern=.42*f(1600,x/255+y/390)+.35*f(480,x/77+.85*Math.sin(y/115))+
-  .19*f(150,y/24-.7*Math.sin(x/48))+.12*f(58,(x-y)/9.2);
+ const pattern=.36*f(64000,x/10186+.6*Math.sin(y/11000))+.32*f(18000,y/2865-x/4300)+
+  .30*f(5000,x/796+.8*Math.sin(y/950))+.42*f(1600,x/255+y/390)+
+  .35*f(480,x/77+.85*Math.sin(y/115))+.19*f(150,y/24-.7*Math.sin(x/48))+.12*f(58,(x-y)/9.2);
  const band=f(360,(y-34*Math.sin(x/120))/57);
- const dx=(terrain(x+5,y)-terrain(x-5,y))/10,dy=(terrain(x,y+5)-terrain(x,y-5))/10;
+ const sample=Math.max(5,step*.25),dx=(terrain(x+sample,y)-terrain(x-sample,y))/(2*sample),
+  dy=(terrain(x,y+sample)-terrain(x,y-sample))/(2*sample);
  const shade=10*(-dx+dy)/Math.sqrt(1+dx*dx+dy*dy);
  return [57+15*pattern+4*band+shade,85+19*pattern+7*band+shade,67+12*pattern-2*band+shade].map(v=>Math.round(v));
 }
@@ -290,7 +304,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  const ratio=Math.min(root.devicePixelRatio||1,2),w=rect.width,h=rect.height;
  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
- ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.ghostShapeCount='0';canvas.dataset.ghostMode='';canvas.dataset.terrainStep='';canvas.dataset.terrainStyle='';canvas.dataset.terrainCells='0';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
+ ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.ghostShapeCount='0';canvas.dataset.ghostMode='';canvas.dataset.terrainStep='';canvas.dataset.terrainStyle='';canvas.dataset.terrainCells='0';canvas.dataset.terrainDetailStep='';canvas.dataset.terrainDetailCells='0';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
  const aircraft=aircraftFor(settings.model),pt=scene.points[i],att=displayPose(d,scene,i,settings.estimate),sideHeading=settings.sideMode==='world'?null:(Number.isFinite(att.yaw)?att.yaw:0),cam=cameraFor(view,scene,pt,w,h,follow,zoom,settings.overview,aircraft,{...settings.orbit,sideHeading}),scale=cam.scale;
  const project=v=>{const q=cam.camera(v);return q[2]>=cam.near?cam.screen(q):null;};
  const projected=(points,closed=true)=>clipNear(points.map(cam.camera),cam.near,closed).map(cam.screen);
@@ -304,35 +318,58 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   ctx.strokeStyle='#d2e4e6';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,hy);ctx.lineTo(w,hy);ctx.stroke();
  }else if(view==='top'){ctx.fillStyle='#304c44';ctx.fillRect(0,0,w,h);}
  else{const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#25445a');sky.addColorStop(1,'#182f40');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);}
- const plan=terrainViewPlan(scene,cam,w,h),patches=[],showGrid=settings.terrainStyle==='grid';
- for(let ix=plan.ix0;ix<=plan.ix1;ix++)for(let iy=plan.iy0;iy<=plan.iy1;iy++){
-  const cell=terrainCell(scene,plan.step,ix,iy),cameraPoints=cell.world.map(cam.camera);
-  const p=clipNear(cameraPoints,cam.near).map(cam.screen);if(p.length<3)continue;
-  if(p.every(v=>v[0]<-2)||p.every(v=>v[0]>w+2)||p.every(v=>v[1]<-2)||p.every(v=>v[1]>h+2))continue;
-  patches.push({p,cell,ix,iy,cameraPoints,z:p.reduce((s,v)=>s+v[2],0)/p.length});
- }
- patches.sort((a,b)=>a.z-b.z).forEach(({p,cell,cameraPoints})=>{
-  let fill=terrainRgb(cell.color);
-  // A subtle gradient across the strongest corner-color difference reduces
-  // visible square patches without adding a texture or network dependency.
-  if(cameraPoints.every(v=>v[2]>=cam.near)){
-   const corners=cameraPoints.map(cam.screen),lum=c=>.21*c[0]+.72*c[1]+.07*c[2];
-   const order=[0,1,2,3].sort((a,b)=>lum(cell.colors[a])-lum(cell.colors[b])),lo=order[0],hi=order[3],u=corners[lo],v=corners[hi];
-   if(lum(cell.colors[hi])-lum(cell.colors[lo])>2&&Math.hypot(u[0]-v[0],u[1]-v[1])>5){
-    const g=ctx.createLinearGradient(u[0],u[1],v[0],v[1]);g.addColorStop(0,terrainRgb(cell.colors[lo]));g.addColorStop(1,terrainRgb(cell.colors[hi]));fill=g;
+ const plan=terrainViewPlan(scene,cam,w,h),showGrid=settings.terrainStyle==='grid';
+ function drawTerrainLayer(layer,detail=false){
+  if(detail&&layer.opacity<=0)return 0;
+  const patches=[];
+  for(let ix=layer.ix0;ix<=layer.ix1;ix++)for(let iy=layer.iy0;iy<=layer.iy1;iy++){
+   let alpha=1;
+   if(detail){
+    const dx=(ix+.5)*layer.step-layer.cx,dy=(iy+.5)*layer.step-layer.cy;
+    const fade=clamp((1-Math.hypot(dx,dy)/layer.radius)/.5,0,1);
+    alpha=layer.opacity*fade*fade*(3-2*fade);
+    if(alpha<=0)continue;
    }
+   const cell=terrainCell(scene,layer.step,ix,iy),cameraPoints=cell.world.map(cam.camera);
+   const p=clipNear(cameraPoints,cam.near).map(cam.screen);if(p.length<3)continue;
+   if(p.every(v=>v[0]<-2)||p.every(v=>v[0]>w+2)||p.every(v=>v[1]<-2)||p.every(v=>v[1]>h+2))continue;
+   patches.push({p,cell,ix,iy,cameraPoints,alpha,z:p.reduce((s,v)=>s+v[2],0)/p.length});
   }
-  // Same-color subpixel stroke closes Canvas antialias seams, not a tile grid.
-  poly(p,fill,fill,.65);
- });
- ctx.beginPath();
- for(const {cell,ix,iy} of patches){
-  const edges=showGrid?[...(ix%4===0?[[cell.world[0],cell.world[3]]]:[]),...(iy%4===0?[[cell.world[0],cell.world[1]]]:[])]:cell.contours;
-  for(const edge of edges){const p=projected(edge,false);if(p.length===2){ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);}}
+  patches.sort((a,b)=>a.z-b.z).forEach(({p,cell,cameraPoints,alpha})=>{
+   let fill=terrainRgb(cell.color);
+   // A subtle gradient across the strongest corner-color difference reduces
+   // visible square patches without adding a texture or network dependency.
+   if(cameraPoints.every(v=>v[2]>=cam.near)){
+    const corners=cameraPoints.map(cam.screen),lum=c=>.21*c[0]+.72*c[1]+.07*c[2];
+    const order=[0,1,2,3].sort((a,b)=>lum(cell.colors[a])-lum(cell.colors[b])),lo=order[0],hi=order[3],u=corners[lo],v=corners[hi];
+    if(lum(cell.colors[hi])-lum(cell.colors[lo])>2&&Math.hypot(u[0]-v[0],u[1]-v[1])>5){
+     const g=ctx.createLinearGradient(u[0],u[1],v[0],v[1]);g.addColorStop(0,terrainRgb(cell.colors[lo]));g.addColorStop(1,terrainRgb(cell.colors[hi]));fill=g;
+    }
+   }
+   ctx.globalAlpha=alpha;
+   // Opaque subpixel stroke closes Canvas antialias seams, not a tile grid.
+   // Avoid double-alpha seams in the feathered detail layer.
+   poly(p,fill,detail?null:fill,.65);
+  });
+  ctx.globalAlpha=1;
+  // Coarse contours can alias the relief field, so only show them when
+  // the fixed lattice resolves it. Grid mode remains available at all scales.
+  const resolved=layer.step<=Math.max(100,Math.min(900,scene.span))/6;
+  if(showGrid||resolved){
+   ctx.strokeStyle=showGrid?'rgba(190,218,200,.24)':'rgba(173,204,176,.16)';ctx.lineWidth=.7;
+   function appendEdges({cell,ix,iy}){
+    const edges=showGrid?[...(ix%4===0?[[cell.world[0],cell.world[3]]]:[]),...(iy%4===0?[[cell.world[0],cell.world[1]]]:[])]:cell.contours;
+    for(const edge of edges){const p=projected(edge,false);if(p.length===2){ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);}}
+   }
+   if(detail){for(const patch of patches){ctx.globalAlpha=patch.alpha;ctx.beginPath();appendEdges(patch);ctx.stroke();}ctx.globalAlpha=1;}
+   else{ctx.beginPath();for(const patch of patches)appendEdges(patch);ctx.stroke();}
+  }
+  return patches.length;
  }
- ctx.strokeStyle=showGrid?'rgba(190,218,200,.24)':'rgba(173,204,176,.16)';ctx.lineWidth=.7;ctx.stroke();
+ const coarseCount=drawTerrainLayer(plan),detailCount=plan.detail?drawTerrainLayer(plan.detail,true):0;
  canvas.dataset.terrainStep=String(plan.step);canvas.dataset.terrainStyle=showGrid?'grid':'natural';
- canvas.dataset.terrainCells=String(patches.length);
+ canvas.dataset.terrainCells=String(coarseCount+detailCount);canvas.dataset.terrainDetailStep=String(plan.detail?.step??'');
+ canvas.dataset.terrainDetailCells=String(detailCount);
 
  if(pt){
   const g=groundAt(pt);
