@@ -126,3 +126,38 @@ class FlightReview(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class ManeuverTemplates(unittest.TestCase):
+    def make(self,kind,mapping,data,criteria=None,conditions=None):
+        p=dict(title='synthetic maneuver',points=[dict(id='M1',conditions=conditions or [],maneuver=dict(type=kind,mapping=mapping,extra=[],criteria=criteria or {}))])
+        return f.review(f.normalize_card(p,data),data,[],0,20)
+    def test_pull_raw_peak_and_target_outside(self):
+        t=np.arange(0,20.001,.02)
+        y=1+np.maximum(0,1-np.abs(t-10)/2)
+        y[np.argmin(abs(t-10.04))]=2.4
+        data={'NZ':(t,y)}
+        r=self.make('pull',{'nz':dict(channel='NZ',unit='g',sign=1)},data,dict(target_max=1.5))
+        c=r['points'][0]['candidates'][0]
+        self.assertEqual(c['criteria_status'],'outside_target')
+        self.assertAlmostEqual(c['raw_peak']['max'],2.4)
+        self.assertAlmostEqual(c['anchor'],10,delta=.2)
+    def test_hover_and_gap(self):
+        t=np.arange(0,20.001,.1);v=np.zeros_like(t);v[(t>8)&(t<12)]=np.nan
+        data={'GS':(t,v),'VS':(t,v),'AGL':(t,np.full_like(t,20))}
+        m={r:dict(channel=r.upper(),unit='m' if r=='agl' else 'm/s',sign=1) for r in ('gs','vs','agl')}
+        r=self.make('hover',m,data)
+        self.assertEqual(len(r['points'][0]['candidates']),2)
+        self.assertTrue(r['incomplete'])
+    def test_doublet(self):
+        t=np.arange(0,20.001,.1);x=np.zeros_like(t);x[(t>=5)&(t<6)]=10;x[(t>=6)&(t<7)]=-10
+        r=self.make('doublet_pitch',{'control':dict(channel='C',unit='raw',sign=1)},{'C':(t,x)})
+        self.assertEqual(len(r['points'][0]['candidates']),1)
+    def test_turn_heading_wrap(self):
+        t=np.arange(0,20.001,.1);b=np.where((t>=5)&(t<=15),30,0);h=(350+np.clip(t-5,0,10)*4)%360
+        r=self.make('turn',{'bank':dict(channel='B',unit='deg',sign=1),'heading':dict(channel='H',unit='deg',sign=1)},{'B':(t,b),'H':(t,h)})
+        self.assertEqual(len(r['points'][0]['candidates']),1)
+        self.assertAlmostEqual(r['points'][0]['candidates'][0]['metric'],30)
+    def test_require_mapping(self):
+        with self.assertRaises(ValueError):
+            self.make('hover',{}, {'X':(np.arange(21),np.zeros(21))})

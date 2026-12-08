@@ -6,6 +6,7 @@ from collections import defaultdict
 import numpy as np
 from .diagnostics import profile_settings, combine_profile_intervals
 from .storage import iter_connection_chunks
+from . import maneuver_review as maneuver
 
 VERSION = 'flight-review-1'
 MAX_CHANNELS = 60
@@ -75,11 +76,14 @@ def normalize_card(card,names):
                 raise ValueError('Duplicate '+group+' ID: '+ident)
             seen.add(ident)
             result[group].append(dict(id=ident,name=text(r.get('name',''),'name',200),
-                conditions=conditions(r.get('conditions'),names),
+                conditions=conditions(r.get('conditions'),names) if not r.get('maneuver') or r.get('conditions') else [],
                 settle_s=number(r.get('settle_s',0),'stabilization seconds',0,86400),
                 dwell_s=number(r.get('dwell_s'),'minimum acquisition seconds',1e-9,86400,True),
                 max_span_s=number(r.get('max_span_s'),'maximum span',1e-9,86400,True),
                 evaluation_limit_ids=r.get('evaluation_limit_ids',[])))
+            if r.get('maneuver') is not None:
+                if group!='points':raise ValueError('Maneuver templates are test points only')
+                result[group][-1]['maneuver']=maneuver.normalize(r['maneuver'],names)
     seen=set()
     for r in rows(card.get('limits',[]),'limits',40):
         item=named_channels(r)
@@ -125,7 +129,8 @@ def normalize_card(card,names):
 def used_channels(card):
     return sorted({c['channel'] for k in ('points','phases') for r in card[k] for c in r['conditions']}
                   | {c['channel'] for r in card['limits'] for c in r['when']}
-                  | {r['channel'] for k in ('limits','monitors') for r in card[k]})
+                  | {r['channel'] for k in ('limits','monitors') for r in card[k]}
+                  | {n for r in card['points'] if r.get('maneuver') for n in maneuver.channels(r['maneuver'])})
 
 
 def load_channel(conn,name,start=-np.inf,end=np.inf,limit=MAX_CHANNEL_POINTS,stop=lambda:False):
@@ -236,6 +241,49 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
             if stop(): raise InterruptedError('Cancelled')
             row=dict(id=p['id'],name=p['name'],status='unknown',candidates=[],total_candidates=0)
             out[group].append(row)
+            if p.get('maneuver'):
+                spec=p['maneuver'];definition=maneuver.TEMPLATES[spec['type']]
+                row.update(maneuver_type=spec['type'],rule=definition['rule'],rule_version=maneuver.VERSION)
+                missing=[spec['mapping'][r]['channel'] for r in definition['req'] if spec['mapping'][r]['channel'] not in data]
+                missing+=list({c['channel'] for c in p['conditions']}-data.keys())
+                if missing:row['reason']='Missing/unread channels: '+', '.join(missing);continue
+                found,cov,warnings=maneuver.detect(spec,data,start,end,stop)
+                row.update(coverage_s=cov,coverage_fraction=min(1.,cov/(end-start)),warnings=warnings)
+                if p['conditions']:
+                    match=combine(data,p['conditions']);known=combine(data,p['conditions'],True)
+                    for c in found:
+                        # Explicit extra search conditions apply at entry, not throughout dynamic response.
+                        t=c['trigger'];a=max(start,t-1.)
+                        if not any(x<=a and y>=t for x,y in known):
+                            c['criteria_status']='entry_unknown'
+                        elif not any(x<=a and y>=t for x,y in match):
+                            c['criteria_status']='entry_outside'
+                        c['entry_range']=[a,t]
+                found.sort(key=lambda c:(c['criteria_status'] not in ('heuristic','criteria_observed'),c['start']))
+                row['total_candidates']=len(found)
+                row['status']='candidate' if found else ('not_observed' if row['coverage_fraction']>=.999999 else 'unknown')
+                row['reason']='룰 기반 후보 · 승인 시험기준 충족 여부는 별도 검토. '+definition['rule']
+                row['longest_match_s']=max((c['end']-c['start'] for c in found),default=0.)
+                for k,c in enumerate(found):
+                    if stop():raise InterruptedError('Cancelled')
+                    ident=f"P{idx+1}-{k+1}"
+                    a,b=c['start'],c['end']
+                    if archive is not None:archive.add(ident,'point',p['id'],a,b)
+                    if k>=min(MAX_INTERVALS,detail_budget):continue
+                    m=spec['mapping'][c['role']]
+                    # Raw extremes over detected maneuver core, excluding context padding.
+                    raw=stats(data,m['channel'],c['trigger'],c['recovery'])
+                    if c['trigger']==c['recovery']:
+                        raw=stats(data,m['channel'],a,b)
+                    item=dict(id=ident,label=p['id'],duration=b-a,status='candidate',**c,
+                              raw_peak=dict(channel=m['channel'],unit=m['unit'],**{key:raw.get(key) for key in ('min','min_time','max','max_time','count')}))
+                    if k<3:
+                        names=list(dict.fromkeys(maneuver.channels(spec)+[m['channel'] for m in card['monitors']]+[c['channel'] for c in p['conditions']]))
+                        item['statistics']=[stats(data,n,a,b) for n in names if n in data]
+                    row['candidates'].append(item)
+                detail_budget-=len(row['candidates'])
+                out['omitted_details']+=len(found)-len(row['candidates'])
+                continue
             missing=sorted({c['channel'] for c in p['conditions']}-data.keys())
             if missing:
                 row['reason']='Missing/unread channels: '+', '.join(missing);continue
@@ -403,7 +451,7 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
         event['related_points']=[r['id'] for r in out['points'] if any(c['start']<=event['end'] and c['end']>=event['start'] for c in r['candidates'])]
         event['related_phases']=[r['id'] for r in out['phases'] if any(c['start']<=event['end'] and c['end']>=event['start'] for c in r['candidates'])]
     # Do not silently convert incomplete coverage into a pass.
-    out['incomplete']=bool(any(c.get('evaluation_status')=='unknown' for group in ('points','phases') for r in out[group] for c in r['candidates']) or any(m.get('windows',0)>m.get('evaluated_windows',0) or 'exceeds' in m.get('window_status','') for m in out['monitors']) or errors or out['omitted_details'] or card['unresolved'] or any(r['status'] in ('unknown','duration_unspecified') or r.get('coverage_fraction',0)<.999999 for r in out['points']+out['phases'])
+    out['incomplete']=bool(any(c.get('evaluation_status')=='unknown' for group in ('points','phases') for r in out[group] for c in r['candidates']) or any(m.get('windows',0)>m.get('evaluated_windows',0) or 'exceeds' in m.get('window_status','') for m in out['monitors']) or errors or out['omitted_details'] or card['unresolved'] or any(c.get('criteria_status')=='entry_unknown' for r in out['points'] for c in r['candidates']) or any(r['status'] in ('unknown','duration_unspecified') or r.get('coverage_fraction',0)<.999999 for r in out['points']+out['phases'])
                            or any((r.get('condition_known_s',end-start)<(end-start)*.999999 or r.get('evaluated_span_s',0)<r.get('condition_observed_s',end-start)*.999999) for r in out['limits'])
                            or any(r['status']=='unknown' for r in out['limits']+out['monitors']))
     return out
@@ -439,7 +487,7 @@ def compact_evidence(result):
     ranked=sorted(result['events'],key=lambda e:(e['kind']!='limit',-e['duration'],e['id']))
     return dict(version=VERSION,range=result['range'],card_title=result['card']['title'],
         revision=result['card']['revision'],aircraft=result['card']['aircraft'],points=points,
-        point_criteria=[dict(id=p['id'],conditions=p['conditions'],settle_s=p['settle_s'],dwell_s=p['dwell_s'],evaluation_limit_ids=p['evaluation_limit_ids']) for p in result['card']['points']],
+        point_criteria=[dict(id=p['id'],conditions=p['conditions'],settle_s=p['settle_s'],dwell_s=p['dwell_s'],evaluation_limit_ids=p['evaluation_limit_ids'],maneuver=p.get('maneuver')) for p in result['card']['points']],
         phases=[{k:v for k,v in r.items() if k!='candidates'} for r in result['phases']],
         limits=result['limits'],monitors=result['monitors'],events=ranked[:30],event_count=len(ranked),
         ai_omitted_events=max(0,len(ranked)-30),omitted_details=result['omitted_details'],

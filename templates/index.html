@@ -2551,7 +2551,7 @@
     </dialog>
     <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/ai-analysis.js', v='6') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-review.css', v='2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-review.css', v='3') }}">
     <dialog id="flight-review-dialog" class="fr-dialog" aria-labelledby="fr-title">
 <header class="fr-head"><div><small>WAVELAB / FLIGHT TEST INTELLIGENCE</small><h2 id="fr-title">Flight Test Review</h2><p>시험 계획과 비행 결과를 연결하는 분석 워크스페이스</p></div><div class="fr-head-actions"><span id="fr-db-state" class="fr-pill">DB 확인 중</span><button id="fr-close" type="button" class="fr-icon-btn" aria-label="Flight Review 닫기">×</button></div></header>
 <nav class="fr-steps" aria-label="분석 진행 단계">
@@ -2572,7 +2572,7 @@
 <div class="fr-panel-bottom"><small>시험계획과 채널명만 승인된 AI 서버에 전송합니다. 원본 데이터와 이미지는 전송하지 않습니다.</small><button id="fr-extract" class="fr-primary" type="button">AI로 조건 초안 생성 →</button></div>
 </article>
 <aside class="fr-source-options">
-<article class="fr-panel"><span class="fr-tag fr-tag-neutral">AI 없이 작성</span><h4>직접 시험카드 구성</h4><p>시험점 하나부터 시작하거나, 시험점 없이 한계초과·진동 조사만 수행할 수 있습니다. 모든 물리적 기준은 직접 입력합니다.</p><button id="fr-template" type="button" class="fr-wide">직접 작성 시작 →</button><button id="fr-monitor-start" type="button" class="fr-wide">기체 거동 조사부터 시작 →</button></article>
+<article class="fr-panel"><span class="fr-tag fr-tag-neutral">AI 없이 작성</span><h4>직접 시험카드 구성</h4><p>시험점 하나부터 시작하거나, 시험점 없이 한계초과·진동 조사만 수행할 수 있습니다. 모든 물리적 기준은 직접 입력합니다.</p><button id="fr-maneuver-start" type="button" class="fr-wide fr-primary">기동 템플릿으로 시작 →</button><button id="fr-template" type="button" class="fr-wide">직접 작성 시작 →</button><button id="fr-monitor-start" type="button" class="fr-wide">기체 거동 조사부터 시작 →</button></article>
 <article class="fr-panel"><h4>기존 시험카드 재사용</h4><p>이전에 저장한 JSON 카드의 조건을 새 비행 데이터에 적용합니다. 채널과 단위는 다시 확인합니다.</p><button id="fr-load-card" type="button" class="fr-wide">시험카드 불러오기</button><input id="fr-card-file" type="file" accept=".json,application/json" hidden></article>
 <div class="fr-note"><strong>시험카드와 시험 결과는 별개</strong><p>시험조건을 충족한 구간에서 과토크나 하중초과가 관측될 수 있습니다. 해당 구간을 삭제하지 않고 시험점 후보와 평가 결과로 각각 표시합니다.</p></div>
 </aside></div></section>
@@ -2603,7 +2603,7 @@
 </div>
 <footer class="fr-footer"><div class="fr-footer-status"><div id="fr-status" role="status" aria-live="polite">Ready</div><small>시험조건 충족 후보는 시험 적합성 또는 비행 승인을 의미하지 않습니다.</small></div><div class="fr-footer-actions"><button id="fr-prev" type="button">← 이전</button><button id="fr-next" type="button" class="fr-primary">다음 →</button><button id="fr-run" type="button" class="fr-primary" hidden>원본 수치 분석 실행</button><button id="fr-stop" type="button" disabled hidden>중지</button></div></footer>
 </dialog>
-    <script src="{{ url_for('static', filename='js/flight-review.js', v='4') }}"></script>
+    <script src="{{ url_for('static', filename='js/flight-review.js', v='5') }}"></script>
     <dialog id="workspace-library" aria-labelledby="workspace-library-title">
         <header class="ws-header">
             <div class="ws-heading"><span class="ws-eyebrow">WAVELAB / ANALYSIS LIBRARY</span><h2 id="workspace-library-title">Analysis Workspace</h2><p>재사용 가능한 분석 환경 · 원본 데이터와 독립</p></div>

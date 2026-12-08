@@ -9,3 +9,10 @@
 @media(max-width:1050px){.fr-stage{padding:15px}.fr-steps{padding:7px 12px}.fr-steps small{display:none}.fr-source-grid,.fr-review-grid{grid-template-columns:1fr}.fr-source-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.fr-source-options .fr-note{grid-column:1/-1}.fr-builder-grid{grid-template-columns:180px minmax(0,1fr)}.fr-condition .fr-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.fr-condition .fr-channel{grid-column:1/-1}}
 @media(max-width:700px){.fr-dialog{width:98vw;height:97vh}.fr-head{padding:10px 12px}.fr-head h2{font-size:18px}.fr-head p,.fr-pill{display:none}.fr-steps{gap:2px;padding:6px}.fr-dialog .fr-steps button{display:block;text-align:center;padding:5px;font-size:11px}.fr-step-num{margin:0 auto 3px}.fr-source-options{display:flex}.fr-builder-grid{grid-template-columns:1fr}.fr-builder-nav{position:static;flex-direction:row;flex-wrap:wrap}.fr-builder-nav button{flex:1;min-width:100px}.fr-builder-nav small,.fr-nav-note{display:none}.fr-panel-bottom,.fr-footer{align-items:flex-start;flex-direction:column;gap:5px}.fr-footer-actions{align-self:flex-end}.fr-footer-status small{display:none}.fr-stage-title h3{font-size:19px}.fr-metrics strong{font-size:19px}}
 @media(prefers-reduced-motion:reduce){.fr-dialog button{transition:none}}
+
+#flight-review-dialog .fr-maneuver-card{margin:10px 0;background:var(--fr-surface,#f7fafc);border:1px solid #a8c3d6;border-radius:10px;padding:12px}
+#flight-review-dialog .fr-maneuver-role{grid-template-columns:minmax(0,2fr) minmax(85px,1fr) minmax(85px,1fr);border-bottom:1px solid #d7e3ea;padding:6px 0}
+#flight-review-dialog .fr-maneuver-role .fr-channel{grid-column:auto;min-width:0}
+#flight-review-dialog .fr-maneuver-card details{margin-top:9px;border:1px solid #d2dfe7;border-radius:7px;padding:8px}
+#flight-review-dialog .fr-maneuver-card summary{cursor:pointer;font-weight:600}
+@media(max-width:850px){#flight-review-dialog .fr-maneuver-role{grid-template-columns:repeat(2,minmax(0,1fr))}#flight-review-dialog .fr-maneuver-role .fr-channel{grid-column:1/-1}}
