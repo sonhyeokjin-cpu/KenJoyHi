@@ -81,10 +81,12 @@ def main():
             page.wait_for_function("document.getElementById('wr-play').textContent.includes('Play')")
             assert page.locator('#wr-value-yaw').inner_text()=='-90.00 deg'
             assert page.locator('#wr-value-rpm').get_attribute('data-rpm-state')=='high'
-            page.locator('#wr-close').click()
-            assert not page.locator('#wl-replay').is_visible()
             available.remove('rpm');available.remove('radar')
-            page.evaluate("document.getElementById('flight-replay-open').click()")
+            page.evaluate("""() => {
+                document.getElementById('wr-close').click();
+                if(document.getElementById('wl-replay').open)throw Error('close failed');
+                document.getElementById('flight-replay-open').click();
+            }""")
             page.wait_for_function("!document.getElementById('wr-load').disabled")
             assert page.locator('#wr-rpm').input_value()=='rpm'
             assert page.locator('#wr-rpm').get_attribute('aria-invalid')=='true'

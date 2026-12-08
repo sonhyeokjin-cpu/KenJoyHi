@@ -269,7 +269,7 @@ function clear(){stop();data=null;scene=null;elapsed=0;$('wr-play').disabled=tru
 function currentRange(){if(typeof currentTimeLogRange==='function'&&typeof charts!=='undefined')return currentTimeLogRange(charts,(typeof selectedCharts!=='undefined'&&selectedCharts.length===1)?selectedCharts[0]:typeof selectedChart!=='undefined'?(selectedChart?.id??selectedChart):null,null);return null;}
 function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간: '+range.min.toFixed(3)+' ~ '+range.max.toFixed(3)+' s':'차트에 파라미터를 표시한 후 구간을 선택하세요.';}
 launch.onclick=async()=>{
- if(dialog.open)return;channelSet=null;refreshMatches();lockMapping(false);clear();range=currentRange();describeRange();dialog.showModal();draw();setStatus('DB 채널 확인 중…');$('wr-load').disabled=true;
+ if(dialog.open)return;controller?.abort();channelSet=null;refreshMatches();lockMapping(false);clear();range=currentRange();describeRange();dialog.showModal();draw();setStatus('DB 채널 확인 중…');$('wr-load').disabled=true;
  const version=++loadVersion;controller=new AbortController();
  try{const r=await json('/api/flight-replay/channels',{signal:controller.signal});if(version!==loadVersion)return;channels=r.channels;channelSet=new Set(channels);epoch=r.epoch;token=r.token;list.replaceChildren(...channels.map(n=>new Option(n,n)));refreshMatches();$('wr-load').disabled=!range;setStatus(range?'파라미터와 저장 단위를 지정하세요.':'현재 차트 구간을 먼저 선택하세요.');}catch(e){if(version===loadVersion)setStatus(e.message);}
 };
@@ -287,7 +287,14 @@ $('wr-load').onclick=async()=>{
  const version=++loadVersion;controller=new AbortController();$('wr-load').disabled=true;lockMapping(true);setStatus('원본 채널 시간축 정렬 중…');
  try{const r=await json('/api/flight-replay/sample',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','X-WaveLab-Replay-Token':token},body:JSON.stringify({epoch,start:range.min,end:range.max,channels:mapping,altitude_source:mode,max_gap:gap})});if(version!==loadVersion)return;data=r;scene=makeScene(r,datum);$('wr-seek').max=String(r.range[1]-r.range[0]);$('wr-play').disabled=false;$('wr-reset').disabled=false;$('wr-seek').disabled=false;setStatus('Synthetic terrain · '+r.frame_rate.toFixed(2)+' samples/s · 동기화 유효 '+(r.coverage*100).toFixed(1)+'% · 고도: '+r.altitude_source+' · 스냅샷'+(skipped.length?' · 선택 채널 미매칭: '+skipped.join(', '):''));draw();}catch(e){if(version===loadVersion){clear();setStatus(e.message);}}finally{if(version===loadVersion){$('wr-load').disabled=false;lockMapping(false);}}
 };
-$('wr-close').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{++loadVersion;controller?.abort();lockMapping(false);clear();});dialog.addEventListener('keydown',e=>e.stopPropagation());
+function cleanupReplay(){++loadVersion;controller?.abort();controller=null;lockMapping(false);clear();}
+function closeReplay(){if(!dialog.open)return;cleanupReplay();dialog.close();}
+$('wr-close').onclick=closeReplay;
+dialog.addEventListener('cancel',e=>{e.preventDefault();closeReplay();});
+// Native dialog close events are queued; a previous close must not abort a
+// newer session if the popup was already reopened.
+dialog.addEventListener('close',()=>{if(!dialog.open)cleanupReplay();});
+dialog.addEventListener('keydown',e=>e.stopPropagation());
 $('wr-play').onclick=()=>{if(!data)return;if(playing){stop();return;}if(elapsed>=data.range[1]-data.range[0])elapsed=0;playing=true;lastTick=performance.now();$('wr-play').textContent='Ⅱ Pause';raf=requestAnimationFrame(tick);};
 $('wr-reset').onclick=()=>{stop();elapsed=0;draw();};
 $('wr-seek').oninput=()=>{elapsed=Number($('wr-seek').value);lastTick=performance.now();draw();};
