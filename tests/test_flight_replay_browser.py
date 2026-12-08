@@ -12,11 +12,12 @@ def main():
             browser=p.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1600,'height':1000},reduced_motion='reduce')
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-            names=['lat','lon','roll','pitch','yaw','baro','radar','speed']
+            names=['lat','lon','roll','pitch','yaw','baro','radar','speed','rpm']
+            available=names.copy()
             requests=[]
             def mock(route):
                 if route.request.url.endswith('/channels'):
-                    return route.fulfill(json=dict(channels=names,epoch=1,token='demo'))
+                    return route.fulfill(json=dict(channels=available,epoch=1,token='demo'))
                 body=route.request.post_data_json
                 requests.append(body)
                 assert body['start']==2 and body['end']==6
@@ -24,7 +25,9 @@ def main():
                 t=[2,3,4,5,6]
                 values=dict(lat=[35,35.0001,None,35.0003,35.0004],lon=[128,128.0001,None,128.0003,128.0004],
                     roll=[0,10,None,20,25],pitch=[0,5,None,10,15],yaw=[0,90,None,180,-90],
-                    baro=[300,301,None,303,304],radar=[100,101,None,103,104],speed=[50,51,None,53,54])
+                    baro=[300,301,None,303,304],radar=[100,101,None,103,104],speed=[50,51,None,53,54],rpm=[80,100,None,110,120])
+                if 'rpm' not in body['channels']:values.pop('rpm')
+                if 'radar' not in body['channels']:values.pop('radar')
                 return route.fulfill(json=dict(time=t,values=values,valid=[True,True,False,True,True],
                     frame_rate=1,altitude_source='baro',range=[2,6],coverage=.8))
             page.route('**/api/flight-replay/**',mock)
@@ -43,23 +46,70 @@ def main():
             page.locator('.wl-command-menu').get_by_role('button',name='Flight Replay',exact=False).first.click()
             page.wait_for_function("!document.getElementById('wr-load').disabled")
             for name in names:page.locator('#wr-'+name).fill(name)
+            page.locator('#wr-unit-speed').select_option('m/s')
             page.locator('#wr-load').click()
             page.wait_for_function("!document.getElementById('wr-play').disabled")
             assert len(requests)==1
             assert page.locator('#wr-grid canvas:visible').count()==3
             assert page.locator('#wr-value-lat').inner_text()=='35.000000 deg'
+            assert requests[0]['channels']['rpm']['unit']=='%'
+            assert page.locator('#wr-value-rpm').inner_text()=='80.00 %'
+            assert page.locator('#wr-value-rpm').get_attribute('data-rpm-state')=='low'
             page.locator('[data-view=top]').click()
             assert page.locator('#wr-grid canvas:visible').count()==1
             page.locator('[data-view=all]').click()
             page.locator('#wr-seek').evaluate("(e)=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             assert page.locator('#wr-value-lat').inner_text()=='—'
+            assert page.locator('#wr-value-rpm').get_attribute('data-rpm-state')=='unavailable'
             page.locator('#wr-reset').click()
             page.locator('[data-rate="8"]').click()
             page.locator('#wr-play').click()
             page.wait_for_function("document.getElementById('wr-play').textContent.includes('Play')")
             assert page.locator('#wr-value-yaw').inner_text()=='-90.00 deg'
+            assert page.locator('#wr-value-rpm').get_attribute('data-rpm-state')=='high'
             page.locator('#wr-close').click()
             assert not page.locator('#wl-replay').is_visible()
+            available.remove('rpm');available.remove('radar')
+            page.evaluate("document.getElementById('flight-replay-open').click()")
+            page.wait_for_function("!document.getElementById('wr-load').disabled")
+            assert page.locator('#wr-rpm').input_value()=='rpm'
+            assert page.locator('#wr-rpm').get_attribute('aria-invalid')=='true'
+            assert page.locator('#wr-match-rpm').is_visible()
+            assert page.locator('#wr-radar').input_value()=='radar'
+            assert page.locator('#wr-unit-speed').input_value()=='m/s'
+            page.locator('#wr-load').click()
+            page.wait_for_function("!document.getElementById('wr-play').disabled")
+            assert 'rpm' not in requests[-1]['channels'] and 'radar' not in requests[-1]['channels']
+            assert page.locator('#wr-value-rpm').inner_text()=='—'
+            page.locator('#wr-close').click()
+            available.remove('lat')
+            page.reload(wait_until='load')
+            page.evaluate("""() => {
+                document.querySelector('[data-tab="plot"]').click();
+                if(!charts.length)createChart();
+                const c=charts[0];c.parameters=['speed'];
+                const t=Float64Array.from({length:101},(_,i)=>i/10);
+                renderChartData(c,['speed'],[{time:t,value:t}],{min:2,max:6});
+                selectedChart=c.id;selectedCharts=[c.id];
+            }""")
+            page.evaluate("document.getElementById('flight-replay-open').click()")
+            page.wait_for_function("!document.getElementById('wr-load').disabled")
+            assert page.locator('#wr-lat').input_value()=='lat'
+            assert page.locator('#wr-lat').get_attribute('aria-invalid')=='true'
+            assert page.locator('#wr-rpm').input_value()=='rpm'
+            assert page.locator('#wr-unit-speed').input_value()=='m/s'
+            before=len(requests)
+            page.locator('#wr-load').click()
+            assert '필수 채널' in page.locator('#wr-status').inner_text()
+            assert len(requests)==before and page.locator('#wr-play').is_disabled()
+            page.locator('#wr-close').click()
+            available.extend(['lat','rpm','radar'])
+            page.evaluate("document.getElementById('flight-replay-open').click()")
+            page.wait_for_function("!document.getElementById('wr-load').disabled")
+            assert page.locator('#wr-lat').get_attribute('aria-invalid')=='false'
+            assert page.locator('#wr-rpm').get_attribute('aria-invalid')=='false'
+            assert not page.locator('#wr-match-rpm').is_visible()
+            page.locator('#wr-close').click()
             assert not errors, errors
             browser.close()
     finally:

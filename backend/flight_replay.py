@@ -5,13 +5,13 @@ import numpy as np
 from flask import Blueprint, jsonify, request
 from .plot_data import PlotData
 
-FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'baro', 'radar', 'speed')
+FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'baro', 'radar', 'speed', 'rpm')
 REQUIRED = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'speed')
 MAX_FRAMES = 18001
 UNIT_FACTORS = {'deg': 1., 'rad': 180/np.pi, 'm': 1., 'ft': .3048,
-                'm/s': 1., 'kt': .5144444444444445, 'km/h': 1/3.6}
+                'm/s': 1., 'kt': .5144444444444445, 'km/h': 1/3.6, '%': 1.}
 UNITS = {k: ('deg', 'rad') for k in FIELDS[:5]}
-UNITS.update(baro=('m', 'ft'), radar=('m', 'ft'), speed=('m/s', 'kt', 'km/h'))
+UNITS.update(baro=('m', 'ft'), radar=('m', 'ft'), speed=('m/s', 'kt', 'km/h'), rpm=('%',))
 
 def interpolate(t, y, grid, circular=False, max_gap=None):
     """No extrapolation; do not bridge nonfinite samples or long gaps."""
@@ -74,14 +74,21 @@ def replay_payload(source, body):
             raise ValueError('Invalid mapping or unit: '+key)
         name = spec['name']
         if name not in cache:
-            cache[name] = source.channel(name, start, end)
+            try:
+                cache[name] = source.channel(name, start, end)
+            except ValueError as exc:
+                # Optional channel with no samples; do not suppress budget/corruption errors.
+                if key not in REQUIRED and key != mode and str(exc) == 'No data in requested range: '+name:
+                    data[key] = np.full(len(grid), np.nan)
+                    continue
+                raise
         t, raw = cache[name]
         y = raw * UNIT_FACTORS[spec['unit']]
         if key == 'lat':
             y = np.where(np.abs(y)<=90, y, np.nan)
         if key == 'lon':
             y = np.where(np.abs(y)<=360, y, np.nan)
-        if key == 'radar':
+        if key in ('radar', 'rpm'):
             y = np.where(y>=0, y, np.nan)
         data[key] = interpolate(t,y,grid,key in ('lon','roll','yaw'),gap)
     valid = np.logical_and.reduce([np.isfinite(data[k]) for k in ('lat','lon','roll','pitch','yaw',mode)])
