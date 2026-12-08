@@ -60,7 +60,8 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
     @bp.get('/channels')
     def channels():
         with closing(read_connection()) as c:
-            return jsonify(channels=available(c),epoch=epoch())
+            from .workspace_metadata import descriptions
+            return jsonify(channels=available(c),epoch=epoch(),descriptions=descriptions(db_path,include_empty=False))
     @bp.post('/validate')
     def validate():
         try:

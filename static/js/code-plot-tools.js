@@ -304,12 +304,12 @@
         });
         function renderChannels(){
             const q=$('cp-db-search').value.toLowerCase(),list=$('cp-db-list');list.replaceChildren();
-            for(const name of channels.filter(n=>n.toLowerCase().includes(q))){
-                const o=new Option(name,name);o.selected=chosen.has(name);list.add(o);
-            }renderReference();
+            for(const name of channels.filter(n=>globalThis.WaveLabChannelUI?.matches(n,q)??n.toLowerCase().includes(q))){
+                const o=new Option(globalThis.WaveLabChannelUI?.label(name)||name,name);o.selected=chosen.has(name);list.add(o);
+            }globalThis.WaveLabChannelUI?.checkboxList(list);renderReference();
         }
         async function refresh(){
-            const result=await ctx.api('/channels');channels=result.channels||[];
+            const result=await ctx.api('/channels');channels=result.channels||[];await globalThis.WaveLabChannelUI?.refresh();
             chosen=new Set([...chosen].filter(n=>channels.includes(n)));renderChannels();
             if(!channels.length)report('현재 DB에 파라미터가 없습니다.');
         }

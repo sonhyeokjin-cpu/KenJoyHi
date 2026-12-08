@@ -104,7 +104,7 @@ function syncSelection(replot=true){
 }
 function fillChannels(){
  const filter=$('comparison-search').value.toLowerCase(),select=$('comparison-parameter'),previous=select.value;
- select.replaceChildren();for(const name of channelNames.filter(n=>n.toLowerCase().includes(filter))){const o=node('option','',name);o.value=name;select.append(o);}
+ select.replaceChildren();for(const name of channelNames.filter(n=>globalThis.WaveLabChannelUI?.matches(n,filter)??n.toLowerCase().includes(filter))){const o=node('option','',globalThis.WaveLabChannelUI?.label(name)||name);o.value=name;select.append(o);}
  if([...select.options].some(o=>o.value===previous))select.value=previous;
  $('comparison-folder').disabled=cmpBusy||!select.value;
 }

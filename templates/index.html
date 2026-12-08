@@ -8,6 +8,7 @@
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261207-multi-chart-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/channel-ui.css', v='1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
     <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
@@ -1592,7 +1593,8 @@
     </script>
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261207-multi-chart-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/channel-ui.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261208-usability-v1') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='5') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2559,7 +2561,7 @@
 <div class="fr-panel-title"><span class="fr-tag">권장 · AI 초안</span><h4>텍스트로 시험계획 입력</h4><p>시험 목적, 목표 조건, 허용오차, 유지시간, 확인할 현상을 자유롭게 작성하세요.</p></div>
 <label for="fr-source">시험계획 / 분석 요청</label><textarea id="fr-source" maxlength="16000" rows="10" placeholder="예: TP-01 수평비행. IAS 100±2 kt, 고도 1,000±50 ft, 안정화 5초 후 20초 유지. 승인 토크 한계 초과 여부와 진동 특성 확인."></textarea>
 <div class="fr-row"><button id="fr-prompt-example" type="button">작성 예시 입력</button><small>예시는 가상 조건이며 자동 적용되지 않습니다.</small></div>
-<details class="fr-channel-picker"><summary><span>AI가 참고할 DB 채널</span><span id="fr-channel-count"></span></summary><p class="fr-help">현재 차트와 텍스트에 포함된 채널을 우선 사용합니다. 필요하면 아래에서 정확한 이름을 선택하세요. 300개 이하의 DB에서 선택 및 일치 채널이 없으면 전체 이름을 후보로 사용합니다.</p><label for="fr-channel-search">채널 검색</label><input id="fr-channel-search" type="search" placeholder="채널명 검색"><select id="fr-channels" multiple size="6" aria-label="DB 채널 목록"></select><div class="fr-row"><button id="fr-plotted" type="button">현재 차트 추가</button><button id="fr-add-matches" type="button">텍스트 일치 추가</button><button id="fr-clear-channels" type="button">선택 해제</button></div></details>
+<details class="fr-channel-picker"><summary><span>AI가 참고할 DB 채널</span><span id="fr-channel-count"></span></summary><p class="fr-help">현재 차트와 텍스트에 포함된 채널을 우선 사용합니다. 필요하면 아래에서 정확한 이름을 선택하세요. 300개 이하의 DB에서 선택 및 일치 채널이 없으면 전체 이름을 후보로 사용합니다.</p><label for="fr-channel-search">채널 검색</label><input id="fr-channel-search" type="search" placeholder="채널명 또는 설명 검색"><select id="fr-channels" multiple size="6" aria-label="DB 채널 목록"></select><div class="fr-row"><button id="fr-plotted" type="button">현재 차트 추가</button><button id="fr-add-matches" type="button">텍스트 일치 추가</button><button id="fr-clear-channels" type="button">선택 해제</button></div></details>
 <div class="fr-panel-bottom"><small>시험계획과 채널명만 승인된 AI 서버에 전송합니다. 원본 데이터와 이미지는 전송하지 않습니다.</small><button id="fr-extract" class="fr-primary" type="button">AI로 조건 초안 생성 →</button></div>
 </article>
 <aside class="fr-source-options">
@@ -2781,5 +2783,6 @@
     <script src="{{ url_for('static', filename='js/mrl.js', v='4') }}"></script>
     <script src="{{ url_for('static', filename='js/log-batch.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/popup-drag.js', v='1') }}"></script>
 </body>
 </html>

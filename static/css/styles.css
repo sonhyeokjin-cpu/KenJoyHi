@@ -3286,3 +3286,14 @@ th {
 .chart-container .readout-time {flex:0 1 13ch;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;line-height:1.25;}
 .chart-container .readout-value {display:inline-block;width:10ch;text-align:right;white-space:nowrap;}
 .chart-container .chart-readout .readout-chip {max-width:100%;min-height:15px;}
+
+/* Fixed parameter controls, independent list scrolling. */
+.sidebar .tab-content{min-height:0;display:flex;flex-direction:column}
+.sidebar #plot-tab.active{display:flex;flex-direction:column;min-height:0;flex:1 1 0;overflow:hidden}
+.sidebar #plot-tab.active>:not(#parameters-list){flex:0 0 auto}
+.sidebar #plot-tab.active #parameters-list{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-bottom:6px}
+.wl-chart-suppressed{display:none!important}
+.wl-chart-expand{flex:0 0 auto;min-width:23px;border:1px solid #c3d2df;background:#f7fafc;color:#426580;border-radius:4px;padding:2px 4px;font:600 13px/1.2 'Segoe UI',sans-serif;cursor:pointer}
+.wl-chart-expand:hover,.wl-chart-expand[aria-pressed=true]{background:#e2f0fa;border-color:#8bb6d0}
+.popup .popup-header,dialog>.fr-head,dialog>.ws-header,dialog>.diagnostics-titlebar,dialog>.batch-bar,dialog>.wl-palette-head,dialog>.mrl-bar:first-child,dialog>header{cursor:move;touch-action:none}
+.wl-popup-dragging{cursor:grabbing!important;user-select:none}
