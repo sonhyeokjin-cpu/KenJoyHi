@@ -5,13 +5,13 @@ import numpy as np
 from flask import Blueprint, jsonify, request
 from .plot_data import PlotData
 
-FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'baro', 'radar', 'speed', 'rpm')
+FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'baro', 'radar', 'speed', 'rpm', 'color')
 REQUIRED = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'speed')
 MAX_FRAMES = 18001
 UNIT_FACTORS = {'deg': 1., 'rad': 180/np.pi, 'm': 1., 'ft': .3048,
-                'm/s': 1., 'kt': .5144444444444445, 'km/h': 1/3.6, '%': 1.}
+                'm/s': 1., 'kt': .5144444444444445, 'km/h': 1/3.6, '%': 1., 'raw': 1.}
 UNITS = {k: ('deg', 'rad') for k in FIELDS[:5]}
-UNITS.update(baro=('m', 'ft'), radar=('m', 'ft'), speed=('m/s', 'kt', 'km/h'), rpm=('%',))
+UNITS.update(baro=('m', 'ft'), radar=('m', 'ft'), speed=('m/s', 'kt', 'km/h'), rpm=('%',), color=('raw',))
 
 def interpolate(t, y, grid, circular=False, max_gap=None):
     """No extrapolation; do not bridge nonfinite samples or long gaps."""
