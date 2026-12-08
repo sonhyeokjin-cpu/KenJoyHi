@@ -161,7 +161,7 @@ register_flight_review(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_wo
 @app.before_request
 def guard_dataset_workflow():
     global _dataset_workflow_epoch
-    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/mrl/apply', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/workspace/descriptions', '/api/time_segment/batch', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
+    if ((request.method == 'POST' and request.path in ('/api/upload', '/api/restore_database', '/api/config/apply', '/api/mrl/apply', '/api/mrl/preview', '/api/export_database', '/api/save_database', '/api/undo', '/api/workspace/resolve', '/api/workspace/descriptions', '/api/time_segment/batch', '/api/time_segment', '/api/filter', '/api/derived', '/api/bit_extractor'))
             or (request.method == 'GET' and request.path in ('/api/time_segment/clock','/api/workspace/descriptions','/api/mrl/library'))
             or (request.method in ('PUT','DELETE') and request.path.startswith('/api/time_segment/'))):
         if not _dataset_workflow_lock.acquire(blocking=False):
@@ -467,7 +467,18 @@ def upload_file():
             # Process the file (기존 .mat, .csv 처리)
             try:
                 loader_module = get_backend_module('loader')
-                loader_module['process_file'](filename, file_type=file_type)
+                source_names=loader_module['process_file'](filename, file_type=file_type)
+                name_audit=None
+                if source_names is not None:
+                    actual=db_module['get_parameters']()
+                    missing=sorted(set(source_names)-set(actual));unexpected=sorted(set(actual)-set(source_names))
+                    if missing or unexpected:
+                        raise ValueError('Original channel name audit failed. Missing: '+repr(missing[:20])+'; unexpected: '+repr(unexpected[:20]))
+                    separators='-‐‑‒–—−'
+                    name_audit=dict(verified=True,source_count=len(source_names),db_count=len(actual),
+                        dash_count=sum(any(ch in name for ch in separators) for name in source_names),
+                        underscore_count=sum('_' in name for name in source_names))
+                    logger.info('Exact channel name audit: %s',name_audit)
             except Exception as e:
                 logger.error(f"Error processing file: {str(e)}")
                 logger.error(traceback.format_exc())
@@ -512,7 +523,7 @@ def upload_file():
                     return jsonify({'error': 'No parameters found in processed file'}), 500
                     
                 logger.info(f"Successfully processed file with parameters: {parameters}")
-                return jsonify({'message': 'File uploaded and processed successfully', 'parameters': parameters})
+                return jsonify({'message': 'File uploaded and processed successfully', 'parameters': parameters, 'channel_name_audit':name_audit})
             except Exception as e:
                 logger.error(f"Error getting parameters: {str(e)}")
                 logger.error(traceback.format_exc())
@@ -1667,7 +1678,7 @@ def mrl_workbook():
         raw=f.stream.read(MAX_FILE+1)
         if request.path.endswith('/inspect'):
             return jsonify(sheets=inspect_workbook(raw))
-        return jsonify(rows=convert_workbook(raw,json.loads(request.form.get('mappings','[]'))))
+        return jsonify(rows=convert_workbook(raw,json.loads(request.form.get('mappings','[]')),keep_duplicates=True))
     except Exception as exc:
         return jsonify(error=str(exc)),400
 
@@ -1684,12 +1695,24 @@ def parameter_library():
         return jsonify(error=str(exc)),400
 
 
+@app.post('/api/mrl/preview')
+def mrl_preview():
+    from backend.mrl import review_file
+    try:
+        payload=request.get_json(silent=True) or {}
+        return jsonify(**review_file(DB_PATH,payload.get('rows')),epoch=_dataset_workflow_epoch)
+    except (ValueError,TypeError) as exc:
+        return jsonify(error=str(exc)),400
+
+
 @app.post('/api/mrl/apply')
 def mrl_apply():
     from backend.mrl import apply_descriptions
     from backend.db import ensure_parameter_config_table
     try:
         payload=request.get_json(silent=True) or {}
+        if 'epoch' in payload and payload['epoch']!=_dataset_workflow_epoch:
+            return jsonify(error='Dataset changed; preview again.'),409
         return jsonify(apply_descriptions(DB_PATH,payload.get('rows'),ensure_parameter_config_table))
     except Exception as exc:
         return jsonify(error=str(exc)),400

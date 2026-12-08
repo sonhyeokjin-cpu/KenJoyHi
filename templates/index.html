@@ -8,6 +8,7 @@
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261207-multi-chart-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/channel-ui.css', v='1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
     <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
@@ -1592,7 +1593,8 @@
     </script>
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261207-multi-chart-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261208-usability-v2') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='5') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2559,7 +2561,7 @@
 <div class="fr-panel-title"><span class="fr-tag">권장 · AI 초안</span><h4>텍스트로 시험계획 입력</h4><p>시험 목적, 목표 조건, 허용오차, 유지시간, 확인할 현상을 자유롭게 작성하세요.</p></div>
 <label for="fr-source">시험계획 / 분석 요청</label><textarea id="fr-source" maxlength="16000" rows="10" placeholder="예: TP-01 수평비행. IAS 100±2 kt, 고도 1,000±50 ft, 안정화 5초 후 20초 유지. 승인 토크 한계 초과 여부와 진동 특성 확인."></textarea>
 <div class="fr-row"><button id="fr-prompt-example" type="button">작성 예시 입력</button><small>예시는 가상 조건이며 자동 적용되지 않습니다.</small></div>
-<details class="fr-channel-picker"><summary><span>AI가 참고할 DB 채널</span><span id="fr-channel-count"></span></summary><p class="fr-help">현재 차트와 텍스트에 포함된 채널을 우선 사용합니다. 필요하면 아래에서 정확한 이름을 선택하세요. 300개 이하의 DB에서 선택 및 일치 채널이 없으면 전체 이름을 후보로 사용합니다.</p><label for="fr-channel-search">채널 검색</label><input id="fr-channel-search" type="search" placeholder="채널명 검색"><select id="fr-channels" multiple size="6" aria-label="DB 채널 목록"></select><div class="fr-row"><button id="fr-plotted" type="button">현재 차트 추가</button><button id="fr-add-matches" type="button">텍스트 일치 추가</button><button id="fr-clear-channels" type="button">선택 해제</button></div></details>
+<details class="fr-channel-picker"><summary><span>AI가 참고할 DB 채널</span><span id="fr-channel-count"></span></summary><p class="fr-help">현재 차트와 텍스트에 포함된 채널을 우선 사용합니다. 필요하면 아래에서 정확한 이름을 선택하세요. 300개 이하의 DB에서 선택 및 일치 채널이 없으면 전체 이름을 후보로 사용합니다.</p><label for="fr-channel-search">채널 검색</label><input id="fr-channel-search" type="search" placeholder="채널명 또는 설명 검색"><select id="fr-channels" multiple size="6" aria-label="DB 채널 목록"></select><div class="fr-row"><button id="fr-plotted" type="button">현재 차트 추가</button><button id="fr-add-matches" type="button">텍스트 일치 추가</button><button id="fr-clear-channels" type="button">선택 해제</button></div></details>
 <div class="fr-panel-bottom"><small>시험계획과 채널명만 승인된 AI 서버에 전송합니다. 원본 데이터와 이미지는 전송하지 않습니다.</small><button id="fr-extract" class="fr-primary" type="button">AI로 조건 초안 생성 →</button></div>
 </article>
 <aside class="fr-source-options">
@@ -2736,6 +2738,7 @@
     #mrl-dialog .library-line{display:grid;grid-template-columns:42px minmax(0,1fr) 34px;gap:4px;align-items:center}
     #mrl-dialog .library-line input[type=color]{height:29px;padding:2px}
     #mrl-dialog [hidden]{display:none!important}
+    .mrl-tabs{display:flex;gap:4px}.mrl-tabs [aria-selected=true]{background:#dcecf8!important;color:#24577a!important;border-color:#8bb6d0!important}.mrl-duplicate{background:#fff6e8}.mrl-conflict-label{color:#9a570b;display:block;font-size:10px}.mrl-scroll td select{margin-top:4px}
     @media (max-width:650px) { #mrl-dialog .library-grid {grid-template-columns:1fr} }
     #mrl-status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:150px;overflow:auto}
     @media (max-width:650px) {
@@ -2745,7 +2748,8 @@
     <input id="mrl-file" type="file" accept=".xlsx,.json" hidden>
     <dialog id="mrl-dialog" aria-labelledby="mrl-title">
       <div class="mrl-bar"><h2 id="mrl-title">Parameter Library</h2><span class="mrl-grow"></span><button id="mrl-close" class="btn" type="button">닫기</button></div>
-      <div class="mrl-bar"><button id="mrl-load" class="btn" type="button">XLSX / JSON 불러오기</button><span id="mrl-filename" class="mrl-note"></span><button id="mrl-library" class="btn" type="button">Parameter Library</button></div>
+      <div class="mrl-bar"><div class="mrl-tabs" role="tablist"><button id="mrl-tab" role="tab" aria-selected="true" class="btn" type="button">XLSX / JSON</button><button id="mrl-library" role="tab" aria-selected="false" class="btn" type="button">Parameter Library</button></div><span id="mrl-filename" class="mrl-note"></span><button id="mrl-load" class="btn" type="button">새 파일 선택…</button></div>
+      <section id="mrl-empty" hidden><p class="mrl-note">새 파일 선택을 눌러 MRL XLSX 또는 JSON을 불러오세요. 탭 이동은 현재 편집 내용을 유지합니다.</p></section>
       <section id="mrl-mapping" hidden>
         <p class="mrl-note">시트별로 헤더 행, Param Code 열, Description 열을 지정하세요. 사용하지 않을 시트는 선택 해제할 수 있습니다. 헤더는 처음 20행에서 선택합니다.</p>
         <div id="mrl-sheets" class="mrl-scroll"></div>
@@ -2754,12 +2758,12 @@
       <section id="mrl-editor" hidden>
         <p class="mrl-note">MRL은 코드·설명 목록입니다. 추가/삭제는 목록에만 적용됩니다. DB 적용 시 매칭된 설명만 변경하며 계측 데이터와 다른 Configuration 항목은 유지합니다.</p>
         <div class="mrl-bar"><input id="mrl-search" placeholder="코드 또는 설명 검색" style="flex:1;min-width:140px;width:auto"><button id="mrl-add" class="btn" type="button">신규 파라미터</button><button id="mrl-export" class="btn" type="button">JSON 저장</button></div>
-        <div class="mrl-scroll"><table><thead><tr><th style="width:32%">Param Code</th><th>Description</th><th style="width:76px">Delete</th></tr></thead><tbody id="mrl-rows"></tbody></table></div>
+        <div class="mrl-bar"><button id="mrl-preview" class="btn" type="button">매칭 검토</button><select id="mrl-filter" style="width:auto" aria-label="MRL filter"><option value="all">전체</option><option value="duplicates">중복 코드</option><option value="issues">후보 미확정</option></select><button id="mrl-select-page" class="btn" type="button">현재 페이지 선택</button><button id="mrl-select-duplicates" class="btn" type="button">중복 모두 선택</button><button id="mrl-delete-selected" class="btn" type="button">선택 삭제</button><span id="mrl-duplicate-count" class="mrl-note"></span></div><p id="mrl-preview-status" class="mrl-note"></p><div class="mrl-scroll"><table><thead><tr><th style="width:34px">선택</th><th style="width:32%">Param Code</th><th>Description</th><th style="width:76px">Delete</th></tr></thead><tbody id="mrl-rows"></tbody></table></div>
         <div class="mrl-bar"><button id="mrl-prev" class="btn" type="button">이전</button><span id="mrl-count"></span><button id="mrl-next" class="btn" type="button">다음</button><span class="mrl-grow"></span><button id="mrl-apply" class="btn primary" type="button">현재 DB에 적용</button></div>
       </section>
       <section id="parameter-library-panel" hidden>
         <p class="mrl-note">현재 DB 파라미터의 설명과 고유 표시 범위를 관리합니다. 원본 데이터 및 계산 수식은 변경하지 않습니다.</p>
-        <div class="mrl-bar"><input id="library-search" type="search" placeholder="Search parameter or description" aria-label="Search parameters"></div>
+        <div class="mrl-bar"><button id="library-export" class="btn" type="button">라이브러리 저장</button><button id="library-import" class="btn" type="button">라이브러리 불러오기</button><input id="library-file" type="file" accept=".json" hidden><span class="mrl-note">DB 저장값을 별도 JSON으로 이동·재사용</span></div><div class="mrl-bar"><input id="library-search" type="search" placeholder="Search parameter or description" aria-label="Search parameters"></div>
         <div class="library-grid">
           <div><label for="library-channel">Parameter</label><select id="library-channel" size="9"></select><small id="library-count"></small></div>
           <div><label for="library-description">Description</label><textarea id="library-description" rows="3" maxlength="8192"></textarea>
@@ -2774,10 +2778,11 @@
         </div>
       </section>
       <div id="mrl-status" role="status" aria-live="polite"></div>
-      <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
+      <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><div id="mrl-ambiguity-choices"></div><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
-    <script src="{{ url_for('static', filename='js/mrl.js', v='3') }}"></script>
+    <script src="{{ url_for('static', filename='js/mrl.js', v='6') }}"></script>
     <script src="{{ url_for('static', filename='js/log-batch.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/popup-drag.js', v='2') }}"></script>
 </body>
 </html>

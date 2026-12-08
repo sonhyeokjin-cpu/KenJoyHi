@@ -10,6 +10,6 @@ assert(block.includes("method:'PUT'")&&block.includes("method:'DELETE'")&&!block
 for(const file of ['static/js/code-plotting.js','static/js/code-plot-tools.js'])assert(!fs.readFileSync(file,'utf8').includes('cp-trusted'));
 const mrl=fs.readFileSync('static/js/mrl.js','utf8');
 const picker=mrl.slice(mrl.indexOf("$('mrl-open').onclick="),mrl.indexOf("for(let i=1;i<=6;i++)",mrl.indexOf("$('mrl-open').onclick=")));
-assert(picker.includes("$('mrl-file').click()")&&!picker.includes('showModal'));
+assert(picker.includes("$('mrl-tab').onclick=openMRL")&&mrl.includes("function openMRL()")&&mrl.includes("$('mrl-load').onclick="));
 assert(mrl.includes("if(!dialog.open)dialog.showModal();")&&mrl.includes("patch.profile=profile"));
-console.log('PASS chart deselection, log actions, local code mode, MRL direct picker');
+console.log('PASS chart deselection, log actions, local code mode, MRL preserved tab state');

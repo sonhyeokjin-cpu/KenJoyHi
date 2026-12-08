@@ -21,7 +21,7 @@ def clean(v):
     return '' if v is None else str(v).strip()
 
 
-def normalize_rows(rows):
+def normalize_rows(rows,keep_duplicates=False):
     if not isinstance(rows,list) or len(rows)>MAX_ROWS:
         raise ValueError('MRL은 최대 100,000개 행의 JSON 배열이어야 합니다.')
     result=[]; seen=set()
@@ -31,7 +31,7 @@ def normalize_rows(rows):
         code,desc=clean(row['Param Code']),clean(row['Description'])
         if not code or len(code)>1024 or len(desc)>8192:
             raise ValueError('빈 Param Code 또는 허용 길이를 초과한 항목이 있습니다.')
-        if (code,desc) not in seen:
+        if keep_duplicates or (code,desc) not in seen:
             seen.add((code,desc));result.append({'Param Code':code,'Description':desc})
     return result
 
@@ -67,7 +67,7 @@ def inspect_workbook(raw):
         wb.close()
 
 
-def convert_workbook(raw,mappings):
+def convert_workbook(raw,mappings,keep_duplicates=False):
     if not isinstance(mappings,list) or not mappings or len(mappings)>MAX_SHEETS:
         raise ValueError('최소 한 개 시트의 열을 지정하세요.')
     wb=open_workbook(raw)
@@ -91,7 +91,7 @@ def convert_workbook(raw,mappings):
                 value=clean(row[code-1])
                 if value:
                     rows.append({'Param Code':value,'Description':clean(row[desc-1])})
-        return normalize_rows(rows)
+        return normalize_rows(rows,keep_duplicates=keep_duplicates)
     finally:
         wb.close()
 
@@ -146,3 +146,62 @@ def apply_descriptions(path,rows,ensure_config):
             if not result.rowcount:
                 conn.execute("INSERT INTO parameter_config (parameter_name,description,type) VALUES (?,?,'Raw')",(name,description))
     return dict(matched=len(matched),ambiguous=ambiguous,unmatched=unmatched,total=len(names))
+
+
+def review_matches(names,rows):
+    """Read-only preview. Suggestions never mutate source labels or apply implicitly."""
+    from collections import defaultdict
+    from difflib import SequenceMatcher
+    import re
+    rows=normalize_rows(rows,keep_duplicates=True)
+    grouped=defaultdict(list)
+    for i,r in enumerate(rows):grouped[r['Param Code'].casefold()].append(i)
+    duplicates=[ids for ids in grouped.values() if len(ids)>1]
+    unique=[rows[ids[0]] for ids in grouped.values()]
+    matched,ambiguous,unmatched=match_descriptions(names,unique)
+    # A conflicting group is never presented as an authoritative match.
+    canonical=lambda s:re.sub(r'[-‐‑‒–—−_]+','_',s.casefold())
+    by_key=defaultdict(list);by_prefix=defaultdict(list)
+    for n in names:
+        key=canonical(n);by_key[key].append(n);by_prefix[key[:3]].append(n)
+    def suggest(code):
+        key=canonical(code)
+        pool=set(by_key.get(key,()))
+        # Known unit suffixes, including compound suffixes.
+        for suffix in SIMPLE_UNITS|COMPOUND_UNITS:pool.update(by_key.get(key+'_'+suffix.lower(),()))
+        # Bounded fuzzy fallback, never an automatic match.
+        if not pool:pool.update(by_prefix.get(key[:3],())[:500])
+        ranked=sorted(((1. if canonical(n)==key else
+             .98 if canonical(n).startswith(key+'_') and canonical(n)[len(key)+1:].upper() in SIMPLE_UNITS|COMPOUND_UNITS
+             else SequenceMatcher(None,key,canonical(n),autojunk=False).ratio(),n) for n in pool),
+             key=lambda v:(-v[0],v[1]))
+        return [dict(name=n,score=round(s,3)) for s,n in ranked[:5] if s>=.6]
+    # Show candidate rows for unmatched/ambiguous source codes only, with paging
+    # performed by the client. Cap returned suggestions explicitly.
+    used=set()
+    dictionary={r['Param Code'].casefold():r['Description'] for r in unique}
+    for n in matched:
+        key=n.casefold()
+        if key in dictionary:used.add(key);continue
+        parts=key.split('_')
+        # Include possible prefixes for display; ambiguities remain visible below.
+        for i in range(1,len(parts)):
+            k='_'.join(parts[:i])
+            if k in dictionary and dictionary[k]==matched[n]:used.add(k)
+    ambiguous_candidates=[]
+    for name in ambiguous[:2000]:
+        parts=name.casefold().split('_')
+        ids=[i for k in range(1,len(parts)) for i in grouped.get('_'.join(parts[:k]),())]
+        ambiguous_candidates.append(dict(channel=name,indices=ids[:20]))
+    issues=[i for i,r in enumerate(rows) if r['Param Code'].casefold() not in used]
+    suggestions=[dict(index=i,candidates=suggest(rows[i]['Param Code'])) for i in issues[:2000]]
+    return dict(duplicates=duplicates,matched=len(matched),total=len(names),ambiguous=ambiguous,
+                unmatched=unmatched,issues=issues,suggestions=suggestions,suggestion_limit=2000,ambiguous_candidates=ambiguous_candidates)
+
+
+def review_file(path,rows):
+    if not Path(path).is_file():return review_matches([],rows)
+    with closing(sqlite3.connect(path)) as c:
+        exists=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='parameters'").fetchone()
+        names=[r[0] for r in c.execute('SELECT name FROM parameters ORDER BY name')] if exists else []
+    return review_matches(names,rows)

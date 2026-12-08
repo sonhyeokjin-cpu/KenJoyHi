@@ -87,3 +87,16 @@ class ImportChannelNamesTests(unittest.TestCase):
         with h5py.File(p, 'r') as f:
             process_matlab_v73(f)
         self.check_channels()
+
+
+    def test_csv_unicode_dash_and_duplicate_header(self):
+        from backend.loader import process_file
+        from backend import db
+        p=self.root/'unicode.csv'
+        p.write_text('Time,ROTOR–RPM,ROTOR-RPM,ROTOR_RPM\n001 00:00:00.000000,1,2,3\n001 00:00:01.000000,4,5,6\n',encoding='utf-8-sig')
+        self.assertEqual(process_file(str(p)),['ROTOR–RPM','ROTOR-RPM','ROTOR_RPM'])
+        self.assertEqual(set(db.get_parameters()),{'ROTOR–RPM','ROTOR-RPM','ROTOR_RPM'})
+        p=self.root/'duplicate.csv'
+        p.write_text('Time,A-B,A-B\n001 00:00:00.000000,1,2\n',encoding='utf-8')
+        with self.assertRaisesRegex(Exception,'Duplicate original CSV headers'):
+            process_file(str(p))

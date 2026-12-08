@@ -1,0 +1,11 @@
+.wl-channel-native[hidden]{display:none!important}
+.wl-channel-checks{border:1px solid #bdcddd;border-radius:7px;background:#fff;color:#29435e;min-width:0}
+.wl-channel-check-bar{display:flex;gap:5px;align-items:center;padding:5px;flex-wrap:wrap;border-bottom:1px solid #dfe7ee}
+.wl-channel-check-bar input{min-width:110px;flex:1 1 130px;width:auto!important;padding:5px!important}
+.wl-channel-check-bar small{color:#60788d;font-size:11px;white-space:nowrap}
+.wl-channel-check-bar button{padding:3px 8px!important;min-width:24px}
+.wl-channel-check-body{max-height:185px;overflow:auto;overscroll-behavior:contain}
+.wl-channel-check-body label{display:flex!important;flex-direction:row!important;align-items:flex-start!important;gap:7px;padding:5px 8px!important;margin:0!important;font:12px/1.4 'Segoe UI','Malgun Gothic',sans-serif!important;cursor:pointer;border-bottom:1px solid #eef2f6;overflow-wrap:anywhere}
+.wl-channel-check-body label:hover{background:#edf5fa}
+.wl-channel-check-body input[type=checkbox]{flex:none;width:15px!important;height:15px!important;margin:1px 0 0!important;accent-color:#357ca9}
+.wl-channel-check-body span{min-width:0;overflow-wrap:anywhere}

@@ -53,9 +53,9 @@ def process_file(filepath, file_type='regular'):
         file_ext = os.path.splitext(filepath)[1].lower()
         
         if file_ext == '.csv':
-            process_csv_file(filepath, file_type)
+            return process_csv_file(filepath, file_type)
         elif file_ext in ['.mat', '.matlab']:
-            process_matlab_file(filepath, file_type)
+            return process_matlab_file(filepath, file_type)
         else:
             raise ValueError(f"Unsupported file format: {file_ext}")
             
@@ -89,14 +89,14 @@ def process_matlab_file(filepath, file_type):
             logger.info("Attempting to load with scipy.io (v7.2 and below)")
             mat_data = sio.loadmat(filepath)
             logger.info(f"Successfully loaded with scipy.io. Keys found: {list(mat_data.keys())}")
-            process_matlab_v7(mat_data, file_type)
+            return process_matlab_v7(mat_data, file_type)
         except NotImplementedError:
             # If scipy.io fails, try h5py (for v7.3 and above)
             logger.info("Attempting to load with h5py (v7.3 and above)")
             try:
                 with h5py.File(filepath, 'r') as f:
                     logger.info(f"Successfully loaded with h5py. Keys found: {list(f.keys())}")
-                    process_matlab_v73(f, file_type)
+                    return process_matlab_v73(f, file_type)
             except Exception as e:
                 logger.error(f"Error loading with h5py: {str(e)}")
                 logger.error(traceback.format_exc())
@@ -199,6 +199,8 @@ def process_matlab_v7(mat_data, file_type='regular'):
         else:
             logger.warning(f"No matching data variable found for {param_name} (looking for {data_var})")
 
+    return [key[:-len(time_suffix)] for key in time_vars if key[:-len(time_suffix)]+data_suffix in mat_data]
+
 def process_matlab_v73(h5_data, file_type='regular'):
     """
     Process MATLAB v7.3 and above format, chunking large variables.
@@ -265,4 +267,5 @@ def process_matlab_v73(h5_data, file_type='regular'):
                 logger.error(traceback.format_exc())
                 continue # Skip to next parameter
         else:
-            logger.warning(f"No matching data variable found for {param_name} (looking for {data_var})") 
+            logger.warning(f"No matching data variable found for {param_name} (looking for {data_var})")
+    return [key[:-len(time_suffix)] for key in time_vars if key[:-len(time_suffix)]+data_suffix in h5_data]

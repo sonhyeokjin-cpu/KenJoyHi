@@ -892,7 +892,7 @@ function selectUnitConversionParameter(parameter) {
     const status = document.getElementById('unit-conversion-status');
     const chooseButton = document.getElementById('choose-unit-source');
     if (source) {
-        source.textContent = parameter;
+        source.textContent = globalThis.WaveLabChannelUI?.label(parameter)||parameter;
         source.classList.remove('empty');
     }
     if (applyButton) applyButton.disabled = false;
@@ -1177,7 +1177,7 @@ fileInput.addEventListener('change', async (e) => {
                     document.querySelector('[data-tab="file"]').click();
                 }
             } else {
-                uploadStatus.textContent = 'File uploaded successfully!';
+                uploadStatus.textContent = result.channel_name_audit?.verified ? 'Loaded · exact names verified ('+result.channel_name_audit.source_count+' channels, '+result.channel_name_audit.dash_count+' with dash, '+result.channel_name_audit.underscore_count+' with underscore)' : 'File uploaded successfully!';
                 clearTimeSegmentCache();
                 const sessionNotesTextarea = document.getElementById('session-notes-textarea');
                 if (sessionNotesTextarea) {
@@ -1275,7 +1275,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                         document.querySelector('[data-tab="file"]').click();
                     }
                 } else {
-                    uploadStatus.textContent = 'Fixed-wing file uploaded successfully!';
+                    uploadStatus.textContent = result.channel_name_audit?.verified ? 'Loaded · exact names verified ('+result.channel_name_audit.source_count+' channels, '+result.channel_name_audit.dash_count+' with dash, '+result.channel_name_audit.underscore_count+' with underscore)' : 'Fixed-wing file uploaded successfully!';
                     clearTimeSegmentCache();
                     const sessionNotesTextarea = document.getElementById('session-notes-textarea');
                     if (sessionNotesTextarea) {
@@ -1356,6 +1356,7 @@ async function loadParameters() {
             });
         }
         
+        globalThis.WaveLabChannelUI?.setDescriptions(window.configData||[]);
         if (parameters.length === 0) {
             parametersList.innerHTML = '<div class="info-message">No parameters found. Please upload a MATLAB file first.</div>';
             updateParameterResultCount(0, 0);
@@ -1479,15 +1480,26 @@ function scheduleChartChromeLayout(){
     if(chartChromeLayoutFrame!==null||typeof requestAnimationFrame!=='function')return;
     chartChromeLayoutFrame=requestAnimationFrame(()=>{chartChromeLayoutFrame=null;updateGridLayout();});
 }
-let gridLayoutGeneration=0;
+let gridLayoutGeneration=0,expandedChartId=null,expandedScrollTop=0;
+function toggleExpandedChart(id){
+    const area=document.getElementById('plot-area');if(!area)return;
+    if(expandedChartId===id){expandedChartId=null;updateGridLayout();area.scrollTop=expandedScrollTop;refreshScrollHints();return;}
+    if(!charts.some(c=>c.id===id))return;
+    if(!expandedChartId)expandedScrollTop=area.scrollTop;
+    expandedChartId=id;updateGridLayout();area.scrollTop=0;
+}
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&expandedChartId&&!document.querySelector('dialog[open]')&&!Array.from(document.querySelectorAll('.popup')).some(p=>getComputedStyle(p).display!=='none')&&!isTextEditingTarget(e.target)){e.preventDefault();toggleExpandedChart(expandedChartId);}},true);
 function updateGridLayout() {
     const generation=++gridLayoutGeneration;
     const plotArea = document.getElementById('plot-area');
-    const chartCount = charts.length;
     if (!plotArea) return;
-    const {cols,rows,visibleRows,scroll}=chartGridSpec(chartCount,chartLayoutMode);
+    if(expandedChartId&&!charts.some(c=>c.id===expandedChartId))expandedChartId=null;
+    const layoutCharts=expandedChartId?charts.filter(c=>c.id===expandedChartId):charts;
+    for(const c of charts){const tile=document.getElementById(c.id);if(tile){tile.classList.toggle('wl-chart-suppressed',!!expandedChartId&&c.id!==expandedChartId);const b=tile.querySelector('.wl-chart-expand');if(b){b.textContent=c.id===expandedChartId?'↙':'⛶';b.setAttribute('aria-pressed',String(c.id===expandedChartId));b.title=c.id===expandedChartId?'Restore grid (Esc)':'Enlarge chart';}}}
+    const chartCount=layoutCharts.length;
+    const {cols,rows,visibleRows,scroll}=expandedChartId?{cols:1,rows:1,visibleRows:1,scroll:false}:chartGridSpec(chartCount,chartLayoutMode);
     plotArea.dataset.chartLayout=chartLayoutMode;
-    const adaptive=chartLayoutMode==='scroll';
+    const adaptive=!expandedChartId&&chartLayoutMode==='scroll';
     plotArea.classList.toggle('chart-layout-scroll',scroll||adaptive);
     if(!adaptive)plotArea.scrollTop=0;
     if(chartCount===0||getComputedStyle(plotArea).display==='none'){refreshScrollHints();return;}
@@ -1507,7 +1519,7 @@ function updateGridLayout() {
     plotArea.style.gap = `${gap}px`;
 
     const resizePlots = () => {
-        const tiles=charts.map(chart=>document.getElementById(chart.id));
+        const tiles=layoutCharts.map(chart=>document.getElementById(chart.id));
         tiles.forEach((container,idx)=>{
             if(!container)return;
             container.style.width=`${chartWidth}px`;
@@ -1529,7 +1541,7 @@ function updateGridLayout() {
         }
         plotArea.style.gridTemplateRows=heights.map(h=>`${h}px`).join(' ');
         tiles.forEach((container,idx)=>{if(container)container.style.height=`${heights[Math.floor(idx/cols)]}px`;});
-        charts.forEach((chart, idx) => {
+        layoutCharts.forEach((chart, idx) => {
             const container = tiles[idx];
             if (!container) return;
             const containerStyle = getComputedStyle(container);
@@ -1589,6 +1601,7 @@ function updateGridLayout() {
     }
 }
 function resetPlotArea() {
+    expandedChartId=null;expandedScrollTop=0;
     globalThis.WaveLabReviewEvidence?.clear();
     clearUndoHistory();
     invalidateChannelCache();
@@ -2231,7 +2244,7 @@ function openSeriesManager(chart){
     const table=document.createElement('div');table.className='chart-series-table';
     for(const label of ['Parameter','Color','Show','Focus','Axis']){const e=document.createElement('strong');e.textContent=label;table.append(e);}
     for(const s of state.series){
-        const name=document.createElement('span');name.textContent=s.name;name.title=s.name;
+        const name=document.createElement('span');name.textContent=globalThis.WaveLabChannelUI?.label(s.name)||s.name;name.title=name.textContent;
         const color=document.createElement('input');color.type='color';color.value=s.color;color.setAttribute('aria-label','Color '+s.name);color.oninput=()=>s.color=color.value;
         const visible=document.createElement('input');visible.type='checkbox';visible.checked=!s.hidden;visible.setAttribute('aria-label','Show '+s.name);visible.onchange=()=>{s.hidden=!visible.checked;if(s.hidden&&state.focus===s.name)state.focus=null;};
         const focus=document.createElement('input');focus.type='radio';focus.name='series-focus';focus.checked=state.focus===s.name;focus.setAttribute('aria-label','Focus '+s.name);focus.onchange=()=>{state.focus=s.name;s.hidden=false;visible.checked=true;};
@@ -2264,7 +2277,7 @@ function refreshScrollHints(){
     }
     const r=area.getBoundingClientRect(),active=area.classList.contains('chart-layout-scroll')&&r.width>0&&r.height>0;
     const viewport={top:r.top+area.clientTop,bottom:r.top+area.clientTop+area.clientHeight};
-    const counts=active?WaveLabMultiChart.hiddenCounts(charts.map(c=>document.getElementById(c.id)?.getBoundingClientRect()).filter(Boolean),viewport):{above:0,below:0};
+    const counts=active?WaveLabMultiChart.hiddenCounts(charts.map(c=>document.getElementById(c.id)).filter(t=>t&&!t.classList.contains('wl-chart-suppressed')).map(t=>t.getBoundingClientRect()),viewport):{above:0,below:0};
     scrollHints.forEach((el,i)=>{const n=i?counts.below:counts.above;el.hidden=!active||!n;if(!el.hidden){el.textContent=(i?'▼ ':'▲ ')+n+' more chart'+(n===1?'':'s');el.style.left=(r.left+r.width/2)+'px';el.style.top=(i?r.bottom-25:r.top+3)+'px';}});
 }
 
@@ -2363,7 +2376,7 @@ function createChart(restoredId=null) {
 
     // Double-click resets every populated chart to the same global range.
     chartContainer.addEventListener('dblclick', e => {
-        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout'))return;
+        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout,.wl-chart-expand'))return;
         resetAllChartsToGlobalRange().catch(error => {
             console.error('Unable to reset all chart ranges:', error);
             showNotification('전체 차트 시간축 초기화 실패: ' + error.message, 'error');
@@ -2393,6 +2406,7 @@ function createChart(restoredId=null) {
         const b=document.createElement('button');b.type='button';b.dataset.mode=mode;b.dataset.short=short;b.textContent=label;b.title=label;b.setAttribute('aria-label',label);b.onclick=e=>{e.stopPropagation();changeChartDisplay(chartId,d=>{d.mode=mode;},'Chart display mode');};modes.append(b);
     }
     chartHeader.appendChild(modes);chartHeader.appendChild(channelCount);
+    const expand=document.createElement('button');expand.type='button';expand.className='wl-chart-expand';expand.textContent='⛶';expand.title='Enlarge chart';expand.setAttribute('aria-label','Enlarge or restore chart');expand.setAttribute('aria-pressed','false');expand.onclick=e=>{e.stopPropagation();toggleExpandedChart(chartId);};chartHeader.append(expand);
     
     const chartElement = document.createElement('div');
     chartElement.className = 'chart-plot';
@@ -2405,14 +2419,14 @@ function createChart(restoredId=null) {
     
     // Add context menu listener for deleting parameters
     chartContainer.addEventListener('contextmenu', (e) => {
-        if(e.target.closest('.chart-readout,.chart-mode-switch,.chart-drag-handle'))return;
+        if(e.target.closest('.chart-readout,.chart-mode-switch,.chart-drag-handle,.wl-chart-expand'))return;
         e.preventDefault();
         showContextMenu(e, chartId);
     });
 
     // Add click handler for chart selection
     chartContainer.addEventListener('click', (e) => {
-        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout'))return;
+        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout,.wl-chart-expand'))return;
         if (e.ctrlKey) {
             // Ctrl+클릭으로 여러 차트 선택
             if (chartContainer.classList.contains('selected')) {
@@ -4775,10 +4789,10 @@ function showBitExtractorPopup() {
                 paramListDiv.innerHTML = '<div style="color:#888">No parameters available.</div>';
                 return;
             }
-            paramListDiv.innerHTML = parameters.map(param => `
+            paramListDiv.innerHTML = parameters.map((param,index) => `
                 <div class="parameter-selection-item">
-                    <input type="radio" name="bit-param-radio" id="bit-param-${param}" value="${param}">
-                    <label for="bit-param-${param}">${param}</label>
+                    <input type="radio" name="bit-param-radio" id="bit-param-${index}" value="${escapeHtml(param)}">
+                    <label for="bit-param-${index}">${escapeHtml(globalThis.WaveLabChannelUI?.label(param)||param)}</label>
                 </div>
             `).join('');
             // 자동 이름 생성 이벤트

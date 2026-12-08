@@ -100,7 +100,8 @@ def register_diagnostics(app, db_path, workflow_lock, epoch):
     def names():
         try:
             with closing(read_connection()) as c:
-                return jsonify(channels=channels(c))
+                from .workspace_metadata import channel_descriptions
+                return jsonify(channels=channels(c),descriptions=channel_descriptions(c))
         except Exception as e:
             return jsonify(error=str(e)),400
 

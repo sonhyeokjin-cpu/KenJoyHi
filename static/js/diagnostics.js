@@ -35,14 +35,14 @@ function show(name){
 }
 async function refresh(){
     const data=await api('channels');
-    profileChannels=data.channels;
+    profileChannels=data.channels;globalThis.WaveLabChannelUI?.setDescriptions(data.descriptions||[]);
     for(const select of document.querySelectorAll('.profile-channel select'))fillProfileChannel(select);
     for(const id of ['scanChannels','blip','load']){
         const select=$(id);if(!select)continue;
         const prev=Array.from(select.selectedOptions).map(x=>x.value);select.replaceChildren();
         if(!select.multiple){const opt=elem('option',id==='load'?'— Blip만 생성 —':id==='otherChannel'?'— 단일 조건 —':'— 채널 선택 —');opt.value='';select.append(opt);}
-        for(const ch of data.channels){const opt=elem('option',ch);opt.value=ch;select.append(opt);}
-        if(select.multiple)for(const o of select.options)o.selected=prev.includes(o.value);
+        for(const ch of data.channels){const opt=elem('option',globalThis.WaveLabChannelUI?.label(ch)||ch);opt.value=ch;select.append(opt);}
+        if(select.multiple){for(const o of select.options)o.selected=prev.includes(o.value);globalThis.WaveLabChannelUI?.checkboxList(select);}
         else if(prev.length&&Array.from(select.options).some(o=>o.value===prev[0]))select.value=prev[0];
         else if(select.options.length)select.selectedIndex=0;
     }
@@ -50,7 +50,7 @@ async function refresh(){
 function fillProfileChannel(select){
     const prior=select.value;select.replaceChildren();
     const blank=elem('option','— 채널 선택 —');blank.value='';select.append(blank);
-    for(const ch of profileChannels){const o=elem('option',ch);o.value=ch;select.append(o);}
+    for(const ch of profileChannels){const o=elem('option',globalThis.WaveLabChannelUI?.label(ch)||ch);o.value=ch;select.append(o);}
     if(prior&&!profileChannels.includes(prior)){const o=elem('option',prior+' (사용 불가)');o.value=prior;o.disabled=true;select.append(o);}
     select.value=prior;
 }
@@ -201,7 +201,7 @@ async function loadHistory(){
 }
 function on(id,fn){$(id)?.addEventListener('click',async()=>{try{await fn();}catch(e){status(e.message);}});}
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>show(b.dataset.tab);
-on('refresh',refresh);on('selectAll',()=>{for(const o of $('scanChannels').options)o.selected=true;});
+on('refresh',refresh);on('selectAll',()=>{for(const o of $('scanChannels').options)o.selected=true;globalThis.WaveLabChannelUI?.checkboxList($('scanChannels'));});
 on('scanRun',()=>run({kind:'scan',channels:Array.from($('scanChannels').selectedOptions).map(o=>o.value),detect_missing:$('detect_missing').checked,...range(),...numeric(['expected_hz','gap_factor','jitter_pct','flat_seconds','flat_tolerance','spike_sigma','spike_floor','step_threshold','baseline_window','drift_limit','noise_limit','lower','upper','rail_low','rail_high','rail_tolerance','rail_seconds','discrete_threshold','chatter_window','chatter_count'])}));
 on('eventRun',()=>run(profilePayload()));
 on('addProfileCondition',addProfileCondition);
