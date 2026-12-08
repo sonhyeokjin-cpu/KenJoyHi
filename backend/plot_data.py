@@ -40,6 +40,16 @@ class PlotData:
             return []
         return [row[0] for row in conn.execute('SELECT name FROM parameters ORDER BY name')]
 
+    def channel_descriptions(self):
+        """Read exact-name MRL/config descriptions from the same read snapshot."""
+        conn = self._connection()
+        columns = {row[1] for row in conn.execute('PRAGMA table_info(parameter_config)')}
+        if not {'parameter_name', 'description'} <= columns:
+            return {}
+        return {name: str(description) for name, description in conn.execute(
+            'SELECT parameter_name, description FROM parameter_config WHERE description IS NOT NULL'
+        ) if description and isinstance(name, str)}
+
     def channel(self, name, start=None, end=None):
         """Independent original float64 time and value arrays; no resampling."""
         if not isinstance(name, str) or not name:
