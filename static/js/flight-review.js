@@ -101,8 +101,8 @@ function templateEditor(parent,r){
  holder.append(el('div','기본 탐색 규칙 · '+d.rule,'fr-note'),el('p','수치는 자동 탐색용 일반 초기값이며 승인된 시험기준/안전한계가 아닙니다. 단위와 부호를 확인하세요.','fr-help'));
  for(const [label,keys] of [['필수 · 기동 인식',d.req],['권장 · 응답 근거',d.rec],['선택 · 부가 평가',d.opt]]){
   const section=label.startsWith('선택')?el('details'):el('div');section.append(el(label.startsWith('선택')?'summary':'h4',label,'fr-subhead'));
-  for(const role of keys){const def=maneuverRoles[role];const m=spec.mapping[role]||{channel:'',unit:def[1][0],sign:1};spec.mapping[role]=m;
-   const line=el('div',undefined,'fr-fields fr-maneuver-role');field(line,m,'channel',def[0],'text',null,'fr-channel',def[2]);
+  for(const role of keys){const def=maneuverRoles[role];const axis=spec.type.split('_').at(-1),inputAxis=({pitch:'종방향 cyclic / elevator',roll:'횡방향 cyclic / aileron',yaw:'pedal / rudder'}[axis]||'시험 목적에 해당하는 조종입력');const roleHelp=role==='control'&&['doublet','steps'].includes(d.method)?inputAxis+' 채널을 선택하세요. '+def[2]:def[2];const m=spec.mapping[role]||{channel:'',unit:def[1][0],sign:1};spec.mapping[role]=m;
+   const line=el('div',undefined,'fr-fields fr-maneuver-role');field(line,m,'channel',def[0],'text',null,'fr-channel',roleHelp);
    field(line,m,'unit','저장 단위','text',def[1].map(u=>[u,u]),'','DB 단위를 선택합니다. 물리 역할은 내부 표준 단위로 변환합니다.');
    const sg=field(line,m,'sign','부호','text',[['1','유지 (+)'],['-1','반전 (−)']],'','기체 축 정의가 반대일 때만 반전합니다. 원본 통계에는 적용하지 않습니다.');sg.oninput=()=>{m.sign=Number(sg.value);invalidate();};if(role==='wow')sg.disabled=true;
    section.append(line);}

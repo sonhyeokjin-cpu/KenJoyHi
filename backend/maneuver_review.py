@@ -229,6 +229,7 @@ def detect(spec,data,start,end,stop,steady_match=None,steady_known=None):
             y=sign*x;threshold=amp if amp is not None else auto_amp(y)
             ids,props=find_peaks(y,prominence=threshold,distance=max(1,int(.5/step)),wlen=min(len(y),max(3,int(30/step)|1)))
             # For general peak review, choose a local anchor rather than whole baseline.
+            seen_excursions=set()
             for k,i in enumerate(ids):
                 if method in ('pull','push'):
                     if sign*(x[i]-1)<threshold:continue
@@ -236,7 +237,8 @@ def detect(spec,data,start,end,stop,steady_match=None,steady_known=None):
                     while a>0 and sign*(x[a-1]-1)>threshold*.5:a-=1
                     while b<m-1 and sign*(x[b+1]-1)>threshold*.5:b+=1
                     # One dominant extremum per contiguous excursion.
-                    if int(np.argmax(y[a:b+1]))+a!=i:continue
+                    if y[i]<np.max(y[a:b+1]) or (a,b) in seen_excursions:continue
+                    seen_excursions.add((a,b))
                     flags=[]
                     if 'q' in v:
                         q=v['q'][a:b+1]

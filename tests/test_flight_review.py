@@ -182,6 +182,12 @@ class ManeuverTemplates(unittest.TestCase):
         self.assertEqual(len(cs),1)
         self.assertGreaterEqual(cs[0]['start'],6.)
         self.assertLessEqual(cs[0]['end'],14.)
+    def test_pull_flat_top_keeps_single_candidate(self):
+        t=np.arange(0,20.001,.1);y=np.ones_like(t)
+        y[(t>=7)&(t<=10)]=2.
+        r=self.make('pull',{'nz':dict(channel='NZ',unit='g',sign=1)},{'NZ':(t,y)})
+        self.assertEqual(len(r['points'][0]['candidates']),1)
+        self.assertEqual(r['points'][0]['candidates'][0]['metric'],2.)
     def test_catalog_sync(self):
         import json
         from backend.maneuver_review import CATALOG
