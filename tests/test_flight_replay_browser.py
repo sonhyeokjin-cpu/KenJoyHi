@@ -13,7 +13,7 @@ def main():
             page=browser.new_page(viewport={'width':1600,'height':1000},reduced_motion='reduce')
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             names=['lat','lon','roll','pitch','yaw','baro','radar','speed','rpm']
-            available=names.copy()+['TEST-COLOR']
+            available=names.copy()+['TEST-COLOR','AOA-TEST','AOS-TEST']
             requests=[]
             def mock(route):
                 if route.request.url.endswith('/channels'):
@@ -29,6 +29,8 @@ def main():
                 if 'rpm' not in body['channels']:values.pop('rpm')
                 if 'radar' not in body['channels']:values.pop('radar')
                 if 'color' in body['channels']:values['color']=[-10,25,None,75,120]
+                if 'aoa' in body['channels']:values['aoa']=[5,5,None,7,8]
+                if 'aos' in body['channels']:values['aos']=[-2,0,None,2,3]
                 return route.fulfill(json=dict(time=t,values=values,valid=[True,True,False,True,True],
                     frame_rate=1,altitude_source='baro',range=[2,6],coverage=.8))
             page.route('**/api/flight-replay/**',mock)
@@ -55,6 +57,8 @@ def main():
             assert page.locator('#wr-lat').input_value()=='lat'
             assert page.locator('#wr-desc-lat').inner_text()=='GPS latitude'
             for name in names:page.locator('#wr-'+name).fill(name)
+            page.locator('#wr-aoa').fill('AOA-TEST')
+            page.locator('#wr-aos').fill('AOS-TEST')
             page.locator('#wr-unit-speed').select_option('m/s')
             page.locator('#wr-load').click()
             page.wait_for_function("!document.getElementById('wr-play').disabled")
@@ -67,6 +71,13 @@ def main():
             assert page.locator('[data-camera=side] canvas').get_attribute('data-camera-mode')=='ortho-follow'
             assert int(quarter.get_attribute('data-aircraft-pixels'))>=100
             assert quarter.get_attribute('data-airframe-length')=='15'
+            assert page.locator('#wr-value-aoa').inner_text()=='5.00 deg'
+            assert page.locator('#wr-value-aos').inner_text()=='-2.00 deg'
+            assert quarter.get_attribute('data-pose-source')=='ahrs'
+            page.locator('#wr-side-mode').select_option('world')
+            assert page.locator('[data-camera=side] canvas').get_attribute('data-side-mode')=='world'
+            page.locator('#wr-side-mode').select_option('heading')
+            assert page.locator('[data-camera=side] canvas').get_attribute('data-side-mode')=='heading'
             assert quarter.get_attribute('data-model-scale')=='1'
             assert page.locator('#wr-true-scale').is_checked()
             page.locator('#wr-aircraft').select_option('fixed')

@@ -142,3 +142,6 @@
 #wl-replay .wr-picker-item{padding:7px 9px;border-radius:4px;cursor:pointer;display:grid;gap:2px;overflow-wrap:anywhere}
 #wl-replay .wr-picker-item strong{font:600 12px Consolas,monospace;color:#23445d}#wl-replay .wr-picker-item small{font-size:11px;color:#526d82}
 #wl-replay .wr-picker-item:hover,#wl-replay .wr-picker-item[aria-selected=true]{background:#e1edf7}#wl-replay .wr-picker-empty{padding:8px;font-size:12px;color:#526d82}
+
+#wl-replay .wr-aero-bar{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;padding:6px 9px;background:#fff;border:1px solid #d0dce6;border-radius:8px;flex:none}
+#wl-replay .wr-aero-bar label{display:flex;align-items:center;gap:5px;font-size:11px;white-space:nowrap}#wl-replay .wr-aero-bar select{font-size:11px;padding:4px 5px;max-width:230px}#wl-replay #wr-aero-note{font-size:10px;color:#526d82;flex-basis:100%}
