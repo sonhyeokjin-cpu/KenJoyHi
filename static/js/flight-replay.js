@@ -82,7 +82,7 @@ function makeScene(d,datum=0,windowSeconds=0){
  const smoothing={requested:windowSeconds,window:smooth.window,radius:smooth.radius,offsets,rms:count?Math.sqrt(sum/count):0,max};
  let minZ=datum,maxZ=datum;for(const p of points)if(p){minZ=Math.min(minZ,p[2]);maxZ=Math.max(maxZ,p[2]);}
  const center=[(minX+maxX)/2,(minY+maxY)/2,(minZ+maxZ)/2], extent=Math.max(span,maxZ-minZ,100);
- return {points,rawPoints,span,extent,center,terrain,smoothing};
+ return {points,rawPoints,span,extent,center,terrain,smoothing,terrainDatum:datum,maxWorldAltitude:maxZ,terrainCache:new Map()};
 }
 // User-supplied OBJ: total longitudinal extent 15 m, rotor span 12.37224 m.
 const AIRFRAME_LENGTH=15,ROTOR_DIAMETER=12.37224;
@@ -223,12 +223,74 @@ function ghostSilhouettes(components,transform,cam){
  return out;
 }
 
+// All terrain geometry, tint and contour levels are anchored to local ENU
+// coordinates. Only the visible window moves. Resolution is fixed across the
+// replay for a given camera mode/zoom/viewport; changing altitude or heading
+// cannot shift the lattice or recolor an already existing world cell.
+function terrainViewPlan(scene,cam,w,h){
+ const diagonal=Math.hypot(w,h)/Math.max(cam.scale,1e-9);
+ let cx=cam.center[0],cy=cam.center[1],radius=Math.max(110,diagonal*.85);
+ if(cam.perspective){
+  const down=Math.max(.05,-cam.forward[2]),distance=Math.hypot(...sub(cam.center,cam.eye));
+  const datum=scene.terrainDatum??0,highest=scene.maxWorldAltitude??(scene.center[2]+scene.extent/2);
+  // The synthetic field is bounded by ±16.2 m, independently of span.
+  // Bound the whole selected interval, not the current frame altitude.
+  const reach=(Math.max(0,highest-datum)+16.2+distance*down)/down;
+  radius=Math.max(220,diagonal*2,reach*1.8);
+  const actualReach=Math.max(0,cam.eye[2]-scene.terrain(cam.eye[0],cam.eye[1]))/down;
+  cx=cam.eye[0]+cam.forward[0]*actualReach;cy=cam.eye[1]+cam.forward[1]*actualReach;
+ }
+ const step=2**Math.ceil(Math.log2(Math.max(2,2*radius/30)));
+ // Absolute integer cell indices; one extra tile covers partial boundaries.
+ return {step,ix0:Math.floor((cx-radius)/step)-1,ix1:Math.floor((cx+radius)/step)+1,
+         iy0:Math.floor((cy-radius)/step)-1,iy1:Math.floor((cy+radius)/step)+1};
+}
+function terrainTint(x,y,terrain,step){
+ // Broad, continuous vegetation/relief tones, not a checkerboard. Fade
+ // details finer than the mesh resolution; all phases are world-fixed.
+ const f=(period,phase)=>Math.max(0,Math.min(1,1-step/(period*.22)))*Math.sin(phase);
+ const pattern=.42*f(1600,x/255+y/390)+.35*f(480,x/77+.85*Math.sin(y/115))+
+  .19*f(150,y/24-.7*Math.sin(x/48))+.12*f(58,(x-y)/9.2);
+ const band=f(360,(y-34*Math.sin(x/120))/57);
+ const dx=(terrain(x+5,y)-terrain(x-5,y))/10,dy=(terrain(x,y+5)-terrain(x,y-5))/10;
+ const shade=10*(-dx+dy)/Math.sqrt(1+dx*dx+dy*dy);
+ return [57+15*pattern+4*band+shade,85+19*pattern+7*band+shade,67+12*pattern-2*band+shade].map(v=>Math.round(v));
+}
+function terrainCell(scene,step,ix,iy){
+ const cache=scene.terrainCache,key=step+':'+ix+':'+iy;
+ if(cache?.has(key))return cache.get(key);
+ const x=ix*step,y=iy*step,xy=[[x,y],[x+step,y],[x+step,y+step],[x,y+step]];
+ const world=xy.map(p=>[...p,scene.terrain(...p)]),colors=xy.map(p=>terrainTint(...p,scene.terrain,step));
+ const color=terrainTint(x+step/2,y+step/2,scene.terrain,step),contours=[];
+ // Continuous synthetic elevation contours at fixed datum-relative heights.
+ // Shared edge interpolation gives adjacent patches the same endpoints.
+ const datum=scene.terrainDatum??0,z=world.map(p=>p[2]),interval=5;
+ for(let level=datum+Math.ceil((Math.min(...z)-datum)/interval)*interval;level<Math.max(...z);level+=interval){
+  const hits=[];
+  for(let k=0;k<4;k++){const a=world[k],b=world[(k+1)%4];
+   if((a[2]<level)===(b[2]<level))continue;
+   const r=(level-a[2])/(b[2]-a[2]);hits.push([a[0]+r*(b[0]-a[0]),a[1]+r*(b[1]-a[1]),level]);
+  }
+  if(hits.length===2)contours.push(hits);
+  else if(hits.length===4){
+   // Resolve saddle cells by the bilinear center sign.
+   const center=z.reduce((a,b)=>a+b,0)/4;
+   if((center<level)===(z[0]<level))contours.push([hits[0],hits[1]],[hits[2],hits[3]]);
+   else contours.push([hits[0],hits[3]],[hits[1],hits[2]]);
+  }
+ }
+ const cell={world,colors,color,contours};
+ if(cache){if(cache.size>=8192)cache.clear();cache.set(key,cell);}
+ return cell;
+}
+const terrainRgb=c=>'rgb('+c.join(',')+')';
+
 function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  const rect=canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;
  const ratio=Math.min(root.devicePixelRatio||1,2),w=rect.width,h=rect.height;
  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
- ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.ghostShapeCount='0';canvas.dataset.ghostMode='';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
+ ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.ghostShapeCount='0';canvas.dataset.ghostMode='';canvas.dataset.terrainStep='';canvas.dataset.terrainStyle='';canvas.dataset.terrainCells='0';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
  const aircraft=aircraftFor(settings.model),pt=scene.points[i],att=displayPose(d,scene,i,settings.estimate),sideHeading=settings.sideMode==='world'?null:(Number.isFinite(att.yaw)?att.yaw:0),cam=cameraFor(view,scene,pt,w,h,follow,zoom,settings.overview,aircraft,{...settings.orbit,sideHeading}),scale=cam.scale;
  const project=v=>{const q=cam.camera(v);return q[2]>=cam.near?cam.screen(q):null;};
  const projected=(points,closed=true)=>clipNear(points.map(cam.camera),cam.near,closed).map(cam.screen);
@@ -242,19 +304,36 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   ctx.strokeStyle='#d2e4e6';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,hy);ctx.lineTo(w,hy);ctx.stroke();
  }else if(view==='top'){ctx.fillStyle='#304c44';ctx.fillRect(0,0,w,h);}
  else{const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#25445a');sky.addColorStop(1,'#182f40');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);}
- let cx=cam.center[0],cy=cam.center[1],terrainSize=cam.local?Math.max(180,Math.min(900,Math.min(w,h)/scale*2.2)):Math.max(scene.span*1.5,scene.extent*1.6);
- if(cam.perspective){
-  const alt=cam.eye[2]-scene.terrain(cam.eye[0],cam.eye[1]),distanceToGround=Math.max(0,alt)/Math.max(.05,-cam.forward[2]);
-  cx=cam.eye[0]+cam.forward[0]*distanceToGround;cy=cam.eye[1]+cam.forward[1]*distanceToGround;
-  terrainSize=Math.max(terrainSize,distanceToGround*2.5,Math.min(w,h)/scale*4);
+ const plan=terrainViewPlan(scene,cam,w,h),patches=[],showGrid=settings.terrainStyle==='grid';
+ for(let ix=plan.ix0;ix<=plan.ix1;ix++)for(let iy=plan.iy0;iy<=plan.iy1;iy++){
+  const cell=terrainCell(scene,plan.step,ix,iy),cameraPoints=cell.world.map(cam.camera);
+  const p=clipNear(cameraPoints,cam.near).map(cam.screen);if(p.length<3)continue;
+  if(p.every(v=>v[0]<-2)||p.every(v=>v[0]>w+2)||p.every(v=>v[1]<-2)||p.every(v=>v[1]>h+2))continue;
+  patches.push({p,cell,ix,iy,cameraPoints,z:p.reduce((s,v)=>s+v[2],0)/p.length});
  }
- const cells=20,step=terrainSize/cells,x0=Math.floor((cx-terrainSize/2)/step)*step,y0=Math.floor((cy-terrainSize/2)/step)*step,patches=[];
- for(let a=0;a<cells;a++)for(let b=0;b<cells;b++){
-  const x=x0+a*step,y=y0+b*step,world=[[x,y],[x+step,y],[x+step,y+step],[x,y+step]].map(groundAt),p=projected(world);if(p.length<3)continue;
-  const normal=norm(cross(sub(world[1],world[0]),sub(world[3],world[0]))),shade=Math.round(14*dot(normal,norm([-.5,.4,1])))+((a+b)%2?3:-2);
-  patches.push({p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgb('+(53+shade)+','+(81+shade)+','+(70+shade)+')'});
+ patches.sort((a,b)=>a.z-b.z).forEach(({p,cell,cameraPoints})=>{
+  let fill=terrainRgb(cell.color);
+  // A subtle gradient across the strongest corner-color difference reduces
+  // visible square patches without adding a texture or network dependency.
+  if(cameraPoints.every(v=>v[2]>=cam.near)){
+   const corners=cameraPoints.map(cam.screen),lum=c=>.21*c[0]+.72*c[1]+.07*c[2];
+   const order=[0,1,2,3].sort((a,b)=>lum(cell.colors[a])-lum(cell.colors[b])),lo=order[0],hi=order[3],u=corners[lo],v=corners[hi];
+   if(lum(cell.colors[hi])-lum(cell.colors[lo])>2&&Math.hypot(u[0]-v[0],u[1]-v[1])>5){
+    const g=ctx.createLinearGradient(u[0],u[1],v[0],v[1]);g.addColorStop(0,terrainRgb(cell.colors[lo]));g.addColorStop(1,terrainRgb(cell.colors[hi]));fill=g;
+   }
+  }
+  // Same-color subpixel stroke closes Canvas antialias seams, not a tile grid.
+  poly(p,fill,fill,.65);
+ });
+ ctx.beginPath();
+ for(const {cell,ix,iy} of patches){
+  const edges=showGrid?[...(ix%4===0?[[cell.world[0],cell.world[3]]]:[]),...(iy%4===0?[[cell.world[0],cell.world[1]]]:[])]:cell.contours;
+  for(const edge of edges){const p=projected(edge,false);if(p.length===2){ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);}}
  }
- patches.sort((a,b)=>a.z-b.z).forEach(p=>poly(p.p,p.c,'rgba(180,217,196,.38)',.8));
+ ctx.strokeStyle=showGrid?'rgba(190,218,200,.24)':'rgba(173,204,176,.16)';ctx.lineWidth=.7;ctx.stroke();
+ canvas.dataset.terrainStep=String(plan.step);canvas.dataset.terrainStyle=showGrid?'grid':'natural';
+ canvas.dataset.terrainCells=String(patches.length);
+
  if(pt){
   const g=groundAt(pt);
   if(view!=='top'){
@@ -328,12 +407,12 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  canvas.dataset.aircraftPixels=pt?String(Math.round(Math.max(aircraft.length,aircraft.width)*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
  canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.ghostMode=aircraft.ghostComponents?'silhouette':'wire';canvas.dataset.ghostShapeCount=String(ghostShapeCount);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.modelSource=aircraft.source;canvas.dataset.modelFaces=String(aircraft.faces.length);canvas.dataset.modelOpacity=String(faceOpacity(settings.wireOnly,settings.opacity));canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
 }
-const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose};
+const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),launch=$('flight-replay-open');if(!launch)return;
 const dialog=document.createElement('dialog');dialog.id='wl-replay';dialog.setAttribute('aria-labelledby','wr-title');
-dialog.innerHTML='<header class="wr-header"><div><strong id="wr-title">Flight Replay · 3D</strong><small>WaveLab / FLIGHT TEST / OFFLINE VISUALIZATION</small></div><div class="wr-header-actions"><span id="wr-ready" class="wr-state">READY</span><button id="wr-settings-toggle" type="button" aria-pressed="true" title="채널 패널 표시/숨기기">☷ Channels</button><button id="wr-maximize" type="button" aria-pressed="false" title="창 최대화">⛶ Expand</button><button id="wr-close" type="button" aria-label="닫기">닫기 ×</button></div></header><div class="wr-body"><aside class="wr-settings"><div class="wr-section-head"><h3>CHANNEL MAPPING</h3><span id="wr-match-count" class="wr-count">—</span></div><small id="wr-range">현재 차트 구간</small><div id="wr-mapping"></div><small id="wr-mapping-note">채널명과 저장 단위를 자동 기억합니다. DB 미매칭 채널은 흐린 글씨로 유지됩니다.</small><details class="wr-advanced" open><summary>좌표 및 시간 기준</summary><label class="wr-field">고도 위치 기준<select id="wr-alt"><option value="baro">공력 고도 · 절대값</option><option value="radar">Radar Alt · 가상 지형 상대</option></select></label><label class="wr-field">가상 지면 기준 (m)<input id="wr-datum" type="number" value="0" step="any"></label><label class="wr-field">최대 보간 간격 (s)<input id="wr-gap" type="number" min="0" step="any" placeholder="자동 · 채널별 3× 중앙 간격"></label></details><button class="wr-primary" id="wr-load" type="button">현재 구간 불러오기</button><small class="wr-warn">가상 지형 · 실제 지형/장애물/AGL 판정 금지. AHRS: deg/rad, NED 기준 true yaw, +roll 우측 하강, +pitch 기수 상승. CG*는 모델 기준점이며 실측 CG/레버암 미보정.</small></aside><section class="wr-stage"><div class="wr-metrics" id="wr-metrics"></div><div class="wr-camera-bar"><div class="wr-controls wr-segment" id="wr-views"><button data-view="all" aria-pressed="true">3 Views</button><button data-view="quarter" aria-pressed="false">Quarter</button><button data-view="top" aria-pressed="false">Top</button><button data-view="side" aria-pressed="false">Side</button></div><label class="wr-model-label">Aircraft <select id="wr-aircraft" aria-label="Aircraft model"><option value="rotary">회전익</option><option value="fixed">고정익</option></select></label><div class="wr-controls wr-camera-tools"><button id="wr-follow" aria-pressed="true" title="Top/Side도 CG를 따라갑니다">Follow all</button><button id="wr-overview" aria-pressed="false" title="쿼터뷰 전체 경로 표시">Quarter overview</button><label class="wr-zoom">Zoom <input id="wr-zoom" type="range" min="-1" max="4" value="0" step=".1" aria-label="Logarithmic zoom"><output id="wr-zoom-value">1.0×</output></label><button id="wr-zoom-reset" title="기본 줌">Reset zoom</button><label class="wr-true-scale" title="항공기·위치·고도에 동일한 미터 좌표 스케일 적용"><input id="wr-true-scale" type="checkbox" checked> Actual scale</label><label class="wr-true-scale"><input id="wr-wire" type="checkbox"> Wire only</label></div><button id="wr-metrics-toggle" type="button" aria-pressed="true" title="계측 수치 표시/숨기기">Data</button><details id="wr-display-options" class="wr-display-options"><summary id="wr-options-summary">Display options</summary><div class="wr-options-panel"><div class="wr-options-head"><strong>Display options</strong><button id="wr-options-close" type="button" aria-label="표시 옵션 닫기">×</button></div><div class="wr-opacity-bar"><label for="wr-opacity">Model opacity</label><input id="wr-opacity" type="range" min="10" max="100" step="1" value="75" aria-label="Model opacity"><output id="wr-opacity-value" for="wr-opacity">75%</output><button id="wr-opacity-reset" type="button">Reset</button><small id="wr-opacity-note">면 불투명도 · Wire only에서는 고정</small></div><div class="wr-color-bar"><label>Aircraft color <select id="wr-color-mode" aria-label="Aircraft color source"><option value="rpm">Rotor RPM</option><option value="custom">Custom parameter</option><option value="off">Neutral</option></select></label><span id="wr-color-current" class="wr-color-current" role="status"></span><div id="wr-color-config" hidden><label class="wr-color-channel">DB parameter <input id="wr-color-channel" list="wr-channels" autocomplete="off" placeholder="파라미터 검색" aria-label="Color parameter"><small id="wr-color-description" class="wr-channel-desc" hidden></small></label><div class="wr-color-stops"><label>Low <input id="wr-color-low" type="number" step="any" value="0"><input id="wr-color-low-pick" type="color" value="#3988f5" aria-label="Low color"></label><label>Mid <input id="wr-color-mid" type="number" step="any" value="50"><input id="wr-color-mid-pick" type="color" value="#a0b5b9" aria-label="Mid color"></label><label>High <input id="wr-color-high" type="number" step="any" value="100"><input id="wr-color-high-pick" type="color" value="#ff443d" aria-label="High color"></label></div><div class="wr-color-gradient" id="wr-color-gradient"></div><small id="wr-color-note">DB 저장 단위 기준 · Low &lt; Mid &lt; High</small><button id="wr-color-reload" type="button" disabled>채널 불러오기</button></div></div><div class="wr-aero-bar"><label><input id="wr-air-vector" type="checkbox" checked> 공기 상대속도 벡터</label><label>기수 방향 <select id="wr-nose-mode"><option value="ahrs">AHRS 실측 자세</option><option value="estimate">GPS + AOA/AOS 추정 (무풍 가정)</option></select></label><label>Side <select id="wr-side-mode"><option value="heading">기수 추적 측면</option><option value="world">East / Up 고정</option></select></label><small id="wr-aero-note" role="status">AOA/AOS 선택 채널 · 실측 자세 유지</small></div><div class="wr-layer-tools"><div class="wr-ghost-controls"><label><input id="wr-ghost" type="checkbox"> Ghost Aircraft</label><label>간격 (s)<input id="wr-ghost-interval" type="number" min="0.1" max="300" step="0.1" value="0.2" disabled></label><label>유지 (s)<input id="wr-ghost-duration" type="number" min="0.1" max="300" step="0.1" value="3" disabled></label><small id="wr-ghost-note">원본 시간 기준 · 최대 16개</small></div><div class="wr-ghost-controls wr-gps-controls"><label title="원본 DB는 변경하지 않습니다."><input id="wr-gps-smooth" type="checkbox" checked> GPS Smoothing</label><label>Window (s)<input id="wr-gps-window" type="number" min="0.5" max="10" step="0.5" value="2"></label><label><input id="wr-gps-raw" type="checkbox"> Raw trail</label><small id="wr-gps-note" role="status">수평 위치만 · 원본 시간 기준</small></div></div></div></details></div><div class="wr-views" id="wr-grid"><div class="wr-view" data-camera="quarter"><span class="wr-view-title">QUARTER · PERSPECTIVE</span><button class="wr-view-expand" data-focus="quarter" title="이 시점 확대" aria-label="쿼터뷰 확대">⛶</button><canvas tabindex="0" aria-label="쿼터뷰: 드래그 회전, 휠 확대"></canvas><span class="wr-canvas-hint">Drag · Orbit &nbsp; Wheel · Zoom</span></div><div class="wr-view" data-camera="top"><span class="wr-view-title">TOP · NORTH UP</span><button class="wr-view-expand" data-focus="top" title="이 시점 확대" aria-label="탑뷰 확대">⛶</button><canvas tabindex="0" aria-label="탑뷰: 휠 확대"></canvas></div><div class="wr-view" data-camera="side"><span class="wr-view-title">SIDE · HEADING / UP</span><button class="wr-view-expand" data-focus="side" title="이 시점 확대" aria-label="사이드뷰 확대">⛶</button><canvas tabindex="0" aria-label="사이드뷰: 휠 확대"></canvas></div></div><div class="wr-playback"><div class="wr-controls"><button id="wr-play" disabled>▶ Play</button><button id="wr-reset" disabled>↺</button><input id="wr-seek" type="range" min="0" max="1" value="0" step="any" aria-label="재생 위치" disabled><div class="wr-clock"><strong id="wr-time">—</strong><small id="wr-duration">—</small></div><div id="wr-speeds" class="wr-controls"><button data-rate="1" aria-pressed="true">×1</button><button data-rate="2" aria-pressed="false">×2</button><button data-rate="4" aria-pressed="false">×4</button><button data-rate="8" aria-pressed="false">×8</button></div></div><div class="wr-replay-legend"><small>● Red: CG / trail · X forward · Y right · Z down · <span id="wr-model-info">15 m · illustrative model</span></small><small id="wr-rpm-legend" hidden><i class="wr-rpm-dot low"></i> RPM &lt; 90% <i class="wr-rpm-dot normal"></i> 90–101% <i class="wr-rpm-dot high"></i> &gt; 101% (120% 포화) · 표시용 기준</small></div><div class="wr-status" id="wr-status" role="status"></div></div></section></div>';
+dialog.innerHTML='<header class="wr-header"><div><strong id="wr-title">Flight Replay · 3D</strong><small>WaveLab / FLIGHT TEST / OFFLINE VISUALIZATION</small></div><div class="wr-header-actions"><span id="wr-ready" class="wr-state">READY</span><button id="wr-settings-toggle" type="button" aria-pressed="true" title="채널 패널 표시/숨기기">☷ Channels</button><button id="wr-maximize" type="button" aria-pressed="false" title="창 최대화">⛶ Expand</button><button id="wr-close" type="button" aria-label="닫기">닫기 ×</button></div></header><div class="wr-body"><aside class="wr-settings"><div class="wr-section-head"><h3>CHANNEL MAPPING</h3><span id="wr-match-count" class="wr-count">—</span></div><small id="wr-range">현재 차트 구간</small><div id="wr-mapping"></div><small id="wr-mapping-note">채널명과 저장 단위를 자동 기억합니다. DB 미매칭 채널은 흐린 글씨로 유지됩니다.</small><details class="wr-advanced" open><summary>좌표 및 시간 기준</summary><label class="wr-field">고도 위치 기준<select id="wr-alt"><option value="baro">공력 고도 · 절대값</option><option value="radar">Radar Alt · 가상 지형 상대</option></select></label><label class="wr-field">가상 지면 기준 (m)<input id="wr-datum" type="number" value="0" step="any"></label><label class="wr-field">최대 보간 간격 (s)<input id="wr-gap" type="number" min="0" step="any" placeholder="자동 · 채널별 3× 중앙 간격"></label></details><button class="wr-primary" id="wr-load" type="button">현재 구간 불러오기</button><small class="wr-warn">가상 지형 · 실제 지형/장애물/AGL 판정 금지. AHRS: deg/rad, NED 기준 true yaw, +roll 우측 하강, +pitch 기수 상승. CG*는 모델 기준점이며 실측 CG/레버암 미보정.</small></aside><section class="wr-stage"><div class="wr-metrics" id="wr-metrics"></div><div class="wr-camera-bar"><div class="wr-controls wr-segment" id="wr-views"><button data-view="all" aria-pressed="true">3 Views</button><button data-view="quarter" aria-pressed="false">Quarter</button><button data-view="top" aria-pressed="false">Top</button><button data-view="side" aria-pressed="false">Side</button></div><label class="wr-model-label">Aircraft <select id="wr-aircraft" aria-label="Aircraft model"><option value="rotary">회전익</option><option value="fixed">고정익</option></select></label><div class="wr-controls wr-camera-tools"><button id="wr-follow" aria-pressed="true" title="Top/Side도 CG를 따라갑니다">Follow all</button><button id="wr-overview" aria-pressed="false" title="쿼터뷰 전체 경로 표시">Quarter overview</button><label class="wr-zoom">Zoom <input id="wr-zoom" type="range" min="-1" max="4" value="0" step=".1" aria-label="Logarithmic zoom"><output id="wr-zoom-value">1.0×</output></label><button id="wr-zoom-reset" title="기본 줌">Reset zoom</button><label class="wr-true-scale" title="항공기·위치·고도에 동일한 미터 좌표 스케일 적용"><input id="wr-true-scale" type="checkbox" checked> Actual scale</label><label class="wr-true-scale"><input id="wr-wire" type="checkbox"> Wire only</label></div><button id="wr-metrics-toggle" type="button" aria-pressed="true" title="계측 수치 표시/숨기기">Data</button><details id="wr-display-options" class="wr-display-options"><summary id="wr-options-summary">Display options</summary><div class="wr-options-panel"><div class="wr-options-head"><strong>Display options</strong><button id="wr-options-close" type="button" aria-label="표시 옵션 닫기">×</button></div><div class="wr-opacity-bar"><label for="wr-opacity">Model opacity</label><input id="wr-opacity" type="range" min="10" max="100" step="1" value="75" aria-label="Model opacity"><output id="wr-opacity-value" for="wr-opacity">75%</output><button id="wr-opacity-reset" type="button">Reset</button><small id="wr-opacity-note">면 불투명도 · Wire only에서는 고정</small></div><div class="wr-terrain-bar"><label>Terrain <select id="wr-terrain-style" aria-label="Terrain style"><option value="natural">Natural terrain</option><option value="grid">Reference grid</option></select></label><small>월드 좌표 고정 · 가상 지형 / 실제 지도 아님</small></div><div class="wr-color-bar"><label>Aircraft color <select id="wr-color-mode" aria-label="Aircraft color source"><option value="rpm">Rotor RPM</option><option value="custom">Custom parameter</option><option value="off">Neutral</option></select></label><span id="wr-color-current" class="wr-color-current" role="status"></span><div id="wr-color-config" hidden><label class="wr-color-channel">DB parameter <input id="wr-color-channel" list="wr-channels" autocomplete="off" placeholder="파라미터 검색" aria-label="Color parameter"><small id="wr-color-description" class="wr-channel-desc" hidden></small></label><div class="wr-color-stops"><label>Low <input id="wr-color-low" type="number" step="any" value="0"><input id="wr-color-low-pick" type="color" value="#3988f5" aria-label="Low color"></label><label>Mid <input id="wr-color-mid" type="number" step="any" value="50"><input id="wr-color-mid-pick" type="color" value="#a0b5b9" aria-label="Mid color"></label><label>High <input id="wr-color-high" type="number" step="any" value="100"><input id="wr-color-high-pick" type="color" value="#ff443d" aria-label="High color"></label></div><div class="wr-color-gradient" id="wr-color-gradient"></div><small id="wr-color-note">DB 저장 단위 기준 · Low &lt; Mid &lt; High</small><button id="wr-color-reload" type="button" disabled>채널 불러오기</button></div></div><div class="wr-aero-bar"><label><input id="wr-air-vector" type="checkbox" checked> 공기 상대속도 벡터</label><label>기수 방향 <select id="wr-nose-mode"><option value="ahrs">AHRS 실측 자세</option><option value="estimate">GPS + AOA/AOS 추정 (무풍 가정)</option></select></label><label>Side <select id="wr-side-mode"><option value="heading">기수 추적 측면</option><option value="world">East / Up 고정</option></select></label><small id="wr-aero-note" role="status">AOA/AOS 선택 채널 · 실측 자세 유지</small></div><div class="wr-layer-tools"><div class="wr-ghost-controls"><label><input id="wr-ghost" type="checkbox"> Ghost Aircraft</label><label>간격 (s)<input id="wr-ghost-interval" type="number" min="0.1" max="300" step="0.1" value="0.2" disabled></label><label>유지 (s)<input id="wr-ghost-duration" type="number" min="0.1" max="300" step="0.1" value="3" disabled></label><small id="wr-ghost-note">원본 시간 기준 · 최대 16개</small></div><div class="wr-ghost-controls wr-gps-controls"><label title="원본 DB는 변경하지 않습니다."><input id="wr-gps-smooth" type="checkbox" checked> GPS Smoothing</label><label>Window (s)<input id="wr-gps-window" type="number" min="0.5" max="10" step="0.5" value="2"></label><label><input id="wr-gps-raw" type="checkbox"> Raw trail</label><small id="wr-gps-note" role="status">수평 위치만 · 원본 시간 기준</small></div></div></div></details></div><div class="wr-views" id="wr-grid"><div class="wr-view" data-camera="quarter"><span class="wr-view-title">QUARTER · PERSPECTIVE</span><button class="wr-view-expand" data-focus="quarter" title="이 시점 확대" aria-label="쿼터뷰 확대">⛶</button><canvas tabindex="0" aria-label="쿼터뷰: 드래그 회전, 휠 확대"></canvas><span class="wr-canvas-hint">Drag · Orbit &nbsp; Wheel · Zoom</span></div><div class="wr-view" data-camera="top"><span class="wr-view-title">TOP · NORTH UP</span><button class="wr-view-expand" data-focus="top" title="이 시점 확대" aria-label="탑뷰 확대">⛶</button><canvas tabindex="0" aria-label="탑뷰: 휠 확대"></canvas></div><div class="wr-view" data-camera="side"><span class="wr-view-title">SIDE · HEADING / UP</span><button class="wr-view-expand" data-focus="side" title="이 시점 확대" aria-label="사이드뷰 확대">⛶</button><canvas tabindex="0" aria-label="사이드뷰: 휠 확대"></canvas></div></div><div class="wr-playback"><div class="wr-controls"><button id="wr-play" disabled>▶ Play</button><button id="wr-reset" disabled>↺</button><input id="wr-seek" type="range" min="0" max="1" value="0" step="any" aria-label="재생 위치" disabled><div class="wr-clock"><strong id="wr-time">—</strong><small id="wr-duration">—</small></div><div id="wr-speeds" class="wr-controls"><button data-rate="1" aria-pressed="true">×1</button><button data-rate="2" aria-pressed="false">×2</button><button data-rate="4" aria-pressed="false">×4</button><button data-rate="8" aria-pressed="false">×8</button></div></div><div class="wr-replay-legend"><small>● Red: CG / trail · X forward · Y right · Z down · <span id="wr-model-info">15 m · illustrative model</span></small><small id="wr-rpm-legend" hidden><i class="wr-rpm-dot low"></i> RPM &lt; 90% <i class="wr-rpm-dot normal"></i> 90–101% <i class="wr-rpm-dot high"></i> &gt; 101% (120% 포화) · 표시용 기준</small></div><div class="wr-status" id="wr-status" role="status"></div></div></section></div>';
 document.body.append(dialog);
 const fields=[['lat','Latitude','deg','rad'],['lon','Longitude','deg','rad'],['roll','Roll / Bank','deg','rad'],['pitch','Pitch','deg','rad'],['yaw','Yaw / Heading','deg','rad'],['baro','Barometric Alt','ft','m'],['radar','Radar Alt','ft','m'],['speed','Speed','kt','m/s','km/h'],['rpm','Rotor RPM','%'],['aoa','AOA · α','deg','rad'],['aos','AOS · β','deg','rad']];
 let channels=[],descriptions=new Map(),channelSet=null,epoch=null,token='',range=null,data=null,scene=null,sceneDatum=0,elapsed=0,rate=1,playing=false,raf=0,lastTick=0,follow=true,quarterOverview=false,orbit={azimuth:39.65,elevation:14},viewMode='all',loadVersion=0,controller=null;
@@ -370,11 +449,11 @@ function colorChanged(){
  refreshColorControls();draw();
 }
 
-try{const saved=JSON.parse(root.localStorage.getItem(visualKey)||'null');if(saved){if(['rotary','fixed'].includes(saved.model))$('wr-aircraft').value=saved.model;if(typeof saved.wire==='boolean')$('wr-wire').checked=saved.wire;if(typeof saved.scale==='boolean')$('wr-true-scale').checked=saved.scale;if(typeof saved.opacity==='number')$('wr-opacity').value=String(opacityPercent(saved.opacity));}}catch{}
-function saveVisual(){try{root.localStorage.setItem(visualKey,JSON.stringify({model:$('wr-aircraft').value,wire:$('wr-wire').checked,scale:$('wr-true-scale').checked,opacity:opacityPercent($('wr-opacity').valueAsNumber)}));}catch{}}
+try{const saved=JSON.parse(root.localStorage.getItem(visualKey)||'null');if(saved){if(['rotary','fixed'].includes(saved.model))$('wr-aircraft').value=saved.model;if(typeof saved.wire==='boolean')$('wr-wire').checked=saved.wire;if(typeof saved.scale==='boolean')$('wr-true-scale').checked=saved.scale;if(typeof saved.opacity==='number')$('wr-opacity').value=String(opacityPercent(saved.opacity));if(['natural','grid'].includes(saved.terrainStyle))$('wr-terrain-style').value=saved.terrainStyle;}}catch{}
+function saveVisual(){try{root.localStorage.setItem(visualKey,JSON.stringify({model:$('wr-aircraft').value,wire:$('wr-wire').checked,scale:$('wr-true-scale').checked,opacity:opacityPercent($('wr-opacity').valueAsNumber),terrainStyle:$('wr-terrain-style').value}));}catch{}}
 function syncOpacity(){const wire=$('wr-wire').checked,value=opacityPercent($('wr-opacity').valueAsNumber);$('wr-opacity-value').textContent=value+'%';$('wr-opacity').disabled=wire;$('wr-opacity-reset').disabled=wire;$('wr-opacity-note').textContent=wire?'Wire only · 면 4.5% (기존 모드)':'면 불투명도 · 100% = 불투명';}
 function modelChanged(){syncOpacity();saveVisual();draw();}
-syncOpacity();$('wr-opacity').oninput=modelChanged;$('wr-opacity-reset').onclick=()=>{$('wr-opacity').value=String(DEFAULT_OPACITY);modelChanged();};
+syncOpacity();$('wr-terrain-style').onchange=modelChanged;$('wr-opacity').oninput=modelChanged;$('wr-opacity-reset').onclick=()=>{$('wr-opacity').value=String(DEFAULT_OPACITY);modelChanged();};
 
 try{const saved=JSON.parse(root.localStorage.getItem(gpsStorageKey)||'null');if(saved){if(typeof saved.enabled==='boolean')$('wr-gps-smooth').checked=saved.enabled;if(Number.isFinite(saved.window)&&saved.window>=.5&&saved.window<=10)$('wr-gps-window').value=String(saved.window);if(typeof saved.raw==='boolean')$('wr-gps-raw').checked=saved.raw;}}catch{}
 let remembered={};
@@ -501,7 +580,7 @@ function draw(){
  const gpsNote=$('wr-gps-note'),gpsEnabled=$('wr-gps-smooth').checked,gpsValid=gpsWindow()!==null,sm=scene?.smoothing,offset=sm?.offsets[i];
  gpsNote.textContent=!gpsEnabled?'OFF · 원본 위치':!gpsValid?'0.5–10 s 입력 · 원본 위치 표시':!sm?'수평 위치만 · 원본 시간 기준':!sm.radius?'재생 샘플 간격보다 창이 짧음 · 원본 위치':'Δ '+(Number.isFinite(offset)?offset.toFixed(2)+' m':'—')+' · RMS '+sm.rms.toFixed(2)+' m · Max '+sm.max.toFixed(2)+' m · 유효 창 ≤ '+sm.window.toFixed(2)+' s';
  gpsNote.classList.toggle('wr-warn',gpsEnabled&&(!gpsValid||!!(sm&&!sm.radius)));
- for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:model.kind,orbit,wireOnly:$('wr-wire').checked,opacity:$('wr-opacity').valueAsNumber,colorStyle:style,colorMode:color.mode,estimate,sideMode,airVector});
+ for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:model.kind,orbit,wireOnly:$('wr-wire').checked,opacity:$('wr-opacity').valueAsNumber,terrainStyle:$('wr-terrain-style').value,colorStyle:style,colorMode:color.mode,estimate,sideMode,airVector});
 }
 function tick(now){if(!playing||!data||!dialog.open)return;const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0])draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=(data.range[0]+elapsed).toFixed(3)+' s / +'+elapsed.toFixed(2)+' s';}if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}
 function clear(){stop();loadedColorName='';data=null;scene=null;elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}

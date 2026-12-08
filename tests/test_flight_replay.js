@@ -212,3 +212,28 @@ const perspective={camera:p=>p,screen:p=>[p[0]/p[2],p[1]/p[2]],near:1};
 assert(ghostSilhouettes([crossNear],p=>p,perspective)[0].points.every(p=>p.every(Number.isFinite)));
 assert.equal(ghostSilhouettes([crossNear],p=>[p[0],p[1],p[2]-10],perspective).length,0);
 console.log('KF21 closed component ghost silhouettes and historical attitude verified');
+
+const {terrainViewPlan,terrainCell,terrainTint,syntheticTerrain}=require('../static/js/flight-replay.js');
+const groundScene={center:[0,0,500],extent:3000,span:3000,terrainDatum:20,maxWorldAltitude:1200,terrain:(x,y)=>20+syntheticTerrain(x,y,3000),terrainCache:new Map()};
+for(const view of ['quarter','top','side']){
+ const camA=cameraFor(view,groundScene,[2,3,100],800,500,true,1,false,jet,{sideHeading:15});
+ const camB=cameraFor(view,groundScene,[240,330,1000],800,500,true,1,false,jet,{sideHeading:95});
+ const a=terrainViewPlan(groundScene,camA,800,500),b=terrainViewPlan(groundScene,camB,800,500);
+ assert.equal(a.step,b.step);assert((a.ix1-a.ix0+1)*(a.iy1-a.iy0+1)<=35**2);
+ assert((b.ix1-b.ix0+1)*(b.iy1-b.iy0+1)<=35**2);
+ const shared=terrainCell(groundScene,a.step,0,0);assert.deepEqual(shared,terrainCell(groundScene,b.step,0,0));
+ const adjacent=terrainCell(groundScene,a.step,1,0);assert.deepEqual(shared.world[1],adjacent.world[0]);assert.deepEqual(shared.colors[1],adjacent.colors[0]);assert.deepEqual(shared.world[2],adjacent.world[3]);assert.deepEqual(shared.colors[2],adjacent.colors[3]);
+ if(view==='top'){
+  // With unchanged zoom, fixed landmarks translate by exactly the camera displacement.
+  const p=[16,16,groundScene.terrain(16,16)],q=camA.screen(camA.camera(p)),r=camB.screen(camB.camera(p));
+  near([r[0]-q[0],r[1]-q[1]],[-238*camA.scale,327*camA.scale]);
+  for(const [cam,plan] of [[camA,a],[camB,b]]){assert(plan.ix0*plan.step<cam.center[0]-800/(2*cam.scale));assert((plan.ix1+1)*plan.step>cam.center[0]+800/(2*cam.scale));}
+ }
+}
+const contourScene={terrainDatum:0,terrain:(x,y)=>x+y,terrainCache:new Map()};
+const c0=terrainCell(contourScene,8,0,0),c1=terrainCell(contourScene,8,1,0);
+assert(c0.contours.flat().some(p=>p[0]===8&&Math.abs(p[1]-2)<1e-8&&p[2]===10));
+assert(c1.contours.flat().some(p=>p[0]===8&&Math.abs(p[1]-2)<1e-8&&p[2]===10));
+assert.equal(terrainTint(4,5,groundScene.terrain,8).length,3);
+assert.equal(s.points[0][2]-s.terrain(...s.points[0]),100);
+console.log('World-anchored terrain, continuous contours and unchanged radar altitude verified');
