@@ -32,10 +32,10 @@ function paint(select,s){
  if(!select.isConnected)return;
  const q=s.input.value.trim().toLocaleLowerCase(),all=[...select.options],rows=all.filter(o=>o.textContent.toLocaleLowerCase().includes(q)),size=150;
  const pages=Math.max(1,Math.ceil(rows.length/size));s.page=Math.max(0,Math.min(s.page,pages-1));
- s.body.replaceChildren();for(const o of rows.slice(s.page*size,(s.page+1)*size)){
+ const scroll=s.body.scrollTop;s.body.replaceChildren();for(const o of rows.slice(s.page*size,(s.page+1)*size)){
   const wrap=document.createElement('label'),box=document.createElement('input'),text=document.createElement('span');box.type='checkbox';box.checked=o.selected;box.disabled=select.disabled||o.disabled;text.textContent=o.textContent;wrap.append(box,text);box.onchange=()=>{o.selected=box.checked;select.dispatchEvent(new Event('change',{bubbles:true}));};s.body.append(wrap);
  }
- s.input.disabled=select.disabled;s.prev.disabled=select.disabled||s.page===0;s.next.disabled=select.disabled||s.page+1>=pages;s.info.textContent=(s.page+1)+'/'+pages+' · '+all.filter(o=>o.selected).length+'개 선택';
+ s.body.scrollTop=scroll;s.input.disabled=select.disabled;s.prev.disabled=select.disabled||s.page===0;s.next.disabled=select.disabled||s.page+1>=pages;s.info.textContent=(s.page+1)+'/'+pages+' · '+all.filter(o=>o.selected).length+'개 선택';
 }
 globalThis.WaveLabChannelUI={setDescriptions,description,label,matches,refresh,checkboxList};
 })();

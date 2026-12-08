@@ -273,7 +273,7 @@
         });
         function renderReference(){
             const ref=$('cp-db-reference'),old=ref.value;ref.replaceChildren();
-            for(const name of chosen)ref.add(new Option(name,name));
+            for(const name of chosen)ref.add(new Option(globalThis.WaveLabChannelUI?.label(name)||name,name));
             if(chosen.has(old))ref.value=old;
             renderBinding();
         }

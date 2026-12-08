@@ -467,7 +467,18 @@ def upload_file():
             # Process the file (기존 .mat, .csv 처리)
             try:
                 loader_module = get_backend_module('loader')
-                loader_module['process_file'](filename, file_type=file_type)
+                source_names=loader_module['process_file'](filename, file_type=file_type)
+                name_audit=None
+                if source_names is not None:
+                    actual=db_module['get_parameters']()
+                    missing=sorted(set(source_names)-set(actual));unexpected=sorted(set(actual)-set(source_names))
+                    if missing or unexpected:
+                        raise ValueError('Original channel name audit failed. Missing: '+repr(missing[:20])+'; unexpected: '+repr(unexpected[:20]))
+                    separators='-‐‑‒–—−'
+                    name_audit=dict(verified=True,source_count=len(source_names),db_count=len(actual),
+                        dash_count=sum(any(ch in name for ch in separators) for name in source_names),
+                        underscore_count=sum('_' in name for name in source_names))
+                    logger.info('Exact channel name audit: %s',name_audit)
             except Exception as e:
                 logger.error(f"Error processing file: {str(e)}")
                 logger.error(traceback.format_exc())
@@ -512,7 +523,7 @@ def upload_file():
                     return jsonify({'error': 'No parameters found in processed file'}), 500
                     
                 logger.info(f"Successfully processed file with parameters: {parameters}")
-                return jsonify({'message': 'File uploaded and processed successfully', 'parameters': parameters})
+                return jsonify({'message': 'File uploaded and processed successfully', 'parameters': parameters, 'channel_name_audit':name_audit})
             except Exception as e:
                 logger.error(f"Error getting parameters: {str(e)}")
                 logger.error(traceback.format_exc())

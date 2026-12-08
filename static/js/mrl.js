@@ -4,13 +4,13 @@
 const $=id=>document.getElementById(id), dialog=$('mrl-dialog');
 if(!dialog)return;
 let file=null,rows=[],page=0,busy=false,mappingControls=[],libraryRows=[],libraryEpoch=null,librarySelected=null,stage='empty',preview=null,view='all';
-const checked=new Set();
+const checked=new Set();let libraryDraftDirty=false;
 const defaults=['#FF0000','#00FF00','#0000FF','#FFFF00','#FF00FF','#00FFFF'];
 const PAGE=100,MAX=100000,MAX_FILE=25*1024*1024;
 const status=s=>{$('mrl-status').textContent=s;};
 function setBusy(v){
  busy=v;dialog.setAttribute('aria-busy',String(v));
- for(const id of ['mrl-tab','library-export','library-import','mrl-preview','mrl-filter','mrl-delete-selected','mrl-select-page','mrl-close','mrl-load','mrl-convert','mrl-add','mrl-export','mrl-apply','mrl-search','mrl-prev','mrl-next','mrl-library','library-save','library-search','library-channel','library-description','library-advanced'])$(id).disabled=v;
+ for(const id of ['mrl-tab','library-export','library-import','mrl-preview','mrl-filter','mrl-delete-selected','mrl-select-page','mrl-select-duplicates','mrl-close','mrl-load','mrl-convert','mrl-add','mrl-export','mrl-apply','mrl-search','mrl-prev','mrl-next','mrl-library','library-save','library-search','library-channel','library-description','library-advanced'])$(id).disabled=v;
  for(const el of dialog.querySelectorAll('#mrl-sheets input,#mrl-sheets select,#mrl-rows input,#mrl-rows textarea,#mrl-rows button,#library-profile input'))el.disabled=v;
  if(!v&& !$('mrl-editor').hidden)renderRows();
 }
@@ -38,7 +38,7 @@ function showTab(tab){
  $('mrl-title').textContent=m?'MRL · Parameter Descriptions':'Parameter Library';$('mrl-filename').textContent=m?(file?.name||'파일 미선택'):'Current database';
  if(m&&stage==='editor')renderRows();
 }
-function dirty(){preview=null;$('mrl-preview-status').textContent='변경됨 · 매칭 검토를 다시 실행하세요.';}
+function dirty(){preview=null;$('mrl-ambiguity-choices')?.replaceChildren();$('mrl-preview-status').textContent='변경됨 · 매칭 검토를 다시 실행하세요.';}
 function duplicateIndices(){const groups=new Map();rows.forEach((r,i)=>{const key=r['Param Code'].trim().toLocaleLowerCase();if(!key)return;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(i);});return new Set([...groups.values()].filter(g=>g.length>1).flat());}
 function buildMapping(sheets){
  mappingControls=[];$('mrl-sheets').replaceChildren();
@@ -90,7 +90,7 @@ function renderRows(){
  $('mrl-prev').disabled=busy||page===0;$('mrl-next').disabled=busy||page===last;
  $('mrl-count').textContent=(page+1)+' / '+(last+1)+' 페이지 · '+indices.length.toLocaleString()+' / '+rows.length.toLocaleString()+'개';
 }
-function openMRL(){if(busy)return;if(!dialog.open)dialog.showModal();showTab('mrl');status(stage==='empty'?'새 XLSX/JSON 파일을 선택하세요.':'기존 MRL 편집 상태를 유지합니다.');}
+function openMRL(){if(busy)return;if(libraryDraftDirty&&!confirm('적용하지 않은 라이브러리 수정사항을 버릴까요?'))return;libraryDraftDirty=false;if(!dialog.open)dialog.showModal();showTab('mrl');status(stage==='empty'?'새 XLSX/JSON 파일을 선택하세요.':'기존 MRL 편집 상태를 유지합니다.');}
 $('mrl-open').onclick=$('mrl-tab').onclick=openMRL;
 for(let i=1;i<=6;i++){
  const row=document.createElement('div');row.className='library-line';
@@ -100,6 +100,7 @@ for(let i=1;i<=6;i++){
  row.append(label,number,color);$('library-lines').append(row);
 }
 function fillLibrary(name){
+ libraryDraftDirty=false;
  librarySelected=libraryRows.find(r=>r.parameter_name===name)||null;
  const p=librarySelected?.profile||{};
  $('library-description').value=librarySelected?.description||'';
@@ -119,6 +120,7 @@ function renderLibrary(preferred){
 }
 async function openLibrary(){
  if(busy||undoBlocked())return;
+ if(dialog.open&&!$('parameter-library-panel').hidden)return;
  if(!dialog.open)dialog.showModal();
  showTab('library');
  $('library-advanced').checked=false;$('library-profile').hidden=true;
@@ -132,8 +134,9 @@ async function openLibrary(){
  finally{setBusy(false);$('library-save').disabled=!librarySelected;}
 }
 $('parameter-library-open').onclick=$('mrl-library').onclick=openLibrary;
-$('library-search').oninput=()=>renderLibrary(librarySelected?.parameter_name);
-$('library-channel').onchange=()=>fillLibrary($('library-channel').value);
+$('library-search').oninput=()=>{if(libraryDraftDirty){status('수정사항을 먼저 적용한 후 검색하세요.');return;}renderLibrary(librarySelected?.parameter_name);};
+$('library-channel').onchange=()=>{if(libraryDraftDirty&&!confirm('적용하지 않은 수정사항을 버릴까요?')){$('library-channel').value=librarySelected?.parameter_name||'';return;}fillLibrary($('library-channel').value);};
+$('library-description').oninput=()=>libraryDraftDirty=true;$('library-profile').addEventListener('input',()=>libraryDraftDirty=true);
 $('library-advanced').onchange=()=>{$('library-profile').hidden=!$('library-advanced').checked;};
 $('library-save').onclick=async()=>{
  if(busy||!librarySelected||undoBlocked())return;
@@ -156,7 +159,7 @@ $('library-save').onclick=async()=>{
   const response=await fetch('/api/workspace/descriptions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({descriptions:[patch],epoch:libraryEpoch})}),data=await response.json();
   if(!response.ok||data.count!==1)throw Error(data.error||'Parameter missing from current dataset');
   if(data.undo_token)rememberDatabaseUndo('Edit Parameter Properties',data,null,epoch);
-  Object.assign(librarySelected,patch);
+  Object.assign(librarySelected,patch);libraryDraftDirty=false;
   window.configData=[];await loadParameters();updateAllChartTitles();applyFixedScaleToAllCharts();
   status('Applied: '+patch.parameter_name);
  }catch(e){status(e.message);}
@@ -188,8 +191,8 @@ $('library-file').onchange=async()=>{
 };
 dialog.addEventListener('keydown',e=>{if(e.key!=='Escape')e.stopPropagation();});
 $('mrl-load').onclick=()=>{if(!busy&&(!rows.length||confirm('현재 MRL 편집 목록을 새 파일로 교체할까요?')))$('mrl-file').click();};
-$('mrl-close').onclick=()=>{if(!busy)dialog.close();};
-dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+$('mrl-close').onclick=()=>{if(!busy&&(!libraryDraftDirty||confirm('적용하지 않은 라이브러리 수정사항을 버릴까요?'))){libraryDraftDirty=false;dialog.close();}};
+dialog.addEventListener('cancel',e=>{if(busy||libraryDraftDirty&&!confirm('적용하지 않은 라이브러리 수정사항을 버릴까요?'))e.preventDefault();else libraryDraftDirty=false;});
 $('mrl-file').onchange=async()=>{
  const selected=$('mrl-file').files[0];$('mrl-file').value='';if(!selected||busy)return;
  if(selected.size>MAX_FILE){showNotification('파일은 최대 25 MiB입니다.','error');return;}
@@ -219,6 +222,7 @@ async function previewRows(){
  const data=validate(rows);preview=await api('preview',{rows:data});
  $('mrl-preview-status').textContent='정상 매칭 '+preview.matched+' / '+preview.total+' · 모호 '+preview.ambiguous.length+' · 미매칭 DB '+preview.unmatched.length+' · 후보 미확정 MRL '+preview.issues.length+(preview.issues.length>preview.suggestion_limit?' (후보는 처음 '+preview.suggestion_limit+'개만 표시)':'');
  $('mrl-result-text').textContent='모호한 DB 채널\n'+preview.ambiguous.join('\n')+'\n\n미매칭 DB 채널\n'+preview.unmatched.join('\n');$('mrl-result').hidden=!preview.ambiguous.length&&!preview.unmatched.length;
+ const target=$('mrl-ambiguity-choices');target.replaceChildren();for(const item of preview.ambiguous_candidates||[]){const line=document.createElement('div');line.className='mrl-bar';const title=document.createElement('strong');title.textContent=item.channel;const select=document.createElement('select');select.style.width='auto';selectOption(select,'','MRL 설명 후보');for(const i of item.indices)selectOption(select,i,rows[i]['Param Code']+' · '+rows[i].Description);const add=document.createElement('button');add.type='button';add.className='btn';add.textContent='정확한 코드 추가';add.onclick=()=>{if(select.value===''||rows.length>=MAX)return;const src=rows[Number(select.value)];if(!src)return;rows.unshift({'Param Code':item.channel,Description:src.Description});dirty();target.replaceChildren();view='all';$('mrl-filter').value=view;page=0;renderRows();};line.append(title,select,add);target.append(line);}
  return preview;
 }
 $('mrl-preview').onclick=async()=>{if(busy)return;setBusy(true);try{await previewRows();view=duplicateIndices().size?'duplicates':'issues';$('mrl-filter').value=view;page=0;status('중복 및 후보를 확인하고 MRL 코드를 수정하세요. 유사 후보는 자동 적용하지 않습니다.');}catch(e){status(e.message);}finally{setBusy(false);}};

@@ -2277,7 +2277,7 @@ function refreshScrollHints(){
     }
     const r=area.getBoundingClientRect(),active=area.classList.contains('chart-layout-scroll')&&r.width>0&&r.height>0;
     const viewport={top:r.top+area.clientTop,bottom:r.top+area.clientTop+area.clientHeight};
-    const counts=active?WaveLabMultiChart.hiddenCounts(charts.map(c=>document.getElementById(c.id)?.getBoundingClientRect()).filter(Boolean),viewport):{above:0,below:0};
+    const counts=active?WaveLabMultiChart.hiddenCounts(charts.map(c=>document.getElementById(c.id)).filter(t=>t&&!t.classList.contains('wl-chart-suppressed')).map(t=>t.getBoundingClientRect()),viewport):{above:0,below:0};
     scrollHints.forEach((el,i)=>{const n=i?counts.below:counts.above;el.hidden=!active||!n;if(!el.hidden){el.textContent=(i?'▼ ':'▲ ')+n+' more chart'+(n===1?'':'s');el.style.left=(r.left+r.width/2)+'px';el.style.top=(i?r.bottom-25:r.top+3)+'px';}});
 }
 

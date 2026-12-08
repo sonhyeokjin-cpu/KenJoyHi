@@ -95,6 +95,8 @@ jobs:
       - run: node tests/test_diagnostics_menu.js
       - run: python -m unittest discover -s tests -p 'test_workspace_undo.py' -v
       - run: python -m unittest discover -s tests -p 'test_mrl.py' -v
+      - run: python -m unittest discover -s tests -p 'test_channel_names.py' -v
+      - run: node --check static/js/channel-ui.js && node --check static/js/popup-drag.js && node --check static/js/mrl.js
       - run: node --check static/js/mrl.js && node --check static/js/code-plotting.js && node --check static/js/code-plot-agent.js
       - run: node tests/test_ai_analysis.js && node tests/test_ai_agent_tools.js && node tests/test_code_plot_agent_refresh.js
       - run: python -m unittest discover -s tests -p 'test_workspace_metadata.py' -v

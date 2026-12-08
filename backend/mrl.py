@@ -188,10 +188,15 @@ def review_matches(names,rows):
         for i in range(1,len(parts)):
             k='_'.join(parts[:i])
             if k in dictionary and dictionary[k]==matched[n]:used.add(k)
+    ambiguous_candidates=[]
+    for name in ambiguous[:2000]:
+        parts=name.casefold().split('_')
+        ids=[i for k in range(1,len(parts)) for i in grouped.get('_'.join(parts[:k]),())]
+        ambiguous_candidates.append(dict(channel=name,indices=ids[:20]))
     issues=[i for i,r in enumerate(rows) if r['Param Code'].casefold() not in used]
     suggestions=[dict(index=i,candidates=suggest(rows[i]['Param Code'])) for i in issues[:2000]]
     return dict(duplicates=duplicates,matched=len(matched),total=len(names),ambiguous=ambiguous,
-                unmatched=unmatched,issues=issues,suggestions=suggestions,suggestion_limit=2000)
+                unmatched=unmatched,issues=issues,suggestions=suggestions,suggestion_limit=2000,ambiguous_candidates=ambiguous_candidates)
 
 
 def review_file(path,rows):

@@ -201,7 +201,7 @@ async function loadHistory(){
 }
 function on(id,fn){$(id)?.addEventListener('click',async()=>{try{await fn();}catch(e){status(e.message);}});}
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>show(b.dataset.tab);
-on('refresh',refresh);on('selectAll',()=>{for(const o of $('scanChannels').options)o.selected=true;});
+on('refresh',refresh);on('selectAll',()=>{for(const o of $('scanChannels').options)o.selected=true;globalThis.WaveLabChannelUI?.checkboxList($('scanChannels'));});
 on('scanRun',()=>run({kind:'scan',channels:Array.from($('scanChannels').selectedOptions).map(o=>o.value),detect_missing:$('detect_missing').checked,...range(),...numeric(['expected_hz','gap_factor','jitter_pct','flat_seconds','flat_tolerance','spike_sigma','spike_floor','step_threshold','baseline_window','drift_limit','noise_limit','lower','upper','rail_low','rail_high','rail_tolerance','rail_seconds','discrete_threshold','chatter_window','chatter_count'])}));
 on('eventRun',()=>run(profilePayload()));
 on('addProfileCondition',addProfileCondition);

@@ -1,3 +1,5 @@
+import csv
+from collections import Counter
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
@@ -98,8 +100,17 @@ def process_csv_file(filepath, file_type='regular'):
     try:
         logger.info(f"Processing CSV file: {filepath} (type: {file_type})")
 
-        header_df = pd.read_csv(filepath, nrows=0, encoding='utf-8')
-        all_columns = [col for col in header_df.columns if not col.startswith('Unnamed')]
+        # Inspect literal CSV headers before pandas can mangle duplicate names.
+        with open(filepath,encoding='utf-8-sig',newline='') as source:
+            header=next((row for row in csv.reader(source) if row and any(row)),[])
+        duplicates=[name for name,count in Counter(n for n in header if n).items() if count>1]
+        if duplicates:raise ValueError('Duplicate original CSV headers: '+', '.join(duplicates[:20]))
+        if not header or not header[0]:raise ValueError('CSV time column must have a name')
+        header_df = pd.read_csv(filepath, nrows=0, encoding='utf-8-sig')
+        if len(header)!=len(header_df.columns):raise ValueError('CSV header parser mismatch')
+        all_columns=[name for name in header if name]
+        if any(name!=header_df.columns[i] for i,name in enumerate(header) if name):
+            raise ValueError('CSV parser changed an original channel name; import stopped')
         if len(all_columns) < 2:
             raise ValueError("CSV must have at least a time and a data column.")
         time_col = all_columns[0]
@@ -163,6 +174,7 @@ def process_csv_file(filepath, file_type='regular'):
                         chunk_df.loc[mask, data_col], errors='coerce'
                     ).to_numpy(dtype=np.float64)
                     writers[parameter_name].append(relative_time, value_data)
+        return parameter_names
 
     except Exception as e:
         logger.error(f"Error processing CSV file: {str(e)}")
