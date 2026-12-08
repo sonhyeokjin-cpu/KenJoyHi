@@ -1,0 +1,29 @@
+/* Keep the parameter controls pinned; scroll only the parameter list. */
+.sidebar .tab-content:has(#plot-tab.active){min-height:0;overflow:hidden}
+.sidebar #plot-tab.active{height:100%;box-sizing:border-box;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.sidebar #plot-tab.active > :not(#parameters-list){flex-shrink:0}
+.sidebar #parameters-list{flex:1 1 auto;min-height:0;height:auto;max-height:none;overflow-y:auto;overscroll-behavior:contain}
+#plot-area.wl-chart-enlarged > .chart-container:not(.wl-enlarged-chart){display:none!important}
+.chart-enlarge-btn{border:0;background:transparent;color:#56768c;cursor:pointer;flex:none;border-radius:4px;padding:2px 5px;font:600 14px/1 'Segoe UI',sans-serif}
+.chart-enlarge-btn:hover,.chart-enlarge-btn[aria-pressed=true]{background:#e0edf7;color:#176b9b}
+.chart-enlarge-btn:focus-visible{outline:2px solid #3184b7}
+.wl-native-channel-select{display:none!important}
+.wl-check-picker{min-width:0;border:1px solid #c6d5e2;border-radius:6px;background:#fff;color:#29435e;overflow:hidden}
+.wl-check-tools{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:6px;background:#f1f5f9}
+.wl-check-tools input{flex:1;min-width:100px;width:auto!important}
+.wl-check-tools button{font-size:11px;padding:4px 6px}
+.wl-check-tools small{font-size:11px;color:#61788d}
+.wl-check-list{max-height:230px;overflow:auto;overscroll-behavior:contain}
+.wl-check-list .wl-check-row{display:flex!important;flex-direction:row!important;align-items:flex-start!important;gap:9px;padding:7px 9px;border-bottom:1px solid #e5edf4;cursor:pointer;min-width:0;font:12px/1.4 'Segoe UI','Malgun Gothic',sans-serif}
+.wl-check-row:hover{background:#edf5fb}
+.wl-check-row input[type=checkbox]{flex:none!important;width:16px!important;height:16px!important;min-width:16px;margin:2px 0!important;accent-color:#247fa9}
+.wl-check-row span{min-width:0;overflow-wrap:anywhere}
+.wl-check-row strong,.wl-check-row small{display:block}
+.wl-check-row small{color:#58748a;font-weight:400}
+.wl-channel-description{display:block;color:#607d92;font-size:11px;overflow-wrap:anywhere}
+#mrl-dialog .mrl-conflict{background:#fff4e5}
+#mrl-dialog #mrl-rows input[type=checkbox]{height:16px;min-height:16px;width:16px;margin:auto}
+#mrl-dialog [role=tab][aria-selected=true],#mrl-dialog #mrl-duplicates[aria-pressed=true]{background:#dcecf8;color:#175b86;border-color:#91b8d4}
+#mrl-dialog:has(#parameter-library-panel:not([hidden])) #mrl-load,#mrl-dialog:has(#parameter-library-panel:not([hidden])) #mrl-match-panel{display:none!important}
+.popup-header,.help-modal-header,.fr-head,.ws-header,.batch-bar,.wl-palette-head,dialog>header,dialog>h2,dialog>h3,#mrl-dialog>.mrl-bar:first-child,#diagnostics-dialog>div:first-child{cursor:move;touch-action:none}
+body.wl-window-dragging{user-select:none;cursor:move}

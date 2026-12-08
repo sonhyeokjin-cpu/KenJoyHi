@@ -304,7 +304,7 @@
         });
         function renderChannels(){
             const q=$('cp-db-search').value.toLowerCase(),list=$('cp-db-list');list.replaceChildren();
-            for(const name of channels.filter(n=>n.toLowerCase().includes(q))){
+            for(const name of channels.filter(n=>(globalThis.WaveLabChannels?.matches(n,q)??n.toLowerCase().includes(q)))){
                 const o=new Option(name,name);o.selected=chosen.has(name);list.add(o);
             }renderReference();
         }

@@ -26,7 +26,7 @@ async function ai(s,stage,context,image){const start=performance.now();let d;try
  metrics.push({stage,elapsed_s:d.elapsed_s??(performance.now()-start)/1000,usage:d.usage??{},image_encoded_bytes:image?.length||0,finish_reason:d.finish_reason});return d;
  }catch(e){metrics.push({stage,elapsed_s:(performance.now()-start)/1000,error:e.message,image_encoded_bytes:image?.length||0});throw e;}}
 function parse(text){let s=String(text).trim();if(/^~~~|^\x60{3}/.test(s))s=s.replace(/^(?:~~~|\x60{3})(?:json)?\s*/i,'').replace(/\s*(?:~~~|\x60{3})$/,'');return JSON.parse(s);}
-function renderChannels(){const search=$('fr-channel-search').value.toLowerCase(),list=$('fr-channels');list.replaceChildren();for(const n of names.filter(n=>n.toLowerCase().includes(search)).slice(0,1000)){const o=el('option',n);o.value=n;o.selected=selectedNames.has(n);list.append(o);}$('fr-channel-count').textContent=selectedNames.size+' / '+names.length+'개';}
+function renderChannels(){const search=$('fr-channel-search').value.toLowerCase(),list=$('fr-channels');list.replaceChildren();for(const n of names.filter(n=>globalThis.WaveLabChannels?.matches(n,search)??n.toLowerCase().includes(search)).slice(0,1000)){const o=el('option',n);o.value=n;o.selected=selectedNames.has(n);list.append(o);}$('fr-channel-count').textContent=selectedNames.size+' / '+names.length+'개';}
 $('fr-channels').onchange=()=>{for(const o of $('fr-channels').options){if(o.selected)selectedNames.add(o.value);else selectedNames.delete(o.value);}renderChannels();};
 $('fr-channel-search').oninput=renderChannels;
 $('fr-plotted').onclick=()=>{if(typeof charts!=='undefined')for(const c of charts)for(const n of c.parameters||[])if(names.includes(n))selectedNames.add(n);renderChannels();};
@@ -53,7 +53,7 @@ function field(parent,obj,key,label,type='text',opts=null,cls='',help=undefined)
  input.oninput=()=>{obj[key]=type==='number'?(input.value===''?null:Number(input.value)):input.value;invalidate();if(key==='channel')input.setAttribute('aria-invalid',String(!!input.value&&!names.includes(input.value)));};
  if(key==='operator'||key==='kind')input.onchange=()=>{renderEditor();};
  if(key==='channel'&&obj[key]&&!names.includes(obj[key]))input.setAttribute('aria-invalid','true');
- wrap.append(input);if(desc){const n=el('small',desc,'fr-help');n.id='fr-help-'+(++fieldCounter);input.setAttribute('aria-describedby',n.id);wrap.append(n);}parent.append(wrap);return input;
+ wrap.append(input);if(key==='channel'){const detail=el('small',globalThis.WaveLabChannels?.description(input.value)||'','wl-channel-description');input.addEventListener('input',()=>{detail.textContent=globalThis.WaveLabChannels?.description(input.value)||'';});wrap.append(detail);}if(desc){const n=el('small',desc,'fr-help');n.id='fr-help-'+(++fieldCounter);input.setAttribute('aria-describedby',n.id);wrap.append(n);}parent.append(wrap);return input;
 }
 function quiet(label,fn,cls=''){const b=button(label,fn);b.className='fr-quiet '+cls;return b;}
 function addId(key){const prefix=key==='points'?'TP':key==='phases'?'PH':'LIM';let i=1;while(card[key].some(r=>r.id===prefix+'-'+String(i).padStart(2,'0')))i++;return prefix+'-'+String(i).padStart(2,'0');}
@@ -87,7 +87,7 @@ function conditionList(parent,owner,key){
 function renderEditor(){
  const root=$('fr-editor');root.replaceChildren();updateUI();
  if(!card){root.append(el('p','먼저 시험계획을 입력하세요.','fr-empty'));return;}
- const datalist=el('datalist');datalist.id='fr-channel-list';for(const n of names.slice(0,10000)){const opt=el('option');opt.value=n;datalist.append(opt);}root.append(datalist);
+ const datalist=el('datalist');datalist.id='fr-channel-list';for(const n of names.slice(0,10000)){const opt=el('option');opt.value=n;opt.label=globalThis.WaveLabChannels?.description(n)||'';datalist.append(opt);}root.append(datalist);
  const [heading,help]=groupInfo[group];const head=el('div',undefined,'fr-section-header'),headingBox=el('div');headingBox.append(el('h4',heading),el('p',help));head.append(headingBox);
  if(group!=='meta')head.append(button('+ 추가',()=>addItem(group)));root.append(head);
  if(group==='meta'){const panel=el('div',undefined,'fr-card'),fields=el('div',undefined,'fr-fields');field(fields,card,'title','시험카드 제목');field(fields,card,'revision','개정번호');field(fields,card,'aircraft','항공기 / 시험 형상','text',null,'fr-span');field(fields,card,'notes','비행정보 / 참고사항','textarea',null,'fr-span');field(fields,card,'unresolved','미해결 조건','textarea',null,'fr-span');panel.append(fields);root.append(panel);return;}
@@ -224,7 +224,7 @@ $('fr-depth').onchange=()=>{const v=$('fr-depth').value;$('fr-depth-help').textC
 $('fr-depth').onchange();
 function resetResult(){document.dispatchEvent(new Event('wavelab-review-changed'));ledger=null;job=null;result=null;stale=false;selected.clear();report='';toolEvidence=[];metrics=[];aiStatus='';render();updateUI();}
 
-async function open(){if(busy)return;dialog.showModal();setBusy(true);let changed=false;try{const d=await api('channels');changed=epoch!==null&&epoch!==d.epoch;if(changed){resetResult();$('fr-confirm').checked=false;selectedNames.clear();}epoch=d.epoch;names=d.channels;selectedNames=new Set([...selectedNames].filter(x=>names.includes(x)));if(typeof charts!=='undefined')for(const c of charts)for(const n of c.parameters||[])if(names.includes(n))selectedNames.add(n);renderChannels();status('DB 채널 '+names.length+'개. '+(changed?'새 비행 데이터에 시험카드를 다시 확인하세요.':'시험조건을 입력하세요.'));}catch(e){status(e.message);}finally{setBusy(false);goStep(changed&&card?'builder':step==='results'&&!result?'source':step);}}
+async function open(){if(busy)return;dialog.showModal();setBusy(true);let changed=false;try{const d=await api('channels');changed=epoch!==null&&epoch!==d.epoch;if(changed){resetResult();$('fr-confirm').checked=false;selectedNames.clear();}epoch=d.epoch;names=d.channels;await globalThis.WaveLabChannels?.reload();selectedNames=new Set([...selectedNames].filter(x=>names.includes(x)));if(typeof charts!=='undefined')for(const c of charts)for(const n of c.parameters||[])if(names.includes(n))selectedNames.add(n);renderChannels();status('DB 채널 '+names.length+'개. '+(changed?'새 비행 데이터에 시험카드를 다시 확인하세요.':'시험조건을 입력하세요.'));}catch(e){status(e.message);}finally{setBusy(false);goStep(changed&&card?'builder':step==='results'&&!result?'source':step);}}
 $('flight-review-open').onclick=open;$('fr-close').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('keydown',e=>e.stopPropagation());
 function useCard(value){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('시험카드는 JSON 객체여야 합니다.');
@@ -297,7 +297,7 @@ globalThis.WaveLabReviewEvidence={
 function manualTools(root){
  if(exporting||stale||!result)return;
  const panel=el('details');panel.append(el('summary','선택 구간 통계 · AI 없이 계산'),el('p','시험점/이벤트의 상세 목록에서 1~2개 구간을 선택한 뒤 최대 4개 채널을 선택하세요. 기존 AI와 동일한 읽기 전용 Tool을 사용하며 현재 분석의 도구 예산을 공유합니다.','fr-help'));
- const list=el('select');list.multiple=true;list.size=Math.min(5,result.coverage.length||1);list.setAttribute('aria-label','추가 통계 파라미터');
+ const list=el('select');list.multiple=true;list.dataset.wlChannelMulti='true';list.size=Math.min(5,result.coverage.length||1);list.setAttribute('aria-label','추가 통계 파라미터');
  for(const name of result.coverage.map(c=>c.channel)){const o=el('option',name);o.value=name;list.append(o);}
  const target=el('div');const run=button('선택 채널 통계 계산',async()=>{
   if(busy||stale)return;

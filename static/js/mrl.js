@@ -14,7 +14,7 @@ function setBusy(v){
  for(const id of ['mrl-close','mrl-load','mrl-convert','mrl-add','mrl-export','mrl-apply','mrl-search','mrl-prev','mrl-next','mrl-library','library-save','library-search','library-channel','library-description','library-advanced'])$(id).disabled=v;
  for(const el of dialog.querySelectorAll('#mrl-sheets input,#mrl-sheets select,#mrl-rows input,#mrl-rows textarea,#mrl-rows button,#library-profile input'))el.disabled=v;
  for(const el of dialog.querySelectorAll('#mrl-import-tab,#mrl-match,#mrl-duplicates,#mrl-delete-selected,#mrl-select-page,#library-export,#library-import,#mrl-match-panel button,#mrl-match-panel select'))el.disabled=v;
- if(!v&& !$('mrl-editor').hidden)renderRows();
+ if(!v&& !$('mrl-editor').hidden){renderRows();if(preview&&!$('mrl-match-panel').hidden)renderMatches();}
 }
 async function api(path,body){
  const options={method:'POST',cache:'no-store',credentials:'same-origin',body};
@@ -89,7 +89,7 @@ function showImport(){
  if(busy)return;
  if(!dialog.open)dialog.showModal();
  $('parameter-library-panel').hidden=true;$('mrl-empty').hidden=importStage!=='empty';$('mrl-mapping').hidden=importStage!=='mapping';$('mrl-editor').hidden=importStage!=='editor';
- $('mrl-title').textContent='MRL · Import & Review';$('mrl-filename').textContent=file?.name||'파일을 선택하세요';$('mrl-import-tab').setAttribute('aria-selected','true');$('mrl-library').setAttribute('aria-selected','false');
+ $('mrl-match-panel').hidden=!preview||importStage!=='editor';$('mrl-title').textContent='MRL · Import & Review';$('mrl-filename').textContent=file?.name||'파일을 선택하세요';$('mrl-import-tab').setAttribute('aria-selected','true');$('mrl-library').setAttribute('aria-selected','false');
  status(importStage==='editor'?rows.length+'개 항목 · 편집본 유지':'XLSX / JSON 파일을 선택하거나 이전 매핑을 계속하세요.');
  if(importStage==='editor')renderRows();
 }
@@ -144,7 +144,7 @@ function renderLibrary(preferred){
 async function openLibrary(){
  if(busy||undoBlocked())return;
  if(!dialog.open)dialog.showModal();
- $('mrl-empty').hidden=true;$('mrl-mapping').hidden=true;$('mrl-editor').hidden=true;$('mrl-result').hidden=true;$('parameter-library-panel').hidden=false;$('mrl-import-tab').setAttribute('aria-selected','false');$('mrl-library').setAttribute('aria-selected','true');
+ $('mrl-match-panel').hidden=true;$('mrl-empty').hidden=true;$('mrl-mapping').hidden=true;$('mrl-editor').hidden=true;$('mrl-result').hidden=true;$('parameter-library-panel').hidden=false;$('mrl-import-tab').setAttribute('aria-selected','false');$('mrl-library').setAttribute('aria-selected','true');
  $('mrl-title').textContent='Parameter Library';$('mrl-filename').textContent='Current database';
  $('library-advanced').checked=false;$('library-profile').hidden=true;$('library-search').value='';
  setBusy(true);status('Loading parameter metadata…');

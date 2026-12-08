@@ -35,7 +35,7 @@ function show(name){
 }
 async function refresh(){
     const data=await api('channels');
-    profileChannels=data.channels;
+    profileChannels=data.channels;await globalThis.WaveLabChannels?.reload();
     for(const select of document.querySelectorAll('.profile-channel select'))fillProfileChannel(select);
     for(const id of ['scanChannels','blip','load']){
         const select=$(id);if(!select)continue;
