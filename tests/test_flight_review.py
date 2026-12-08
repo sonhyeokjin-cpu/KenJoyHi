@@ -215,6 +215,14 @@ class ManeuverTemplates(unittest.TestCase):
         self.assertEqual(m.effective_defaults(spec)['amplitude'],.1)
         spec['criteria']['amplitude']=.4
         self.assertEqual(m.effective_defaults(spec)['amplitude'],.4)
+    def test_absolute_push_buildup_targets(self):
+        from backend import maneuver_review as m
+        spec=m.normalize(dict(type='push',mapping={'nz':dict(channel='Z',unit='g',sign=1)},criteria={},extra=[],
+                              buildup=dict(enabled=True,levels='0.8,0.5,0.2',level_basis='absolute_nz')),['Z'])
+        cs=[dict(trigger=i*5,recovery=i*5+1,anchor=i*5+.5,segment=0,direction=-1,strength=1-x,metric=x) for i,x in enumerate([.8,.5,.2])]
+        m.annotate_buildup(spec,cs)
+        self.assertEqual([c['buildup']['planned_level'] for c in cs],[1,2,3])
+        self.assertTrue(all(c['buildup']['planned_match'] for c in cs))
     def test_catalog_sync(self):
         import json
         from backend.maneuver_review import CATALOG

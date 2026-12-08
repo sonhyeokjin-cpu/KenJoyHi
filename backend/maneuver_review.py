@@ -68,15 +68,18 @@ def normalize(spec,names):
     if type(enabled) is not bool:raise ValueError('Invalid buildup switch')
     gap=number(buildup.get('max_gap'),'buildup max gap',1,3600,True)
     tol=number(buildup.get('tolerance'),'buildup tolerance (%)',0,50,True)
+    level_basis=buildup.get('level_basis','strength')
+    if level_basis not in ('strength','absolute_nz') or (level_basis=='absolute_nz' and template['method'] not in ('pull','push')):raise ValueError('Invalid buildup level basis')
     levels=buildup.get('levels','')
     if not isinstance(levels,str) or len(levels)>512:raise ValueError('Invalid buildup levels')
     if levels.strip():
         try:lv=[float(x.strip()) for x in levels.split(',')]
         except ValueError:raise ValueError('Enter comma-separated numeric buildup levels')
-        if len(lv)>30 or any(not math.isfinite(x) or x<0 for x in lv) or any(a>=b for a,b in zip(lv,lv[1:])):raise ValueError('Buildup levels must be nonnegative and strictly increasing')
+        descending=level_basis=='absolute_nz' and template['method']=='push'
+        if len(lv)>30 or any(not math.isfinite(x) or (level_basis=='strength' and x<0) for x in lv) or any((a<=b if descending else a>=b) for a,b in zip(lv,lv[1:])):raise ValueError('Invalid buildup level order or value')
     return dict(type=key,mapping=out,extra=extra,criteria=vals,
                 profile=dict(cert=cert,name=text(profile.get('name',''),'profile name',100),basis=text(profile.get('basis',''),'certification basis',300),speed_basis=speed_basis),
-                baseline=baseline,buildup=dict(enabled=enabled,max_gap=gap,tolerance=tol,levels=levels))
+                baseline=baseline,buildup=dict(enabled=enabled,max_gap=gap,tolerance=tol,levels=levels,level_basis=level_basis))
 
 def channels(spec):
     return list(dict.fromkeys([m['channel'] for m in spec['mapping'].values()]+[m['channel'] for m in spec['extra']]))
@@ -215,8 +218,9 @@ def annotate_buildup(spec,candidates):
         else:attempt+=1
         evidence=dict(series=series,stage=stage,attempt=attempt,strength=strength,unit=build_strength_label(method),status='observed_intensity_only')
         if levels:
-            nearest=min(range(len(levels)),key=lambda i:abs(levels[i]-strength));target=levels[nearest]
-            evidence.update(planned_level=nearest+1,planned_value=target,planned_match=abs(strength-target)<=abs(target)*tol+1e-12)
+            observed=c['metric'] if opt['level_basis']=='absolute_nz' else strength
+            nearest=min(range(len(levels)),key=lambda i:abs(levels[i]-observed));target=levels[nearest]
+            evidence.update(planned_level=nearest+1,planned_value=target,planned_observed=observed,planned_basis=opt['level_basis'],planned_match=abs(observed-target)<=abs(target)*tol+1e-12)
         c['buildup']=evidence;prev=c
 
 def effective_defaults(spec):
