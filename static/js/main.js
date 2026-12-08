@@ -131,6 +131,8 @@ let selectedCharts = [];  // 여러 차트 선택을 위한 배열
 let charts = [];
 let globalStatisticsEnabled = false;
 let parameters = [];
+// Dataset identity must be initialized before any parameter-loading path.
+let configGeneration = 0;
 let updateTimeout = null;  // 디바운스를 위한 타임아웃 변수
 let fftChart = null;  // FFT 차트 인스턴스
 let fftResizeHandler = null;
@@ -4493,8 +4495,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// Initialize
-loadParameters();
+// Initial parameter fetch is deferred until the complete script and DOM are ready.
+// In particular, no configuration or chart state may still be uninitialized.
+document.addEventListener('DOMContentLoaded', () => {
+    void loadParameters().catch(error => {
+        console.error('Initial parameter loading failed:', error);
+        showNotification('Parameter initialization failed: '+error.message, 'error');
+    });
+}, {once:true});
 
 document.addEventListener('DOMContentLoaded', function() {
     // Patch generateBtn click event safely
@@ -5327,7 +5335,7 @@ async function restoreChartLayout(chartLayout) {
 
 // Configuration Editor 관련 코드
 let configData = []; // editor draft, independent from applied window.configData
-let configGeneration=0, configEditorRequest=0, configBusy=false, spreadsheetReady=false;
+let configEditorRequest=0, configBusy=false, spreadsheetReady=false;
 let configDraftSignature='';
 function configEditorVisible(){return document.getElementById('config-editor-popup')?.style.display==='block';}
 function isTextEditingTarget(target){return Boolean(target?.closest?.('input, textarea, select, [contenteditable], .monaco-editor'));}
