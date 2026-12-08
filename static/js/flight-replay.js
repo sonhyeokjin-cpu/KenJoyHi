@@ -25,7 +25,7 @@ function makeScene(d,datum=0){
 }
 function mesh(){
  const faces=[],lines=[];const face=(p,c)=>faces.push({p,c});
- function ellipsoid(c,s,color){const rings=8,n=16,at=(i,j)=>{let a=-Math.PI/2+Math.PI*i/rings,b=2*Math.PI*j/n;return add(c,[s[0]*Math.cos(a)*Math.cos(b),s[1]*Math.cos(a)*Math.sin(b),s[2]*Math.sin(a)]);};for(let i=0;i<rings;i++)for(let j=0;j<n;j++)face([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)],color);}
+ function ellipsoid(c,s,color){const rings=6,n=12,at=(i,j)=>{let a=-Math.PI/2+Math.PI*i/rings,b=2*Math.PI*j/n;return add(c,[s[0]*Math.cos(a)*Math.cos(b),s[1]*Math.cos(a)*Math.sin(b),s[2]*Math.sin(a)]);};for(let i=0;i<rings;i++)for(let j=0;j<n;j++)face([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)],color);}
  function box(c,s,color){const p=[];for(let k=0;k<8;k++)p.push(add(c,s.map((v,i)=>v*((k>>i)&1?1:-1))));for(const ids of [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]])face(ids.map(i=>p[i]),color);}
  function line(a,b,c,w=1){lines.push({a,b,c,w});}
  const skin=[160,181,185],glass=[64,124,152],dark=[84,105,113];
@@ -64,7 +64,7 @@ function render(canvas,view,scene,d,i,follow,zoom){
  const project=v=>{const q=sub(v,center);return [w/2+dot(q,right)*scale,h/2-dot(q,up)*scale,dot(q,depth)];};
  const line=(a,b,color,width=1)=>{const p=project(a),q=project(b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);ctx.stroke();};
  function poly(p,fill,stroke){ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=.55;ctx.stroke();}}
- const terrainSize=Math.max(scene.span*1.5,extent*1.6), step=terrainSize/18,cx=follow?center[0]:scene.center[0],cy=follow?center[1]:scene.center[1],patches=[];
+ const terrainSize=follow?extent*2:Math.max(scene.span*1.5,extent*1.6), step=terrainSize/18,cx=follow?center[0]:scene.center[0],cy=follow?center[1]:scene.center[1],patches=[];
  for(let a=0;a<18;a++)for(let b=0;b<18;b++){
   const x=cx-terrainSize/2+a*step,y=cy-terrainSize/2+b*step;
   const world=[[x,y],[x+step,y],[x+step,y+step],[x,y+step]].map(p=>[...p,scene.terrain(...p)]),p=world.map(project),shade=Math.round(6*Math.sin((a+b)*.8));
@@ -118,7 +118,7 @@ function draw(){
  $('wr-seek').value=String(elapsed);
  for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,Number($('wr-zoom').value));
 }
-function tick(now){if(!playing||!data||!dialog.open)return;if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;draw();if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}
+function tick(now){if(!playing||!data||!dialog.open)return;const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0])draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=(data.range[0]+elapsed).toFixed(3)+' s / +'+elapsed.toFixed(2)+' s';}if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}
 function clear(){stop();data=null;scene=null;elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
 function currentRange(){if(typeof currentTimeLogRange==='function'&&typeof charts!=='undefined')return currentTimeLogRange(charts,(typeof selectedCharts!=='undefined'&&selectedCharts.length===1)?selectedCharts[0]:typeof selectedChart!=='undefined'?(selectedChart?.id??selectedChart):null,null);return null;}
 function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간: '+range.min.toFixed(3)+' ~ '+range.max.toFixed(3)+' s':'차트에 파라미터를 표시한 후 구간을 선택하세요.';}

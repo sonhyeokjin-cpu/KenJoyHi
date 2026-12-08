@@ -8,5 +8,5 @@ The local read-only API samples at up to 30 Hz, capped at 18,001 frames; long ra
 
 Horizontal location is WGS84 ECEF-to-local ENU at the first valid GPS fix, intended for local flight areas. The terrain function in makeScene is the future DEM integration boundary: a later GeoTIFF reader must reproject horizontal CRS into WGS84/local ENU and establish vertical datum/units, no-data, coverage and interpolation before terrain replacement. No network access or external dependencies are required.
 
-Tests: python -m pytest tests/test_flight_replay.py; node tests/test_flight_replay.js.
+Tests: python -m pytest tests/test_flight_replay.py; node tests/test_flight_replay.js; python tests/test_flight_replay_browser.py (Playwright Chromium).
 Manual: open a DB, plot a channel, zoom, launch Flight Replay; choose channels and units, load; inspect 3 views, heading wrap, invalid intervals, pause/seek and speeds, close/reopen after dataset change. Verify on the packaged offline Windows app before use.
