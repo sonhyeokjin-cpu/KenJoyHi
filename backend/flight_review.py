@@ -7,6 +7,7 @@ import numpy as np
 from .diagnostics import profile_settings, combine_profile_intervals
 from .storage import iter_connection_chunks
 from . import maneuver_review as maneuver
+from . import maneuver_evidence as evidence
 
 VERSION = 'flight-review-1'
 MAX_CHANNELS = 60
@@ -264,16 +265,25 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
                         if c['entry_status']!='observed':c['criteria_status']=c['entry_status']
                         c['entry_range']=[a,t]
                 found.sort(key=lambda c:(c['criteria_status'] not in ('heuristic','criteria_observed'),c['start']))
+                if found:
+                    evaluator=evidence.EvidenceEvaluator(spec,definition,data,stop,start,end)
+                    row['evidence_version']=evidence.VERSION
+                    for ordinal,c in enumerate(found,1):
+                        c['_ordinal']=ordinal
+                        c['evidence_coverage']=evaluator.evaluate(c)
+                    found.sort(key=evidence.priority)
+                row['ranking']='criteria_then_evidence_coverage'
                 row['total_candidates']=len(found)
                 row['status']='candidate' if found else ('not_observed' if row['coverage_fraction']>=.999999 else 'unknown')
                 row['reason']='룰 기반 후보 · 승인 시험기준 충족 여부는 별도 검토. '+definition['rule']
                 row['longest_match_s']=max((c['end']-c['start'] for c in found),default=0.)
                 for k,c in enumerate(found):
                     if stop():raise InterruptedError('Cancelled')
-                    ident=f"P{idx+1}-{k+1}"
+                    ident=f"P{idx+1}-{c.pop('_ordinal')}"
                     a,b=c['start'],c['end']
                     if archive is not None:archive.add(ident,'point',p['id'],a,b)
                     if k>=min(MAX_INTERVALS,detail_budget):continue
+                    c['evidence_coverage']=evaluator.evaluate(c,details=True)
                     m=spec['mapping'][c['role']]
                     # Raw extremes over detected maneuver core, excluding context padding.
                     raw=stats(data,m['channel'],c['trigger'],c['recovery'])

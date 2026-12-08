@@ -2551,7 +2551,7 @@
     </dialog>
     <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/ai-analysis.js', v='6') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-review.css', v='4') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-review.css', v='5') }}">
     <dialog id="flight-review-dialog" class="fr-dialog" aria-labelledby="fr-title">
 <header class="fr-head"><div><small>WAVELAB / FLIGHT TEST INTELLIGENCE</small><h2 id="fr-title">Flight Test Review</h2><p>시험 계획과 비행 결과를 연결하는 분석 워크스페이스</p></div><div class="fr-head-actions"><span id="fr-db-state" class="fr-pill">DB 확인 중</span><button id="fr-close" type="button" class="fr-icon-btn" aria-label="Flight Review 닫기">×</button></div></header>
 <nav class="fr-steps" aria-label="분석 진행 단계">
@@ -2603,7 +2603,7 @@
 </div>
 <footer class="fr-footer"><div class="fr-footer-status"><div id="fr-status" role="status" aria-live="polite">Ready</div><small>시험조건 충족 후보는 시험 적합성 또는 비행 승인을 의미하지 않습니다.</small></div><div class="fr-footer-actions"><button id="fr-prev" type="button">← 이전</button><button id="fr-next" type="button" class="fr-primary">다음 →</button><button id="fr-run" type="button" class="fr-primary" hidden>원본 수치 분석 실행</button><button id="fr-stop" type="button" disabled hidden>중지</button></div></footer>
 </dialog>
-    <script src="{{ url_for('static', filename='js/flight-review.js', v='6') }}"></script>
+    <script src="{{ url_for('static', filename='js/flight-review.js', v='7') }}"></script>
     <dialog id="workspace-library" aria-labelledby="workspace-library-title">
         <header class="ws-header">
             <div class="ws-heading"><span class="ws-eyebrow">WAVELAB / ANALYSIS LIBRARY</span><h2 id="workspace-library-title">Analysis Workspace</h2><p>재사용 가능한 분석 환경 · 원본 데이터와 독립</p></div>

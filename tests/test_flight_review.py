@@ -223,6 +223,53 @@ class ManeuverTemplates(unittest.TestCase):
         m.annotate_buildup(spec,cs)
         self.assertEqual([c['buildup']['planned_level'] for c in cs],[1,2,3])
         self.assertTrue(all(c['buildup']['planned_match'] for c in cs))
+    def test_evidence_profiles_complete(self):
+        from backend import maneuver_review as m, maneuver_evidence as ev
+        for key,d in m.TEMPLATES.items():
+            w=ev.weights(dict(type=key),d)
+            self.assertTrue(set(d['req'])<=set(w))
+            self.assertTrue(set(w)<=set(d['req']+d['rec']+d['opt']))
+            self.assertEqual(sum(w.values())+(15 if d['method'] in ev.DYNAMIC else 0),100)
+    def test_evidence_nz_only_vs_full_and_missing(self):
+        from backend import maneuver_review as m, maneuver_evidence as ev
+        t=np.arange(0,10.001,.05);data={n:(t,np.ones_like(t)) for n in ['NZ','Q','C','P','S']}
+        mapping={r:dict(channel=n,unit=u,sign=1) for r,n,u in [('nz','NZ','g'),('q','Q','deg/s'),('control','C','raw'),('pitch','P','deg'),('speed','S','m/s')]}
+        candidate=dict(trigger=3.,recovery=7.,start=2.,end=8.,notes=[])
+        def score(mapping):
+            s=m.normalize(dict(type='pull',mapping=mapping,criteria={},extra=[]),data)
+            return ev.EvidenceEvaluator(s,m.TEMPLATES['pull'],data,lambda:False,0,10).evaluate(candidate,True)
+        self.assertAlmostEqual(score({'nz':mapping['nz']})['score'],50.)
+        self.assertAlmostEqual(score(mapping)['score'],100.)
+        q=np.ones_like(t);q[(t>=4)&(t<=6)]=np.nan;data['Q']=(t,q)
+        partial=score(mapping);self.assertLess(partial['score'],100.)
+        self.assertEqual(partial['required_joint_pct'],100.)
+        self.assertEqual(next(x for x in partial['roles'] if x['role']=='q')['status'],'partial_native')
+    def test_evidence_cadence_and_duplicate(self):
+        from backend import maneuver_review as m, maneuver_evidence as ev
+        t=np.arange(0,10.001,.05);slow=np.arange(0,10.001,1.)
+        data={'Z':(t,np.ones_like(t)),'Q':(slow,np.ones_like(slow))}
+        def run(q):
+            s=m.normalize(dict(type='pull',mapping={'nz':dict(channel='Z',unit='g',sign=1),'q':dict(channel=q,unit='deg/s',sign=1)},criteria={},extra=[]),data)
+            return ev.EvidenceEvaluator(s,m.TEMPLATES['pull'],data,lambda:False,0,10).evaluate(dict(trigger=3.,recovery=7.,start=2.,end=8.,notes=[]),True)
+        slow_q=next(x for x in run('Q')['roles'] if x['role']=='q')
+        self.assertEqual(slow_q['native_pct'],100.)
+        self.assertEqual(slow_q['cadence_pct'],0.)
+        self.assertEqual(slow_q['status'],'cadence_limited')
+        dup=run('Z');self.assertEqual(dup['score'],0.)
+        self.assertTrue(all(x['status']=='duplicate_channel' for x in dup['roles'] if x['channel']=='Z'))
+    def test_evidence_temporal_overlap_context_and_priority(self):
+        from backend import maneuver_review as m, maneuver_evidence as ev
+        t=np.arange(0,10.001,.05);z=np.ones_like(t);q=z.copy()
+        z[t<5]=np.nan;q[t>=5]=np.nan
+        data={'Z':(t,z),'Q':(t,q)}
+        s=m.normalize(dict(type='pull',mapping={'nz':dict(channel='Z',unit='g',sign=1),'q':dict(channel='Q',unit='deg/s',sign=1)},criteria={},extra=[]),data)
+        e=ev.EvidenceEvaluator(s,m.TEMPLATES['pull'],data,lambda:False,0,10).evaluate(dict(trigger=3.,recovery=7.,start=2.,end=8.,notes=[]),True)
+        self.assertEqual(next(x for x in e['roles'] if x['role']=='q')['joint_pct'],0.)
+        self.assertEqual(e['context']['before_pct'],0.)
+        self.assertEqual(e['context']['after_pct'],100.)
+        a=dict(criteria_status='heuristic',start=0,anchor=1,evidence_coverage=dict(score=50))
+        b=dict(criteria_status='heuristic',start=2,anchor=3,evidence_coverage=dict(score=90))
+        self.assertEqual(sorted([a,b],key=ev.priority),[b,a])
     def test_catalog_sync(self):
         import json
         from backend.maneuver_review import CATALOG
