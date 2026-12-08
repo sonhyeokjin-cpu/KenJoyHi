@@ -157,6 +157,8 @@ from backend.diagnostics_api import register_diagnostics
 register_diagnostics(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_workflow_epoch)
 from backend.flight_review_api import register_flight_review
 register_flight_review(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_workflow_epoch)
+from backend.flight_replay import register_flight_replay
+register_flight_replay(app, DB_PATH, _dataset_workflow_lock, lambda: _dataset_workflow_epoch)
 
 @app.before_request
 def guard_dataset_workflow():

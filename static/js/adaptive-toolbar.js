@@ -7,7 +7,7 @@ const control=(text,fn)=>{const b=node('button',text,'wl-command');b.type='butto
 const groups={
  signal:['fft','lpf','bpf','ma','rms'],
  engineering:['scatter','rotor','derived'],
- flight:['review','event','setlog','movelog','timeline'],
+ flight:['review','replay','event','setlog','movelog','timeline'],
  data:['compare','diagnostics','unit','bit'],
  view:['workspace','layout','alignment'],
  ai:['ai']
@@ -26,6 +26,7 @@ const specs={
  derived:['New Derived','파생 파라미터 수식','derived-para-btn'],
  event:['Event Finder','이벤트 찾기 복수 조건 구간 검색','diagnostics-launch'],
  review:['Flight Review','시험카드 시험점 비행시험','flight-review-open'],
+ replay:['Flight Replay','3D 항공기 자세 GPS 궤적 재생','flight-replay-open'],
  setlog:['Set Log','타임 로그 등록','time-segment-btn'],
  movelog:['Move to Log','로그 이동 수정 삭제','time-segment-btn'],
  timeline:['Flight Timeline','비행 타임라인 로그 이벤트',''],

@@ -1205,6 +1205,7 @@
                     <span class="toolbar-group-label">ANALYSIS</span>
                     <button id="ai-analysis-btn" class="btn" title="Local AI Time Log analysis">✦ AI 분석</button>
                     <button id="flight-review-open" class="btn" type="button" title="시험카드 및 원본 수치 기반 비행시험 검토">Flight Review</button>
+                    <button id="flight-replay-open" class="btn" type="button" title="현재 구간 항공기 자세 및 비행 경로 3D 재생">Flight Replay</button>
                     <button id="minMaxBtn" class="btn btn-primary" aria-pressed="false"><span class="shortcut-badge" style="display:none;">3</span><span class="stats-switch" aria-hidden="true"></span>Min/Max</button>
                     <button id="fft-btn" class="btn" title="FFT Analysis (Alt+4)"><span class="shortcut-badge" style="display:none;">4</span>FFT</button>
                     <button id="scatter-btn" class="btn disabled" disabled title="Scatter Plot (Alt+5)"><span class="shortcut-badge" style="display:none;">5</span>Scatter</button>
@@ -2782,7 +2783,9 @@
     </dialog>
     <script src="{{ url_for('static', filename='js/mrl.js', v='6') }}"></script>
     <script src="{{ url_for('static', filename='js/log-batch.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='2') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-replay.css', v='1') }}">
+    <script src="{{ url_for('static', filename='js/flight-replay.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='3') }}"></script>
     <script src="{{ url_for('static', filename='js/popup-drag.js', v='2') }}"></script>
 </body>
 </html>

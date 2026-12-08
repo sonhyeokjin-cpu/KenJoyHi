@@ -1,0 +1,140 @@
+"""Read-only, bounded flight replay sampling. All output times are DB seconds."""
+import ipaddress
+import secrets
+import numpy as np
+from flask import Blueprint, jsonify, request
+from .plot_data import PlotData
+
+FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'baro', 'radar', 'speed')
+REQUIRED = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'speed')
+MAX_FRAMES = 18001
+UNIT_FACTORS = {'deg': 1., 'rad': 180/np.pi, 'm': 1., 'ft': .3048,
+                'm/s': 1., 'kt': .5144444444444445, 'km/h': 1/3.6}
+UNITS = {k: ('deg', 'rad') for k in FIELDS[:5]}
+UNITS.update(baro=('m', 'ft'), radar=('m', 'ft'), speed=('m/s', 'kt', 'km/h'))
+
+def interpolate(t, y, grid, circular=False, max_gap=None):
+    """No extrapolation; do not bridge nonfinite samples or long gaps."""
+    t, y = np.asarray(t, float), np.asarray(y, float)
+    if not len(t):
+        return np.full(len(grid), np.nan)
+    if not np.all(np.isfinite(t)) or np.any(np.diff(t) <= 0):
+        raise ValueError('Replay requires strictly increasing finite channel timestamps.')
+    delta = np.diff(t)
+    gap = max_gap if max_gap is not None else (3*np.median(delta) if len(delta) else 0)
+    right = np.searchsorted(t, grid, side='left')
+    r = np.minimum(right, len(t)-1)
+    l = np.maximum(r-1, 0)
+    exact = (right < len(t)) & (grid == t[r])
+    valid = ((right > 0) & (right < len(t)) & (t[r]-t[l] <= gap)
+             & np.isfinite(y[l]) & np.isfinite(y[r]))
+    out = np.full(len(grid), np.nan)
+    out[exact] = y[r[exact]]
+    mask = valid & ~exact
+    diff = y[r[mask]]-y[l[mask]]
+    if circular:
+        diff = (diff+180)%360-180
+    out[mask] = y[l[mask]]+diff*(grid[mask]-t[l[mask]])/(t[r[mask]]-t[l[mask]])
+    if circular:
+        out = (out+180)%360-180
+    return out
+
+def replay_payload(source, body):
+    if not isinstance(body, dict):
+        raise ValueError('Invalid replay request.')
+    def number(key):
+        v = body.get(key)
+        if isinstance(v, bool) or not isinstance(v, (int,float)) or not np.isfinite(v):
+            raise ValueError('Invalid '+key)
+        return float(v)
+    start, end = number('start'), number('end')
+    if not start < end or not np.isfinite(end-start):
+        raise ValueError('Select a valid chart range.')
+    gap = None if body.get('max_gap') is None else number('max_gap')
+    if gap is not None and gap <= 0:
+        raise ValueError('Maximum gap must be positive.')
+    channels = body.get('channels')
+    if not isinstance(channels, dict) or any(k not in FIELDS for k in channels):
+        raise ValueError('Invalid channel mapping.')
+    if any(not channels.get(k) for k in REQUIRED) or not (channels.get('baro') or channels.get('radar')):
+        raise ValueError('Select latitude, longitude, roll, pitch, yaw, speed and at least one altitude.')
+    mode = body.get('altitude_source')
+    if mode not in ('baro','radar') or not channels.get(mode):
+        raise ValueError('Select a mapped altitude source.')
+    available = set(source.channels())
+    count = min(MAX_FRAMES, max(2, int(min(MAX_FRAMES-1, (end-start)*30))+1))
+    grid = np.linspace(start, end, count)
+    data, cache = {}, {}
+    # Read only the selected interval (no silent extrapolation at boundaries).
+    for key in FIELDS:
+        spec = channels.get(key)
+        if not spec:
+            continue
+        if not isinstance(spec, dict) or not isinstance(spec.get('name'),str) or spec['name'] not in available or spec.get('unit') not in UNITS[key]:
+            raise ValueError('Invalid mapping or unit: '+key)
+        name = spec['name']
+        if name not in cache:
+            cache[name] = source.channel(name, start, end)
+        t, raw = cache[name]
+        y = raw * UNIT_FACTORS[spec['unit']]
+        if key == 'lat':
+            y = np.where(np.abs(y)<=90, y, np.nan)
+        if key == 'lon':
+            y = np.where(np.abs(y)<=360, y, np.nan)
+        if key == 'radar':
+            y = np.where(y>=0, y, np.nan)
+        data[key] = interpolate(t,y,grid,key in ('lon','roll','yaw'),gap)
+    valid = np.logical_and.reduce([np.isfinite(data[k]) for k in ('lat','lon','roll','pitch','yaw',mode)])
+    if not np.any(valid):
+        raise ValueError('No synchronized position/attitude/altitude samples. Check units, time range and gap.')
+    return dict(time=grid.tolist(), values={k:[float(v) if np.isfinite(v) else None for v in y] for k,y in data.items()},
+                valid=valid.tolist(), frame_rate=(count-1)/(end-start), altitude_source=mode,
+                range=[start,end], coverage=float(np.mean(valid)))
+
+def register_flight_replay(app, db_path, workflow_lock, epoch):
+    bp = Blueprint('flight_replay', __name__, url_prefix='/api/flight-replay')
+    token = secrets.token_urlsafe(32)
+    @bp.before_request
+    def guard():
+        try:
+            local = ipaddress.ip_address(request.remote_addr or '').is_loopback
+        except ValueError:
+            local = False
+        if not local or request.host not in ('127.0.0.1:9840','localhost:9840','[::1]:9840'):
+            return jsonify(error='Local WaveLab browser required'),403
+        if request.headers.get('Origin') not in (None,request.host_url.rstrip('/')) or request.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
+            return jsonify(error='Cross-origin request denied'),403
+        if request.method == 'POST' and not secrets.compare_digest(request.headers.get('X-WaveLab-Replay-Token',''),token):
+            return jsonify(error='Invalid replay session'),403
+        if request.content_length and request.content_length > 65536:
+            return jsonify(error='Request too large'),413
+    @bp.after_request
+    def no_cache(response):
+        response.headers['Cache-Control']='no-store'
+        return response
+    @bp.get('/channels')
+    def channels():
+        if not workflow_lock.acquire(False):
+            return jsonify(error='Another dataset operation is running'),409
+        try:
+            with PlotData(db_path) as source:
+                return jsonify(channels=source.channels(),token=token,epoch=epoch())
+        except (ValueError,OSError) as e:
+            return jsonify(error=str(e)),400
+        finally:
+            workflow_lock.release()
+    @bp.post('/sample')
+    def sample():
+        body = request.get_json(silent=True)
+        if not workflow_lock.acquire(False):
+            return jsonify(error='Another dataset operation is running'),409
+        try:
+            if not isinstance(body,dict) or type(body.get('epoch')) is not int or body['epoch']!=epoch():
+                return jsonify(error='Dataset changed. Reopen Flight Replay.'),409
+            with PlotData(db_path) as source:
+                return jsonify(replay_payload(source,body))
+        except (ValueError,TypeError,OverflowError) as e:
+            return jsonify(error=str(e)),400
+        finally:
+            workflow_lock.release()
+    app.register_blueprint(bp)
