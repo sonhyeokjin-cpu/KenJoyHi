@@ -183,3 +183,32 @@ assert.equal(faceOpacity(false,100),1);assert.equal(faceOpacity(false,20),.2);
 assert.equal(faceOpacity(true,100),.045);assert.equal(faceOpacity(true,10),.045);
 assert.equal(opacityPercent(NaN),75);assert.equal(opacityPercent(0),10);assert.equal(opacityPercent(101),100);
 console.log('Exact KF21 geometry and opacity controls verified');
+
+const {convexHull2D,ghostSilhouettes}=require('../static/js/flight-replay.js');
+assert.deepEqual(convexHull2D([[0,0],[1,0],[1,1],[0,1],[.5,.5],[0,0]]),[[0,0],[1,0],[1,1],[0,1]]);
+assert.deepEqual(convexHull2D([[0,0],[1,1],[2,2]]),[]);
+assert.equal(jet.ghostComponents.length,12);
+assert.equal(heli.ghostComponents,undefined);
+for(const part of ['MainWings','HorizontalTails','VerticalTails']){
+ const c=jet.ghostComponents.filter(x=>x.part===part);assert.equal(c.length,2);
+ assert(c.some(x=>x.points.every(p=>p[1]<0)));assert(c.some(x=>x.points.every(p=>p[1]>0)));
+}
+const ortho={camera:p=>p,screen:p=>[p[0],p[1]],near:-Infinity};
+const outlines=ghostSilhouettes(jet.ghostComponents,p=>p,ortho);
+assert.equal(outlines.length,12);
+const mainWing=outlines.filter(x=>x.part==='MainWings').flatMap(x=>x.points);
+assert(Math.abs(Math.max(...mainWing.map(p=>p[1]))-5.54)<1e-8);
+assert(Math.abs(Math.min(...mainWing.map(p=>p[1]))+5.54)<1e-8);
+for(const view of ['quarter','top','side']){
+ const cam=cameraFor(view,large,point,800,500,true,1,false,jet,{sideHeading:40});
+ const pose=(r,p,y)=>v=>bodyToWorld(v,r,p,y).map((n,i)=>n+point[i]);
+ const a=ghostSilhouettes(jet.ghostComponents,pose(0,0,40),cam),b=ghostSilhouettes(jet.ghostComponents,pose(35,20,85),cam);
+ assert(a.length>=10&&b.length>=10);
+ assert(a.every(x=>x.points.length>=3&&x.points.every(p=>p.every(Number.isFinite))));
+ assert.notDeepEqual(a,b);
+}
+const crossNear={part:'test',points:[[-1,-1,0],[1,-1,2],[0,1,2]],edges:[[0,1],[1,2],[2,0]]};
+const perspective={camera:p=>p,screen:p=>[p[0]/p[2],p[1]/p[2]],near:1};
+assert(ghostSilhouettes([crossNear],p=>p,perspective)[0].points.every(p=>p.every(Number.isFinite)));
+assert.equal(ghostSilhouettes([crossNear],p=>[p[0],p[1],p[2]-10],perspective).length,0);
+console.log('KF21 closed component ghost silhouettes and historical attitude verified');

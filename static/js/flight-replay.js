@@ -193,12 +193,42 @@ function ghostFrames(d,index,interval,duration,limit=MAX_GHOSTS){
  }
  return out.reverse();
 }
+// Screen-space convex outline of each connected major OBJ component.
+// A separate closed path for each wing/tail avoids disconnected feature
+// fragments and avoids filling the empty space between paired components.
+function convexHull2D(points){
+ const p=points.filter(v=>Number.isFinite(v[0])&&Number.isFinite(v[1])).map(v=>[v[0],v[1]]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ const unique=p.filter((v,i)=>!i||v[0]!==p[i-1][0]||v[1]!==p[i-1][1]);
+ if(unique.length<3)return [];
+ const cross2=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+ const chain=seq=>{const q=[];for(const v of seq){while(q.length>=2&&cross2(q[q.length-2],q[q.length-1],v)<=0)q.pop();q.push(v);}return q;};
+ const lo=chain(unique),hi=chain(unique.slice().reverse()),hull=lo.slice(0,-1).concat(hi.slice(0,-1));
+ return hull.length>=3?hull:[];
+}
+function ghostSilhouettes(components,transform,cam){
+ const out=[];
+ for(const component of components||[]){
+  const cameraPoints=component.points.map(p=>cam.camera(transform(p))),visible=cameraPoints.map(p=>p[2]>=cam.near);
+  if(!visible.some(Boolean))continue;
+  const points=cameraPoints.filter((_,i)=>visible[i]).map(cam.screen);
+  // Only near-plane crossing edges need clipping. Never project points
+  // behind the perspective camera, including historical poses off screen.
+  if(!visible.every(Boolean))for(const [a,b] of component.edges){
+   if(visible[a]===visible[b])continue;
+   const p=cameraPoints[a],q=cameraPoints[b],s=(cam.near-p[2])/(q[2]-p[2]);
+   points.push(cam.screen([p[0]+s*(q[0]-p[0]),p[1]+s*(q[1]-p[1]),cam.near]));
+  }
+  const hull=convexHull2D(points);if(hull.length>=3)out.push({part:component.part,points:hull});
+ }
+ return out;
+}
+
 function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  const rect=canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;
  const ratio=Math.min(root.devicePixelRatio||1,2),w=rect.width,h=rect.height;
  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
- ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
+ ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.ghostShapeCount='0';canvas.dataset.ghostMode='';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
  const aircraft=aircraftFor(settings.model),pt=scene.points[i],att=displayPose(d,scene,i,settings.estimate),sideHeading=settings.sideMode==='world'?null:(Number.isFinite(att.yaw)?att.yaw:0),cam=cameraFor(view,scene,pt,w,h,follow,zoom,settings.overview,aircraft,{...settings.orbit,sideHeading}),scale=cam.scale;
  const project=v=>{const q=cam.camera(v);return q[2]>=cam.near?cam.screen(q):null;};
  const projected=(points,closed=true)=>clipNear(points.map(cam.camera),cam.near,closed).map(cam.screen);
@@ -251,9 +281,21 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  trail(scene.points);
  const v=d.values,pose=(index,boost)=>{const center=scene.points[index],a=index===i?att:displayPose(d,scene,index,settings.estimate),basis=[[1,0,0],[0,1,0],[0,0,1]].map(p=>bodyToWorld(p,a.roll,a.pitch,a.yaw));const cache=new Map();return p=>{let q=cache.get(p);if(!q){q=[0,1,2].map(k=>center[k]+boost*(basis[0][k]*p[0]+basis[1][k]*p[1]+basis[2][k]*p[2]));cache.set(p,q);}return q;};};
  const boost=pt?modelScaleFor(cam,view,w,h,pt,settings.trueScale!==false,aircraft):1;
+ let ghostShapeCount=0;
  function ghost(g){
   const gp=scene.points[g.index];if(!gp)return;const transform=pose(g.index,boost),color='rgba(171,218,242,'+g.alpha.toFixed(3)+')';
-  ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle=color;ctx.lineWidth=.9;ctx.beginPath();for(const edge of aircraft.ghostLines){const p=projected([transform(edge.a),transform(edge.b)],false);if(p.length===2){ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);}}ctx.stroke();
+  ctx.lineJoin='round';ctx.lineCap='round';
+  if(aircraft.ghostComponents){
+   const shapes=ghostSilhouettes(aircraft.ghostComponents,transform,cam);
+   ghostShapeCount+=shapes.length;ctx.beginPath();
+   for(const shape of shapes){const p=shape.points;ctx.moveTo(p[0][0],p[0][1]);for(let k=1;k<p.length;k++)ctx.lineTo(p[k][0],p[k][1]);ctx.closePath();}
+   // All outlines have consistent winding; filling once avoids overlapping
+   // translucent faces multiplying opacity within one historical aircraft.
+   ctx.fillStyle='rgba(171,218,242,'+(g.alpha*.42).toFixed(3)+')';ctx.fill();
+   ctx.strokeStyle='rgba(195,231,248,'+Math.min(.65,g.alpha*1.25).toFixed(3)+')';ctx.lineWidth=1.05;ctx.stroke();
+  }else{
+   ctx.strokeStyle=color;ctx.lineWidth=.9;ctx.beginPath();for(const edge of aircraft.ghostLines){const p=projected([transform(edge.a),transform(edge.b)],false);if(p.length===2){ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);}}ctx.stroke();
+  }
   const p=project(gp);if(p&&p[0]>0&&p[0]<w&&p[1]>0&&p[1]<h){ctx.fillStyle=color;ctx.beginPath();ctx.arc(p[0],p[1],2.6,0,Math.PI*2);ctx.fill();text('−'+g.age.toFixed(1)+'s',p[0]+5,p[1]+11,color);}
  }
  for(const g of settings.ghosts||[])ghost(g);
@@ -284,9 +326,9 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  else{const bar=Math.pow(10,Math.floor(Math.log10(75/scale)));ctx.strokeStyle='#c3d9e3';ctx.beginPath();ctx.moveTo(10,h-12);ctx.lineTo(10+bar*scale,h-12);ctx.stroke();text(bar+' m',14+bar*scale,h-9,'#c3d9e3');}
  canvas.dataset.cameraMode=cam.perspective?(cam.local?'perspective-follow':'perspective-overview'):(cam.local?'ortho-follow':'ortho-overview');
  canvas.dataset.aircraftPixels=pt?String(Math.round(Math.max(aircraft.length,aircraft.width)*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
- canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.modelSource=aircraft.source;canvas.dataset.modelFaces=String(aircraft.faces.length);canvas.dataset.modelOpacity=String(faceOpacity(settings.wireOnly,settings.opacity));canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
+ canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.ghostMode=aircraft.ghostComponents?'silhouette':'wire';canvas.dataset.ghostShapeCount=String(ghostShapeCount);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.modelSource=aircraft.source;canvas.dataset.modelFaces=String(aircraft.faces.length);canvas.dataset.modelOpacity=String(faceOpacity(settings.wireOnly,settings.opacity));canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
 }
-const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose};
+const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),launch=$('flight-replay-open');if(!launch)return;
