@@ -7,7 +7,7 @@ const control=(text,fn)=>{const b=node('button',text,'wl-command');b.type='butto
 const groups={
  signal:['fft','lpf','bpf','ma','rms'],
  engineering:['scatter','rotor','derived'],
- flight:['review','event','setlog','movelog','timeline'],
+ flight:['review','replay','event','setlog','movelog','timeline'],
  data:['compare','diagnostics','unit','bit'],
  view:['workspace','layout','alignment'],
  ai:['ai']
@@ -26,6 +26,7 @@ const specs={
  derived:['New Derived','파생 파라미터 수식','derived-para-btn'],
  event:['Event Finder','이벤트 찾기 복수 조건 구간 검색','diagnostics-launch'],
  review:['Flight Review','시험카드 시험점 비행시험','flight-review-open'],
+ replay:['Flight Replay','3D 항공기 자세 GPS 궤적 재생','flight-replay-open'],
  setlog:['Set Log','타임 로그 등록','time-segment-btn'],
  movelog:['Move to Log','로그 이동 수정 삭제','time-segment-btn'],
  timeline:['Flight Timeline','비행 타임라인 로그 이벤트',''],
@@ -39,7 +40,7 @@ const specs={
  ai:['AI 분석','기존 이미지 기반 AI 해석','ai-analysis-btn']
 };
 const titles={signal:'Signal',engineering:'Engineering',flight:'Flight Test',data:'Data',view:'View',ai:'AI'};
-const primary=['add','undo','minmax','fft','review','ai'];
+const primary=['add','undo','minmax','review','ai'];
 const fixed=new Set(['add','undo','minmax']);
 let toolbar,strip,menu,palette,search,list,anchor=null,activeGroup='',favorites=[],favoriteBox,contextBox,timeline,timelineShown=false,resizeFrame=0,timelinePage=0;
 const current=id=>$(specs[id]?.[2]);
@@ -80,7 +81,7 @@ function fit(){
  for(const b of strip.querySelectorAll('[data-wl-group]'))b.classList.toggle('wl-overflowed',b.dataset.wlGroup!=='more'&&w<({signal:780,engineering:1000,flight:900,data:840,view:720}[b.dataset.wlGroup]||1200));
  // Fit against real width, not just nominal monitor breakpoints.
  for(const n of favoriteBox.children)n.classList.remove('wl-overflowed');contextBox.classList.remove('wl-overflowed');
- const candidates=[...Array.from(favoriteBox.children).reverse(),contextBox,...['engineering','flight','data','signal','view'].map(g=>$('wl-group-'+g)),current('fft'),current('ai'),current('review')];
+ const candidates=[...Array.from(favoriteBox.children).reverse(),contextBox,...['engineering','flight','data','signal','view'].map(g=>$('wl-group-'+g)),current('ai'),current('review')];
  for(const n of candidates){if(strip.scrollWidth<=strip.clientWidth+1)break;if(n)n.classList.add('wl-overflowed');}
  positionMenu();
 }

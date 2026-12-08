@@ -10,6 +10,9 @@ on:
       - 'templates/index.html'
       - 'tests/test_multi_chart_browser.py'
       - 'tests/test_flight_review_browser.py'
+      - 'tests/test_flight_replay_browser.py'
+      - 'static/js/flight-replay.js'
+      - 'static/css/flight-replay.css'
       - 'static/js/flight-review.js'
       - 'static/js/mrl.js'
       - 'static/js/channel-ui.js'
@@ -30,6 +33,9 @@ on:
       - 'templates/index.html'
       - 'tests/test_multi_chart_browser.py'
       - 'tests/test_flight_review_browser.py'
+      - 'tests/test_flight_replay_browser.py'
+      - 'static/js/flight-replay.js'
+      - 'static/css/flight-replay.css'
       - 'static/js/flight-review.js'
       - 'static/js/mrl.js'
       - 'static/js/channel-ui.js'
@@ -57,4 +63,5 @@ jobs:
       - run: python tests/test_parameter_ui_browser.py
       - run: python tests/test_adaptive_toolbar_browser.py
       - run: python tests/test_flight_review_browser.py
+      - run: python tests/test_flight_replay_browser.py
       - run: python tests/test_multi_chart_browser.py
