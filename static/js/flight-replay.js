@@ -56,35 +56,57 @@ function makeScene(d,datum=0,windowSeconds=0){
 // Nominal 15 m nose-to-tail airframe, separate illustrative 16.2 m rotor disc.
 const AIRFRAME_LENGTH=15,ROTOR_RADIUS=8.1,ROTOR_DIAMETER=2*ROTOR_RADIUS;
 const bodyShape=p=>[p[0]*AIRFRAME_LENGTH/12,p[1],p[2]];
-function mesh(){
- const faces=[],lines=[];const face=(p,c)=>faces.push({p:p.map(bodyShape),c});
- function ellipsoid(c,s,color){const rings=6,n=12,at=(i,j)=>{let a=-Math.PI/2+Math.PI*i/rings,b=2*Math.PI*j/n;return add(c,[s[0]*Math.cos(a)*Math.cos(b),s[1]*Math.cos(a)*Math.sin(b),s[2]*Math.sin(a)]);};for(let i=0;i<rings;i++)for(let j=0;j<n;j++)face([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)],color);}
- function box(c,s,color){const p=[];for(let k=0;k<8;k++)p.push(add(c,s.map((v,i)=>v*((k>>i)&1?1:-1))));for(const ids of [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]])face(ids.map(i=>p[i]),color);}
- function line(a,b,c,w=1,rotor=false){lines.push({a:rotor?a:bodyShape(a),b:rotor?b:bodyShape(b),c,w});}
- const skin=[160,181,185],glass=[64,124,152],dark=[84,105,113];
- ellipsoid([.8,0,0],[3.6,1.28,1.35],skin);
- ellipsoid([3,0,-.12],[1.35,1.03,.88],glass);
- ellipsoid([.5,0,-1.25],[1.65,1.04,.65],skin);
- for(const side of [-1,1]){
-  ellipsoid([-.15,side*.72,-1.48],[1.3,.46,.48],dark);
-  box([-.1,side*1.48,.38],[.72,.9,.10],skin);
-  line([.1,side*.85,.85],[-.5,side*1.05,1.65],'#95b1ba',2);
-  ellipsoid([-.5,side*1.05,1.65],[.27,.16,.29],dark);
+// Original exterior-only, approximate FRD models (metres), no downloaded assets.
+function mesh(kind='rotary'){
+ const faces=[],lines=[],ghostLines=[],skin=[151,181,194],glass=[70,143,176],dark=[83,112,128];
+ const face=(p,c=skin)=>faces.push({p,c});
+ function line(a,b,c='rgba(183,215,231,.78)',w=1,ghost=true){lines.push({a,b,c,w});if(ghost)ghostLines.push({a,b});}
+ function loop(p,c,w,ghost=true){for(let i=0;i<p.length;i++)line(p[i],p[(i+1)%p.length],c,w,ghost);}
+ function loft(stations,color=skin,n=8,dy=0){
+  const rings=stations.map(([x,w,top,bottom])=>Array.from({length:n},(_,i)=>{const a=2*Math.PI*i/n;return [x,dy+w*Math.sin(a),(top+bottom)/2+(bottom-top)/2*Math.cos(a)];}));
+  for(let i=1;i<rings.length;i++)for(let j=0;j<n;j++)face([rings[i-1][j],rings[i-1][(j+1)%n],rings[i][(j+1)%n],rings[i][j]],color);
+  face(rings[0].slice().reverse(),color);face(rings.at(-1),color);
+  for(let i=0;i<rings.length;i++)loop(rings[i],'rgba(158,197,215,.40)',.7,i===0||i===rings.length-1);
+  for(let j=0;j<n;j+=2)for(let i=1;i<rings.length;i++)line(rings[i-1][j],rings[i][j],'rgba(193,220,232,.66)',.9);
  }
- line([2.8,0,.82],[3.05,0,1.55],'#95b1ba',2);ellipsoid([3.05,0,1.55],[.23,.15,.23],dark);
- // Tapered tail boom and swept vertical fin; illustrative MAH-style airframe.
- const a=[-2.1,0,-.15],b=[-7.3,0,-.48],ring=(c,w,h)=>[[c[0],-w,c[2]-h],[c[0],w,c[2]-h],[c[0],w,c[2]+h],[c[0],-w,c[2]+h]],ra=ring(a,.66,.62),rb=ring(b,.19,.19);
- for(let i=0;i<4;i++)face([ra[i],ra[(i+1)%4],rb[(i+1)%4],rb[i]],skin);
- face([[-6.4,-.09,-.4],[-7.6,-.09,-.5],[-7.2,-.09,-2.1],[-6.85,-.09,-2.1]],skin);
- box([-6.0,0,-.38],[.43,1.04,.07],skin);
- line([0,0,-1.5],[0,0,-2.36],'#b7c9cc',2);
- ellipsoid([0,0,-2.36],[.32,.32,.15],dark);
- for(let i=0;i<48;i++){const a=i*2*Math.PI/48,b=(i+1)*2*Math.PI/48;line([ROTOR_RADIUS*Math.cos(a),ROTOR_RADIUS*Math.sin(a),-2.36],[ROTOR_RADIUS*Math.cos(b),ROTOR_RADIUS*Math.sin(b),-2.36],'rgba(176,210,216,.28)',1,true);}
- for(let i=0;i<4;i++){const a=i*Math.PI/2;line([0,0,-2.36],[8*Math.cos(a),8*Math.sin(a),-2.36],'rgba(180,212,218,.7)',2,true);}
- for(let i=0;i<4;i++){const a=i*Math.PI/2;line([-7.25,0,-1.45],[-7.25+1.05*Math.cos(a),0,-1.45+1.05*Math.sin(a)],'#9bb4ba',1.5);}
- return {faces,lines};
+ function slab(p,t,color=skin,axis=2){
+  const top=p.map(v=>v.map((x,i)=>x-(i===axis?t/2:0))),bottom=p.map(v=>v.map((x,i)=>x+(i===axis?t/2:0)));
+  face(top,color);face(bottom.slice().reverse(),color);
+  for(let i=0;i<p.length;i++)face([top[i],top[(i+1)%p.length],bottom[(i+1)%p.length],bottom[i]],color);
+  loop(top,'rgba(197,225,239,.86)',1.1);loop(bottom,'rgba(158,193,213,.48)',.75,false);
+ }
+ function ring(c,r,plane='xy',n=32,ghost=true){const p=Array.from({length:n},(_,i)=>{const a=2*Math.PI*i/n;return plane==='xy'?[c[0]+r*Math.cos(a),c[1]+r*Math.sin(a),c[2]]:[c[0]+r*Math.cos(a),c[1],c[2]+r*Math.sin(a)];});loop(p,'rgba(180,212,226,.56)',1,ghost);}
+ if(kind==='fixed'){
+  loft([[-9.5,.65,-.48,.48],[-8.4,1.75,-.74,.68],[-5.8,2.04,-.92,.92],[-2,2.17,-1.1,1],[1.1,1.93,-1.04,.91],[4.3,1.23,-.78,.68],[7.2,.65,-.45,.42],[9.5,0,0,0]],skin,10);
+  loft([[1.9,.64,-1.09,-.72],[3.1,.81,-1.86,-.78],[4.7,.68,-1.77,-.54],[6,.31,-.76,-.40]],glass,8);
+  for(const s of [-1,1]){
+   slab([[2.5,s*1.75,-.12],[-2.3,s*6.8,.12],[-4.8,s*6.8,.12],[-7.1,s*2,-.04]],.21);
+   slab([[-5.4,s*1.25,.03],[-7.3,s*4.1,-.02],[-9.2,s*3.4,.06],[-8.9,s*1.10,.04]],.16);
+   slab([[-4.8,s*1.35,-.54],[-6.5,s*2.65,-3.05],[-8.1,s*2.86,-3.05],[-9.15,s*1.7,-.52]],.20,skin,1);
+   const inlet=[[2.6,s*1.62,-.66],[2.6,s*2.10,-.22],[2.6,s*1.95,.72],[2.6,s*1.36,.60]];face(inlet,dark);loop(inlet);
+   const outlet=[[-9.5,s*.42,-.42],[-9.5,s*1.32,-.42],[-9.5,s*1.32,.39],[-9.5,s*.42,.39]];face(outlet,dark);loop(outlet);
+   line([4.2,s*1.13,-.50],[-5.8,s*2.04,-.36],'rgba(202,229,240,.86)',1.1);
+  }
+ }else{
+  loft([[-3.6,.65,-1.14,.53],[-2.3,1.12,-1.43,1.1],[.4,1.19,-1.48,1.22],[2.6,.95,-1.22,1],[4.2,.68,-.57,.61],[5.5,.08,-.08,.16]],skin,10);
+  loft([[.5,.68,-1.48,-.76],[1.8,.73,-2.18,-.74],[2.9,.68,-1.96,-.51],[4.45,.46,-1.21,-.20],[5.05,.12,-.36,.03]],glass,8);
+  loft([[-9.3,.17,-.48,-.10],[-7.7,.28,-.57,.04],[-5.4,.45,-.73,.33],[-3,.7,-1,.64]],skin,8);
+  slab([[-8.1,0,-.30],[-9.5,0,-.35],[-9.18,0,-2.47],[-8.44,0,-2.64]],.12,skin,1);
+  for(const s of [-1,1]){
+   slab([[.5,s*.87,.30],[-.3,s*2.95,.44],[-1.27,s*2.88,.44],[-1.42,s*.91,.30]],.18);
+   slab([[-6.45,s*.25,-.42],[-7.10,s*1.73,-.39],[-7.65,s*1.65,-.39],[-7.4,s*.25,-.42]],.10);
+   loft([[-2.75,.35,-1.72,-.74],[-1.7,.48,-2.12,-.72],[.62,.40,-1.95,-.71],[1.12,.21,-1.54,-.85]],dark,8,s*.91);
+   line([-1.25,s*.78,.89],[-1.63,s*1.04,1.77],'rgba(190,220,232,.86)',1.6);ring([-1.63,s*1.04,1.83],.36,'xz',16,false);
+  }
+  line([3.1,0,.74],[3.35,0,1.67],'rgba(190,220,232,.86)',1.6);ring([3.35,0,1.76],.29,'xz',16,false);
+  line([0,0,-1.45],[0,0,-2.65],'rgba(205,230,241,.91)',2);ring([0,0,-2.65],ROTOR_RADIUS,'xy',48);
+  for(let i=0;i<4;i++){const a=i*Math.PI/2,b=a+.034;loop([[.30*Math.cos(a),.30*Math.sin(a),-2.65],[7.94*Math.cos(a),7.94*Math.sin(a),-2.65],[7.94*Math.cos(b),7.94*Math.sin(b),-2.65],[.30*Math.cos(b+.23),.30*Math.sin(b+.23),-2.65]],'rgba(190,220,235,.78)',1,false);}
+  ring([-8.98,.12,-1.62],.93,'xz',24);for(let k=0;k<4;k++){const a=k*Math.PI/2;line([-8.98,.12,-1.62],[-8.98+.92*Math.cos(a),.12,-1.62+.92*Math.sin(a)],'rgba(185,216,229,.75)',1,false);}
+ }
+ return {faces,lines,ghostLines,length:kind==='fixed'?19:15,width:kind==='fixed'?13.6:ROTOR_DIAMETER,kind};
 }
-const aircraft=mesh();
+const AIRCRAFT={rotary:mesh('rotary'),fixed:mesh('fixed')};
+function aircraftFor(kind){return AIRCRAFT[kind==='fixed'?'fixed':'rotary'];}
 // Percent of nominal, not raw revolutions/minute; retain original opacity.
 function rpmStyle(rpm){
  if(!Number.isFinite(rpm)||rpm<0)return {state:'unavailable',mix:0,color:null};
@@ -101,13 +123,13 @@ function rotorColor(original,style){
 }
 const VIEWS={top:{right:[1,0,0],up:[0,1,0]},side:{right:[1,0,0],up:[0,0,1]}};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),MAX_GHOSTS=16;
-function cameraFor(view,scene,pt,w,h,follow,zoom,overview=false){
+function cameraFor(view,scene,pt,w,h,follow,zoom,overview=false,model=aircraftFor('rotary'),orbit={}){
  const short=Math.min(w,h),z=clamp(zoom,.5,16);
  if(view==='quarter'){
   const local=!overview&&!!pt,center=local?pt:scene.center;
-  const depression=14*D,forward=norm([.77*Math.cos(depression),.638*Math.cos(depression),-Math.sin(depression)]);
+  const depression=clamp(orbit.elevation??14,3,65)*D,azimuth=(orbit.azimuth??39.65)*D,forward=norm([Math.cos(azimuth)*Math.cos(depression),Math.sin(azimuth)*Math.cos(depression),-Math.sin(depression)]);
   const right=norm(cross(forward,[0,0,1])),up=norm(cross(right,forward)),focal=h/2/Math.tan(34*D/2);
-  const nominal=clamp(short*.46,130,250),distance=Math.max(23,focal*ROTOR_DIAMETER/(short*.76),local?focal*ROTOR_DIAMETER/nominal/z:scene.extent*1.75/z);
+  const size=Math.max(model.length,model.width),nominal=clamp(short*.46,130,250),distance=Math.max(size*1.42,focal*size/(short*.76),local?focal*size/nominal/z:scene.extent*1.75/z);
   const eye=sub(center,mul(forward,distance)),near=Math.max(.5,distance*.015);
   const camera=v=>{const q=sub(v,eye);return [dot(q,right),dot(q,up),dot(q,forward)];};
   const screen=q=>[w/2+q[0]*focal/q[2],h*.48-q[1]*focal/q[2],-q[2]];
@@ -127,11 +149,11 @@ function clipNear(points,near,closed=true){
  for(let i=0;i<points.length;i++){const a=points[(i+points.length-1)%points.length],b=points[i],ai=a[2]>=near,bi=b[2]>=near;if(ai!==bi)out.push(intersection(a,b));if(bi)out.push(b);}
  return out;
 }
-function modelScaleFor(cam,view,w,h,point,trueScale=true){
+function modelScaleFor(cam,view,w,h,point,trueScale=true,model=aircraftFor('rotary')){
  if(trueScale)return 1;
  const short=Math.min(w,h),target=view==='quarter'?clamp(short*.30,100,185):clamp(short*.27,48,90);
  const depth=cam.perspective?cam.camera(point)[2]:0,ppm=cam.perspective&&depth>=cam.near?cam.focal/depth:cam.scale;
- return Math.max(1,target/(ROTOR_DIAMETER*Math.max(ppm,1e-9)));
+ return Math.max(1,target/(Math.max(model.length,model.width)*Math.max(ppm,1e-9)));
 }
 function ghostFrames(d,index,interval,duration,limit=MAX_GHOSTS){
  if(!d?.time?.length||!Number.isFinite(interval)||!Number.isFinite(duration)||interval<=0||duration<interval||index<=0)return [];
@@ -153,7 +175,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
  ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
- const pt=scene.points[i],cam=cameraFor(view,scene,pt,w,h,follow,zoom,settings.overview),scale=cam.scale;
+ const aircraft=aircraftFor(settings.model),pt=scene.points[i],cam=cameraFor(view,scene,pt,w,h,follow,zoom,settings.overview,aircraft,settings.orbit),scale=cam.scale;
  const project=v=>{const q=cam.camera(v);return q[2]>=cam.near?cam.screen(q):null;};
  const projected=(points,closed=true)=>clipNear(points.map(cam.camera),cam.near,closed).map(cam.screen);
  function line(a,b,color,width=1,dash=[]){const p=projected([a,b],false);if(p.length!==2)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);ctx.stroke();ctx.setLineDash([]);}
@@ -184,7 +206,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   if(view!=='top'){
    line(pt,g,'rgba(229,240,242,.65)',1,[4,5]);const p=project(g);
    if(p&&p[0]>=0&&p[0]<=w&&p[1]>=0&&p[1]<=h){
-    const ring=Array.from({length:24},(_,k)=>{const a=k*Math.PI/12;return groundAt([g[0]+8.1*Math.cos(a),g[1]+8.1*Math.sin(a)]);});
+    const ring=Array.from({length:24},(_,k)=>{const a=k*Math.PI/12;return groundAt([g[0]+aircraft.width/2*Math.cos(a),g[1]+aircraft.width/2*Math.sin(a)]);});
     poly(projected(ring),'rgba(13,26,32,.38)','rgba(180,215,203,.65)');text('GROUND*',p[0]+7,p[1]-5,'#e1efdb');
    }
   }
@@ -204,26 +226,21 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  if(settings.rawTrail&&scene.smoothing.requested>0)trail(scene.rawPoints,true);
  trail(scene.points);
  const v=d.values,pose=(index,boost)=>{const center=scene.points[index];return p=>add(center,bodyToWorld(mul(p,boost),v.roll[index],v.pitch[index],v.yaw[index]));};
- const boost=pt?modelScaleFor(cam,view,w,h,pt,settings.trueScale!==false):1;
+ const boost=pt?modelScaleFor(cam,view,w,h,pt,settings.trueScale!==false,aircraft):1;
  function ghost(g){
   const gp=scene.points[g.index];if(!gp)return;const transform=pose(g.index,boost),color='rgba(171,218,242,'+g.alpha.toFixed(3)+')';
-  const outlines=[
-   [[4.35,0,0],[2.6,0,-1.0],[.2,0,-1.7],[-2.5,0,-.8],[-7.3,0,-.5],[-7.2,0,-2.1],[-6.7,0,-2.1],[-6.1,0,-.4],[-2.5,0,.7],[.6,0,1.35],[3.2,0,.85],[4.35,0,0]],
-   [[4.35,0,0],[2.6,1,0],[.4,1.28,0],[-2.1,.66,0],[-7.3,0,-.5],[-2.1,-.66,0],[.4,-1.28,0],[2.6,-1,0],[4.35,0,0]],
-   [[.7,-2.4,.38],[.7,2.4,.38]],[[0,0,-1.5],[0,0,-2.36]]];
-  for(const path of outlines)for(let k=1;k<path.length;k++)line(transform(bodyShape(path[k-1])),transform(bodyShape(path[k])),color,1.2);
-  for(let k=0;k<24;k++){const a=k*Math.PI/12,b=(k+1)*Math.PI/12;line(transform([8.1*Math.cos(a),8.1*Math.sin(a),-2.36]),transform([8.1*Math.cos(b),8.1*Math.sin(b),-2.36]),color,1);}
+  for(const edge of aircraft.ghostLines)line(transform(edge.a),transform(edge.b),color,.9);
   const p=project(gp);if(p&&p[0]>0&&p[0]<w&&p[1]>0&&p[1]<h){ctx.fillStyle=color;ctx.beginPath();ctx.arc(p[0],p[1],2.6,0,Math.PI*2);ctx.fill();text('−'+g.age.toFixed(1)+'s',p[0]+5,p[1]+11,color);}
  }
  for(const g of settings.ghosts||[])ghost(g);
  if(pt){
-  const transform=pose(i,boost),rpm=rpmStyle(v.rpm?.[i]),polys=[];
+  const transform=pose(i,boost),rpm=rpmStyle(aircraft.kind==='rotary'?v.rpm?.[i]:null),polys=[];
   for(const f of aircraft.faces){
    const world=f.p.map(transform),p=projected(world);if(p.length<3)continue;
    const n=norm(cross(sub(world[1],world[0]),sub(world[2],world[0]))),light=.65+.35*Math.abs(dot(n,norm([.5,-.4,1])));
-   polys.push({p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgba('+tintRgb(f.c,rpm).map(c=>Math.round(c*light)).join(',')+',.50)'});
+   polys.push({p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgba('+tintRgb(f.c,rpm).map(c=>Math.round(c*light)).join(',')+','+(settings.wireOnly?.045:.20)+')'});
   }
-  polys.sort((a,b)=>a.z-b.z).forEach(f=>poly(f.p,f.c,'rgba(204,231,238,.25)'));
+  polys.sort((a,b)=>a.z-b.z).forEach(f=>poly(f.p,f.c,'rgba(179,215,234,.12)'));
   for(const f of aircraft.lines)line(transform(f.a),transform(f.b),rotorColor(f.c,rpm),f.w);
   const cg=project(pt);
   if(cg){
@@ -232,29 +249,34 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
     const end=transform(axis),q=project(end);line(pt,end,color,2);if(q){let x=clamp(q[0]+4,5,w-63),y=clamp(q[1]-4,16,h-32);while(labels.some(l=>Math.abs(l[0]-x)<55&&Math.abs(l[1]-y)<13)&&y<h-45)y+=14;labels.push([x,y]);text(label,x,y,color);}
    }
    ctx.beginPath();ctx.arc(cg[0],cg[1],4.8,0,Math.PI*2);ctx.fillStyle='#ff423d';ctx.fill();ctx.strokeStyle='#ffe0d8';ctx.lineWidth=1;ctx.stroke();text('CG*',cg[0]+7,cg[1]+13,'#ffe0d8');
-   text(boost>1.03?'Aircraft display ×'+boost.toFixed(1)+' · not to scale':'Nominal airframe 15 m · 1:1 world scale',10,35,boost>1.03?'#f4dfae':'#e0ede5');
+   text(boost>1.03?'Aircraft display ×'+boost.toFixed(1)+' · not to scale':'Nominal airframe '+aircraft.length+' m · 1:1 world scale',10,35,boost>1.03?'#f4dfae':'#e0ede5');
   }
  }else{text('동기화 데이터 없음 · 자세 숨김',w/2,h/2,'#ffd29c','center','14px Segoe UI');}
  text(view==='top'?'N ↑   E →':view==='side'?'UP ↑   E →':cam.local?'PERSPECTIVE · CG FOLLOW':'PERSPECTIVE · OVERVIEW',10,h-28);
  if(cam.perspective)text('Horizon / ground illustrative',10,h-12,'#c3d9e3');
  else{const bar=Math.pow(10,Math.floor(Math.log10(75/scale)));ctx.strokeStyle='#c3d9e3';ctx.beginPath();ctx.moveTo(10,h-12);ctx.lineTo(10+bar*scale,h-12);ctx.stroke();text(bar+' m',14+bar*scale,h-9,'#c3d9e3');}
  canvas.dataset.cameraMode=cam.perspective?(cam.local?'perspective-follow':'perspective-overview'):(cam.local?'ortho-follow':'ortho-overview');
- canvas.dataset.aircraftPixels=pt?String(Math.round(ROTOR_DIAMETER*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
- canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.airframeLength=String(AIRFRAME_LENGTH);canvas.dataset.modelScale=String(boost);
+ canvas.dataset.aircraftPixels=pt?String(Math.round(Math.max(aircraft.length,aircraft.width)*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
+ canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);
 }
-const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,bodyShape,mesh,smoothHorizontal};
+const core={bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,bodyShape,mesh,smoothHorizontal,aircraftFor};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),launch=$('flight-replay-open');if(!launch)return;
 const dialog=document.createElement('dialog');dialog.id='wl-replay';dialog.setAttribute('aria-labelledby','wr-title');
-dialog.innerHTML='<header class="wr-header"><div><strong id="wr-title">Flight Replay · 3D</strong><small>WaveLab / FLIGHT TEST / OFFLINE VISUALIZATION</small></div><button id="wr-close" type="button" aria-label="닫기">닫기 ×</button></header><div class="wr-body"><aside class="wr-settings"><h3>CHANNEL MAPPING</h3><small id="wr-range">현재 차트 구간</small><div id="wr-mapping"></div><small id="wr-mapping-note">채널명과 저장 단위를 자동 기억합니다. DB 미매칭 채널은 흐린 글씨로 유지됩니다.</small><label class="wr-field">고도 위치 기준<select id="wr-alt"><option value="baro">공력 고도 · 절대값</option><option value="radar">Radar Alt · 가상 지형 상대</option></select></label><label class="wr-field">가상 지면 기준 (m)<input id="wr-datum" type="number" value="0" step="any"></label><label class="wr-field">최대 보간 간격 (s)<input id="wr-gap" type="number" min="0" step="any" placeholder="자동 · 채널별 3× 중앙 간격"></label><button class="wr-primary" id="wr-load" type="button">현재 구간 불러오기</button><small class="wr-warn">가상 지형 · 실제 지형/장애물/AGL 판정 금지. AHRS: deg/rad, NED 기준 true yaw, +roll 우측 하강, +pitch 기수 상승. CG*는 모델 기준점이며 실측 CG/레버암 미보정.</small></aside><section class="wr-stage"><div class="wr-metrics" id="wr-metrics"></div><div class="wr-controls" id="wr-views"><button data-view="all" aria-pressed="true">3 Views</button><button data-view="quarter" aria-pressed="false">Quarter</button><button data-view="top" aria-pressed="false">Top</button><button data-view="side" aria-pressed="false">Side</button><button id="wr-follow" aria-pressed="false" title="Top/Side도 CG를 따라갑니다">Follow all</button><button id="wr-overview" aria-pressed="false" title="쿼터뷰 전체 경로 표시">Quarter overview</button><label class="wr-zoom">Zoom <input id="wr-zoom" type="range" min="-1" max="4" value="0" step=".1" aria-label="Logarithmic zoom"><output id="wr-zoom-value">1.0×</output></label><button id="wr-zoom-reset" title="기본 줌">Reset zoom</button><label class="wr-true-scale" title="항공기·위치·고도에 동일한 미터 좌표 스케일 적용"><input id="wr-true-scale" type="checkbox" checked> Actual scale</label></div><div class="wr-ghost-controls"><label><input id="wr-ghost" type="checkbox"> Ghost Aircraft</label><label>간격 (s)<input id="wr-ghost-interval" type="number" min="0.1" max="300" step="0.1" value="2" disabled></label><label>유지 (s)<input id="wr-ghost-duration" type="number" min="0.1" max="300" step="0.1" value="10" disabled></label><small id="wr-ghost-note">원본 시간 기준 · 최대 16개</small></div><div class="wr-ghost-controls wr-gps-controls"><label title="원본 DB는 변경하지 않습니다."><input id="wr-gps-smooth" type="checkbox" checked> GPS Smoothing</label><label>Window (s)<input id="wr-gps-window" type="number" min="0.5" max="10" step="0.5" value="2"></label><label><input id="wr-gps-raw" type="checkbox"> Raw trail</label><small id="wr-gps-note" role="status">수평 위치만 · 원본 시간 기준</small></div><div class="wr-views" id="wr-grid"><div class="wr-view" data-camera="quarter"><span class="wr-view-title">QUARTER · PERSPECTIVE</span><canvas></canvas></div><div class="wr-view" data-camera="top"><span class="wr-view-title">TOP · NORTH UP</span><canvas></canvas></div><div class="wr-view" data-camera="side"><span class="wr-view-title">SIDE · EAST / UP</span><canvas></canvas></div></div><div class="wr-controls"><button id="wr-play" disabled>▶ Play</button><button id="wr-reset" disabled>↺</button><input id="wr-seek" type="range" min="0" max="1" value="0" step="any" aria-label="재생 위치" disabled><strong id="wr-time">—</strong><div id="wr-speeds" class="wr-controls"><button data-rate="1" aria-pressed="true">×1</button><button data-rate="2" aria-pressed="false">×2</button><button data-rate="4" aria-pressed="false">×4</button><button data-rate="8" aria-pressed="false">×8</button></div></div><div class="wr-replay-legend"><small>● Red: CG / trail · X forward · Y right · Z down · 15 m nominal airframe · Actual scale ON by default</small><small id="wr-rpm-legend" hidden><i class="wr-rpm-dot low"></i> RPM &lt; 90% <i class="wr-rpm-dot normal"></i> 90–101% <i class="wr-rpm-dot high"></i> &gt; 101% (120% 포화) · 표시용 기준</small></div><div class="wr-status" id="wr-status" role="status"></div></section></div>';
+dialog.innerHTML='<header class="wr-header"><div><strong id="wr-title">Flight Replay · 3D</strong><small>WaveLab / FLIGHT TEST / OFFLINE VISUALIZATION</small></div><div class="wr-header-actions"><span id="wr-ready" class="wr-state">READY</span><button id="wr-settings-toggle" type="button" aria-pressed="true" title="채널 패널 표시/숨기기">☷ Channels</button><button id="wr-maximize" type="button" aria-pressed="false" title="창 최대화">⛶ Expand</button><button id="wr-close" type="button" aria-label="닫기">닫기 ×</button></div></header><div class="wr-body"><aside class="wr-settings"><div class="wr-section-head"><h3>CHANNEL MAPPING</h3><span id="wr-match-count" class="wr-count">—</span></div><small id="wr-range">현재 차트 구간</small><div id="wr-mapping"></div><small id="wr-mapping-note">채널명과 저장 단위를 자동 기억합니다. DB 미매칭 채널은 흐린 글씨로 유지됩니다.</small><details class="wr-advanced" open><summary>좌표 및 시간 기준</summary><label class="wr-field">고도 위치 기준<select id="wr-alt"><option value="baro">공력 고도 · 절대값</option><option value="radar">Radar Alt · 가상 지형 상대</option></select></label><label class="wr-field">가상 지면 기준 (m)<input id="wr-datum" type="number" value="0" step="any"></label><label class="wr-field">최대 보간 간격 (s)<input id="wr-gap" type="number" min="0" step="any" placeholder="자동 · 채널별 3× 중앙 간격"></label></details><button class="wr-primary" id="wr-load" type="button">현재 구간 불러오기</button><small class="wr-warn">가상 지형 · 실제 지형/장애물/AGL 판정 금지. AHRS: deg/rad, NED 기준 true yaw, +roll 우측 하강, +pitch 기수 상승. CG*는 모델 기준점이며 실측 CG/레버암 미보정.</small></aside><section class="wr-stage"><div class="wr-metrics" id="wr-metrics"></div><div class="wr-camera-bar"><div class="wr-controls wr-segment" id="wr-views"><button data-view="all" aria-pressed="true">3 Views</button><button data-view="quarter" aria-pressed="false">Quarter</button><button data-view="top" aria-pressed="false">Top</button><button data-view="side" aria-pressed="false">Side</button></div><label class="wr-model-label">Aircraft <select id="wr-aircraft" aria-label="Aircraft model"><option value="rotary">Attack helicopter</option><option value="fixed">F-22 style</option></select></label><div class="wr-controls wr-camera-tools"><button id="wr-follow" aria-pressed="false" title="Top/Side도 CG를 따라갑니다">Follow all</button><button id="wr-overview" aria-pressed="false" title="쿼터뷰 전체 경로 표시">Quarter overview</button><label class="wr-zoom">Zoom <input id="wr-zoom" type="range" min="-1" max="4" value="0" step=".1" aria-label="Logarithmic zoom"><output id="wr-zoom-value">1.0×</output></label><button id="wr-zoom-reset" title="기본 줌">Reset zoom</button><label class="wr-true-scale" title="항공기·위치·고도에 동일한 미터 좌표 스케일 적용"><input id="wr-true-scale" type="checkbox" checked> Actual scale</label><label class="wr-true-scale"><input id="wr-wire" type="checkbox"> Wire only</label></div></div><div class="wr-layer-tools"><div class="wr-ghost-controls"><label><input id="wr-ghost" type="checkbox"> Ghost Aircraft</label><label>간격 (s)<input id="wr-ghost-interval" type="number" min="0.1" max="300" step="0.1" value="2" disabled></label><label>유지 (s)<input id="wr-ghost-duration" type="number" min="0.1" max="300" step="0.1" value="10" disabled></label><small id="wr-ghost-note">원본 시간 기준 · 최대 16개</small></div><div class="wr-ghost-controls wr-gps-controls"><label title="원본 DB는 변경하지 않습니다."><input id="wr-gps-smooth" type="checkbox" checked> GPS Smoothing</label><label>Window (s)<input id="wr-gps-window" type="number" min="0.5" max="10" step="0.5" value="2"></label><label><input id="wr-gps-raw" type="checkbox"> Raw trail</label><small id="wr-gps-note" role="status">수평 위치만 · 원본 시간 기준</small></div></div><div class="wr-views" id="wr-grid"><div class="wr-view" data-camera="quarter"><span class="wr-view-title">QUARTER · PERSPECTIVE</span><button class="wr-view-expand" data-focus="quarter" title="이 시점 확대" aria-label="쿼터뷰 확대">⛶</button><canvas tabindex="0" aria-label="쿼터뷰: 드래그 회전, 휠 확대"></canvas><span class="wr-canvas-hint">Drag · Orbit &nbsp; Wheel · Zoom</span></div><div class="wr-view" data-camera="top"><span class="wr-view-title">TOP · NORTH UP</span><button class="wr-view-expand" data-focus="top" title="이 시점 확대" aria-label="탑뷰 확대">⛶</button><canvas tabindex="0" aria-label="탑뷰: 휠 확대"></canvas></div><div class="wr-view" data-camera="side"><span class="wr-view-title">SIDE · EAST / UP</span><button class="wr-view-expand" data-focus="side" title="이 시점 확대" aria-label="사이드뷰 확대">⛶</button><canvas tabindex="0" aria-label="사이드뷰: 휠 확대"></canvas></div></div><div class="wr-playback"><div class="wr-controls"><button id="wr-play" disabled>▶ Play</button><button id="wr-reset" disabled>↺</button><input id="wr-seek" type="range" min="0" max="1" value="0" step="any" aria-label="재생 위치" disabled><div class="wr-clock"><strong id="wr-time">—</strong><small id="wr-duration">—</small></div><div id="wr-speeds" class="wr-controls"><button data-rate="1" aria-pressed="true">×1</button><button data-rate="2" aria-pressed="false">×2</button><button data-rate="4" aria-pressed="false">×4</button><button data-rate="8" aria-pressed="false">×8</button></div></div><div class="wr-replay-legend"><small>● Red: CG / trail · X forward · Y right · Z down · <span id="wr-model-info">15 m · illustrative model</span></small><small id="wr-rpm-legend" hidden><i class="wr-rpm-dot low"></i> RPM &lt; 90% <i class="wr-rpm-dot normal"></i> 90–101% <i class="wr-rpm-dot high"></i> &gt; 101% (120% 포화) · 표시용 기준</small></div><div class="wr-status" id="wr-status" role="status"></div></div></section></div>';
 document.body.append(dialog);
 const fields=[['lat','Latitude','deg','rad'],['lon','Longitude','deg','rad'],['roll','Roll / Bank','deg','rad'],['pitch','Pitch','deg','rad'],['yaw','Yaw / Heading','deg','rad'],['baro','Barometric Alt','ft','m'],['radar','Radar Alt','ft','m'],['speed','Speed','kt','m/s','km/h'],['rpm','Rotor RPM','%']];
-let channels=[],channelSet=null,epoch=null,token='',range=null,data=null,scene=null,sceneDatum=0,elapsed=0,rate=1,playing=false,raf=0,lastTick=0,follow=false,quarterOverview=false,loadVersion=0,controller=null;
+let channels=[],channelSet=null,epoch=null,token='',range=null,data=null,scene=null,sceneDatum=0,elapsed=0,rate=1,playing=false,raf=0,lastTick=0,follow=false,quarterOverview=false,orbit={azimuth:39.65,elevation:14},viewMode='all',loadVersion=0,controller=null;
 const setStatus=s=>{$('wr-status').textContent=s;};
 const metricNames=fields.map(f=>f[0]),required=['lat','lon','roll','pitch','yaw','speed'];
 const storageKey='wavelab-flight-replay-mapping-v1';
 const gpsStorageKey='wavelab-flight-replay-gps-v1';
+const visualKey='wavelab-flight-replay-visual-v2';
+try{const saved=JSON.parse(root.localStorage.getItem(visualKey)||'null');if(saved){if(['rotary','fixed'].includes(saved.model))$('wr-aircraft').value=saved.model;if(typeof saved.wire==='boolean')$('wr-wire').checked=saved.wire;if(typeof saved.scale==='boolean')$('wr-true-scale').checked=saved.scale;}}catch{}
+function saveVisual(){try{root.localStorage.setItem(visualKey,JSON.stringify({model:$('wr-aircraft').value,wire:$('wr-wire').checked,scale:$('wr-true-scale').checked}));}catch{}}
+function modelChanged(){saveVisual();draw();}
+
 try{const saved=JSON.parse(root.localStorage.getItem(gpsStorageKey)||'null');if(saved){if(typeof saved.enabled==='boolean')$('wr-gps-smooth').checked=saved.enabled;if(Number.isFinite(saved.window)&&saved.window>=.5&&saved.window<=10)$('wr-gps-window').value=String(saved.window);if(typeof saved.raw==='boolean')$('wr-gps-raw').checked=saved.raw;}}catch{}
 let remembered={};
 try{const saved=JSON.parse(root.localStorage.getItem(storageKey)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))remembered=saved;}catch{}
@@ -281,6 +303,7 @@ function refreshMatches(){
   const input=$('wr-'+key),missing=!!(channelSet&&input.value&&!channelSet.has(input.value));
   input.classList.toggle('wr-unmatched',missing);input.setAttribute('aria-invalid',String(missing));$('wr-match-'+key).hidden=!missing;
  }
+ const needed=[...required,$('wr-alt').value],n=needed.filter(k=>channelSet?.has($('wr-'+k).value)).length;$('wr-match-count').textContent=channelSet?n+' / '+needed.length+' 필수':'—';
 }
 function mappingChanged(){
  saveMapping();refreshMatches();
@@ -310,14 +333,14 @@ function gpsChanged(){
 }
 rebuildScene();
 function draw(){
- if(!dialog.open)return;const i=indexAt(elapsed),v=data?.values;
+ if(!dialog.open)return;const model=aircraftFor($('wr-aircraft').value);$('wr-ready').textContent=data?'DATA LOADED':'SETUP';$('wr-ready').dataset.loaded=String(!!data);$('wr-model-info').textContent=model.length+' m · '+(model.kind==='fixed'?'F-22 style':'attack helicopter')+' · illustrative';const i=indexAt(elapsed),v=data?.values;
  for(const key of metricNames){
   const val=v?.[key]?.[i],unit=['lat','lon','roll','pitch','yaw'].includes(key)?'deg':key==='speed'?'m/s':key==='rpm'?'%':'m';
   $('wr-value-'+key).textContent=Number.isFinite(val)?val.toFixed(['lat','lon'].includes(key)?6:2)+' '+unit:'—';
  }
- const rpm=rpmStyle(v?.rpm?.[i]);$('wr-value-rpm').dataset.rpmState=rpm.state;$('wr-rpm-legend').hidden=!data?.values?.rpm;
+ const rpm=rpmStyle(v?.rpm?.[i]);$('wr-value-rpm').dataset.rpmState=rpm.state;$('wr-rpm-legend').hidden=model.kind==='fixed'||!data?.values?.rpm;
  $('wr-time').textContent=data?(data.range[0]+elapsed).toFixed(3)+' s / +'+elapsed.toFixed(2)+' s':'—';
- $('wr-seek').value=String(elapsed);
+ $('wr-seek').value=String(elapsed);$('wr-duration').textContent=data?'Total '+(data.range[1]-data.range[0]).toFixed(2)+' s':'No data';
  const zoom=2**Number($('wr-zoom').value);$('wr-zoom-value').textContent=zoom.toFixed(1)+'×';
  const interval=$('wr-ghost-interval').valueAsNumber,duration=$('wr-ghost-duration').valueAsNumber;
  const enabled=$('wr-ghost').checked,valid=Number.isFinite(interval)&&Number.isFinite(duration)&&interval>=.1&&duration>=interval&&interval<=300&&duration<=300;
@@ -328,7 +351,7 @@ function draw(){
  const gpsNote=$('wr-gps-note'),gpsEnabled=$('wr-gps-smooth').checked,gpsValid=gpsWindow()!==null,sm=scene?.smoothing,offset=sm?.offsets[i];
  gpsNote.textContent=!gpsEnabled?'OFF · 원본 위치':!gpsValid?'0.5–10 s 입력 · 원본 위치 표시':!sm?'수평 위치만 · 원본 시간 기준':!sm.radius?'재생 샘플 간격보다 창이 짧음 · 원본 위치':'Δ '+(Number.isFinite(offset)?offset.toFixed(2)+' m':'—')+' · RMS '+sm.rms.toFixed(2)+' m · Max '+sm.max.toFixed(2)+' m · 유효 창 ≤ '+sm.window.toFixed(2)+' s';
  gpsNote.classList.toggle('wr-warn',gpsEnabled&&(!gpsValid||!!(sm&&!sm.radius)));
- for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked});
+ for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:model.kind,orbit,wireOnly:$('wr-wire').checked});
 }
 function tick(now){if(!playing||!data||!dialog.open)return;const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0])draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=(data.range[0]+elapsed).toFixed(3)+' s / +'+elapsed.toFixed(2)+' s';}if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}
 function clear(){stop();data=null;scene=null;elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
@@ -358,15 +381,40 @@ function closeReplay(){if(!dialog.open)return;cleanupReplay();dialog.close();}
 $('wr-close').onclick=closeReplay;
 dialog.addEventListener('cancel',e=>{e.preventDefault();closeReplay();});
 dialog.addEventListener('close',()=>{if(!dialog.open)cleanupReplay();});
-dialog.addEventListener('keydown',e=>e.stopPropagation());
+dialog.addEventListener('keydown',e=>{
+ e.stopPropagation();if(e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|SELECT|TEXTAREA|BUTTON|SUMMARY)$/.test(e.target.tagName))return;
+ if(e.target.tagName==='CANVAS'&&e.target.closest('[data-camera=quarter]')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
+  e.preventDefault();if(e.key==='ArrowLeft')orbit.azimuth-=5;if(e.key==='ArrowRight')orbit.azimuth+=5;if(e.key==='ArrowUp')orbit.elevation=clamp(orbit.elevation+3,3,65);if(e.key==='ArrowDown')orbit.elevation=clamp(orbit.elevation-3,3,65);draw();return;
+ }
+ if(!data)return;
+ if(e.code==='Space'){e.preventDefault();$('wr-play').click();}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();elapsed=clamp(elapsed+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?5:1/data.frame_rate),0,data.range[1]-data.range[0]);lastTick=performance.now();draw();}
+});
 $('wr-play').onclick=()=>{if(!data)return;if(playing){stop();return;}if(elapsed>=data.range[1]-data.range[0])elapsed=0;playing=true;lastTick=performance.now();$('wr-play').textContent='Ⅱ Pause';raf=requestAnimationFrame(tick);};
 $('wr-reset').onclick=()=>{stop();elapsed=0;draw();};
 $('wr-seek').oninput=()=>{elapsed=Number($('wr-seek').value);lastTick=performance.now();draw();};
 $('wr-speeds').onclick=e=>{const b=e.target.closest('[data-rate]');if(!b)return;rate=Number(b.dataset.rate);lastTick=performance.now();for(const n of $('wr-speeds').querySelectorAll('button'))n.setAttribute('aria-pressed',String(n===b));};
-$('wr-views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b)return;const mode=b.dataset.view;for(const n of $('wr-views').querySelectorAll('[data-view]'))n.setAttribute('aria-pressed',String(n===b));$('wr-grid').classList.toggle('single',mode!=='all');for(const n of $('wr-grid').querySelectorAll('.wr-view'))n.hidden=mode!=='all'&&n.dataset.camera!==mode;draw();};
-$('wr-follow').onclick=()=>{follow=!follow;$('wr-follow').setAttribute('aria-pressed',String(follow));draw();};$('wr-zoom').oninput=draw;$('wr-true-scale').onchange=draw;
+function setView(mode){viewMode=mode;for(const n of $('wr-views').querySelectorAll('[data-view]'))n.setAttribute('aria-pressed',String(n===b));$('wr-grid').classList.toggle('single',mode!=='all');for(const n of $('wr-grid').querySelectorAll('.wr-view'))n.hidden=mode!=='all'&&n.dataset.camera!==mode;draw();}
+$('wr-views').onclick=e=>{const b=e.target.closest('[data-view]');if(b)setView(b.dataset.view);};
+$('wr-follow').onclick=()=>{follow=!follow;$('wr-follow').setAttribute('aria-pressed',String(follow));draw();};$('wr-zoom').oninput=draw;$('wr-true-scale').onchange=()=>{saveVisual();draw();};$('wr-aircraft').onchange=modelChanged;$('wr-wire').onchange=modelChanged;
 $('wr-overview').onclick=()=>{quarterOverview=!quarterOverview;$('wr-overview').setAttribute('aria-pressed',String(quarterOverview));draw();};
-$('wr-zoom-reset').onclick=()=>{$('wr-zoom').value='0';draw();};
+$('wr-zoom-reset').onclick=()=>{$('wr-zoom').value='0';orbit={azimuth:39.65,elevation:14};draw();};
+$('wr-settings-toggle').onclick=()=>{const hide=dialog.classList.toggle('wr-hide-settings');$('wr-settings-toggle').setAttribute('aria-pressed',String(!hide));draw();};
+$('wr-maximize').onclick=()=>{const full=dialog.classList.toggle('wr-full');$('wr-maximize').setAttribute('aria-pressed',String(full));$('wr-maximize').textContent=full?'▣ Restore':'⛶ Expand';draw();};
+for(const view of $('wr-grid').querySelectorAll('.wr-view')){
+ const canvas=view.querySelector('canvas'),kind=view.dataset.camera;
+ const focus=()=>setView(viewMode===kind?'all':kind);
+ view.querySelector('[data-focus]').onclick=focus;
+ canvas.addEventListener('dblclick',focus);
+ canvas.addEventListener('wheel',e=>{e.preventDefault();const z=$('wr-zoom');z.value=String(clamp(Number(z.value)-Math.sign(e.deltaY)*.2,-1,4));draw();},{passive:false});
+ if(kind!=='quarter')continue;
+ let drag=null;
+ canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.classList.add('wr-dragging');});
+ canvas.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;orbit.azimuth=(orbit.azimuth+(e.clientX-drag.x)*.32)%360;orbit.elevation=clamp(orbit.elevation+(e.clientY-drag.y)*.22,3,65);drag.x=e.clientX;drag.y=e.clientY;draw();});
+ const end=e=>{if(drag?.id===e.pointerId){drag=null;canvas.classList.remove('wr-dragging');}};
+ for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,end);
+}
+
 $('wr-gps-smooth').onchange=gpsChanged;$('wr-gps-window').onchange=gpsChanged;$('wr-gps-raw').onchange=gpsChanged;
 $('wr-ghost').onchange=()=>{for(const id of ['wr-ghost-interval','wr-ghost-duration'])$(id).disabled=!$('wr-ghost').checked;draw();};
 for(const id of ['wr-ghost-interval','wr-ghost-duration'])$(id).oninput=draw;
