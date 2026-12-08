@@ -270,6 +270,22 @@ class ManeuverTemplates(unittest.TestCase):
         a=dict(criteria_status='heuristic',start=0,anchor=1,evidence_coverage=dict(score=50))
         b=dict(criteria_status='heuristic',start=2,anchor=3,evidence_coverage=dict(score=90))
         self.assertEqual(sorted([a,b],key=ev.priority),[b,a])
+    def test_evidence_priority_preserves_ids_and_buildup(self):
+        t=np.arange(0,30.001,.02)
+        nz=1.+.5*np.maximum(0,1-np.abs(t-7)/2)+.5*np.maximum(0,1-np.abs(t-21)/2)
+        q=np.where(t<15,np.nan,3.)
+        data={'Z':(t,nz),'Q':(t,q)}
+        spec=dict(type='pull',mapping={'nz':dict(channel='Z',unit='g',sign=1),'q':dict(channel='Q',unit='deg/s',sign=1)},criteria={},extra=[],buildup=dict(enabled=True))
+        c=f.normalize_card(dict(title='priority',points=[dict(id='M1',conditions=[],maneuver=spec)]),data)
+        r=f.review(c,data,[],0,30)['points'][0]
+        self.assertEqual(r['total_candidates'],2)
+        first,second=r['candidates']
+        self.assertGreater(first['evidence_coverage']['score'],second['evidence_coverage']['score'])
+        self.assertEqual([first['id'],second['id']],['P1-2','P1-1'])
+        self.assertGreater(first['trigger'],second['trigger'])
+        self.assertEqual([first['buildup']['attempt'],second['buildup']['attempt']],[2,1])
+        self.assertEqual(first['evidence_coverage']['pitch_rate_observation'],'direction_observed')
+        self.assertEqual(second['evidence_coverage']['pitch_rate_observation'],'not_assessable')
     def test_catalog_sync(self):
         import json
         from backend.maneuver_review import CATALOG

@@ -237,6 +237,7 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
             first=float(t[0]),last=float(t[-1]),auto_gap_s=gap,observed_span_s=duration(covered)))
     progress('시험점 조건 계산',40)
     detail_budget=MAX_DETAILS
+    maneuver_order_reference={}
     for group in ('points','phases'):
         for idx,p in enumerate(card[group]):
             if stop(): raise InterruptedError('Cancelled')
@@ -277,6 +278,9 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
                 row['status']='candidate' if found else ('not_observed' if row['coverage_fraction']>=.999999 else 'unknown')
                 row['reason']='룰 기반 후보 · 승인 시험기준 충족 여부는 별도 검토. '+definition['rule']
                 row['longest_match_s']=max((c['end']-c['start'] for c in found),default=0.)
+                if found:
+                    longest=max(found,key=lambda c:(c['end']-c['start'],-c['start']))
+                    maneuver_order_reference[p['id']]={k:longest[k] for k in ('start','end')}
                 for k,c in enumerate(found):
                     if stop():raise InterruptedError('Cancelled')
                     ident=f"P{idx+1}-{c.pop('_ordinal')}"
@@ -343,7 +347,7 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
                     candidate['statistics']=[stats(data,n,candidate['start'],candidate['end']) for n in channels if n in data]
                 row['statistics_candidates']=min(3,len(row['candidates']))
     # Planned-order flag is a heuristic based on longest candidates, not sequence enforcement.
-    primary=[(r['id'],r['candidates'][0]) for r in out['points'] if r['candidates']]
+    primary=[(r['id'],maneuver_order_reference[r['id']] if r['id'] in maneuver_order_reference else r['candidates'][0]) for r in out['points'] if r['id'] in maneuver_order_reference or r['candidates']]
     out['order_warnings']=[dict(previous=a[0],next=b[0],reason='Longest candidate is out of order')
         for a,b in zip(primary,primary[1:]) if a[1]['start']>b[1]['start']]
     for i,(name,c) in enumerate(primary):
