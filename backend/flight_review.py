@@ -248,16 +248,19 @@ def review(card,data,errors,start,end,stop=lambda:False,archive=None,progress=la
                 missing+=list({c['channel'] for c in p['conditions']}-data.keys())
                 if missing:row['reason']='Missing/unread channels: '+', '.join(missing);continue
                 found,cov,warnings=maneuver.detect(spec,data,start,end,stop)
-                row.update(coverage_s=cov,coverage_fraction=min(1.,cov/(end-start)),warnings=warnings)
+                row.update(coverage_s=cov,coverage_fraction=min(1.,cov/(end-start)),warnings=warnings+[('Unread evaluation channel: '+n) for n in maneuver.channels(spec) if n not in data])
                 if p['conditions']:
                     match=combine(data,p['conditions']);known=combine(data,p['conditions'],True)
+                    def contains(intervals,a,b):
+                        i=int(np.searchsorted(intervals[:,0],a,side='right'))-1
+                        return i>=0 and intervals[i,1]>=b
                     for c in found:
-                        # Explicit extra search conditions apply at entry, not throughout dynamic response.
-                        t=c['trigger'];a=max(start,t-1.)
-                        if not any(x<=a and y>=t for x,y in known):
-                            c['criteria_status']='entry_unknown'
-                        elif not any(x<=a and y>=t for x,y in match):
-                            c['criteria_status']='entry_outside'
+                        steady=definition['type'] in ('정적','준정적')
+                        a=c['trigger'] if steady else c['trigger']-1.
+                        t=c['recovery'] if steady else c['trigger']
+                        c['target_status']=c['criteria_status']
+                        c['entry_status']='observed' if contains(known,a,t) and contains(match,a,t) else 'entry_outside' if contains(known,a,t) else 'entry_unknown'
+                        if c['entry_status']!='observed':c['criteria_status']=c['entry_status']
                         c['entry_range']=[a,t]
                 found.sort(key=lambda c:(c['criteria_status'] not in ('heuristic','criteria_observed'),c['start']))
                 row['total_candidates']=len(found)

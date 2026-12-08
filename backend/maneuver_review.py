@@ -5,7 +5,7 @@ import numpy as np
 from scipy.ndimage import median_filter
 from scipy.signal import find_peaks
 
-CATALOG = json.loads("{\"roles\":{\"speed\":[\"대기속도 IAS/TAS\",[\"kt\",\"m/s\",\"km/h\"],\"대기 상대속도. 지상속도와 혼용하지 마세요.\"],\"gs\":[\"지상 수평속도\",[\"kt\",\"m/s\",\"km/h\"],\"GPS 기반 수평 속력. Hover 탐색에 사용합니다.\"],\"vs\":[\"수직속도\",[\"m/s\",\"ft/min\",\"ft/s\"],\"상승이 양수. 하강이 양수인 채널은 부호 반전을 선택하세요.\"],\"alt\":[\"고도\",[\"m\",\"ft\"],\"공력고도 또는 지정한 기준의 고도. 기준면을 확인하세요.\"],\"agl\":[\"지상고도 (AGL)\",[\"m\",\"ft\"],\"지면으로부터의 높이. 공력고도와 혼용하지 마세요.\"],\"bank\":[\"Roll / Bank\",[\"deg\",\"rad\"],\"우측 뱅크 양수의 자세각.\"],\"heading\":[\"Heading (true 또는 magnetic)\",[\"deg\",\"rad\"],\"시계방향 양수, 한 종류의 방위 기준을 유지하세요.\"],\"pitch\":[\"Pitch\",[\"deg\",\"rad\"],\"기수 상승 양수.\"],\"nz\":[\"Normal load factor Nz\",[\"g\",\"m/s²\"],\"양의 하중이 +g, 정상 수평비행 약 +1g인 specific force 채널. 중력 제거 가속도 사용 금지.\"],\"q\":[\"Pitch rate q\",[\"deg/s\",\"rad/s\"],\"기수 상승 양수의 동체 각속도.\"],\"p\":[\"Roll rate p\",[\"deg/s\",\"rad/s\"],\"우측 롤 양수의 동체 각속도.\"],\"r\":[\"Yaw rate r\",[\"deg/s\",\"rad/s\"],\"우측 요 양수의 동체 각속도.\"],\"control\":[\"주 조종입력\",[\"raw\",\"%\",\"deg\",\"rad\",\"mm\",\"N\"],\"조종사 입력 또는 액추에이터 입력 중 시험 목적에 맞는 하나. 트림 기준 상대 변화를 사용합니다.\"],\"aoa\":[\"AOA\",[\"deg\",\"rad\"],\"받음각; 부호와 센서 유효 범위 확인.\"],\"aos\":[\"AOS\",[\"deg\",\"rad\"],\"옆미끄럼각; 부호 및 장착 기준 확인.\"],\"rpm\":[\"Rotor RPM\",[\"%\",\"raw\"],\"로터 회전수. %와 실제 rpm을 구분하세요(raw는 저장 단위).\"],\"torque\":[\"Torque / Power\",[\"raw\",\"%\"],\"토크 또는 출력의 원본 통계 확인용.\"],\"wow\":[\"Weight on wheels\",[\"raw\"],\"지상 상태=1, 공중=0으로 코딩된 채널만 사용.\"],\"signal\":[\"극값 탐색 채널\",[\"raw\",\"g\",\"m/s²\",\"%\",\"deg\",\"rad\",\"kt\",\"m/s\",\"N\",\"mm\"],\"원하는 하중, 진동, 토크 등. raw는 저장 단위 그대로.\"],\"response\":[\"주 응답 채널\",[\"raw\",\"deg\",\"deg/s\",\"g\",\"m/s²\",\"%\"],\"조종입력에 대응하는 주 응답. 원본 통계와 발생시간 확인용.\"]},\"templates\":{\"ground\":{\"label\":\"지상 안정 운용\",\"type\":\"정적\",\"air\":\"공통\",\"req\":[\"wow\",\"gs\"],\"rec\":[\"rpm\",\"torque\"],\"opt\":[\"nz\"],\"rule\":\"WOW=1, 지상속도 ≤1 m/s, 5초 이상. 엔진 상태는 별도 확인.\",\"method\":\"ground\",\"defaults\":{\"duration\":5}},\"hover\":{\"label\":\"Hover / 제자리 비행\",\"type\":\"정적\",\"air\":\"회전익\",\"req\":[\"gs\",\"vs\",\"agl\"],\"rec\":[\"bank\",\"pitch\",\"rpm\"],\"opt\":[\"torque\",\"nz\"],\"rule\":\"지상속도 ≤2 m/s, |수직속도| ≤0.5 m/s, AGL >1 m, 5초 이상. 지면효과 구분은 별도 확인.\",\"method\":\"hover\",\"defaults\":{\"duration\":5}},\"level\":{\"label\":\"정상 수평비행\",\"type\":\"준정적\",\"air\":\"공통\",\"req\":[\"speed\",\"vs\",\"bank\"],\"rec\":[\"alt\",\"nz\"],\"opt\":[\"pitch\",\"rpm\",\"torque\",\"aoa\",\"aos\"],\"rule\":\"|수직속도| ≤0.5 m/s, |Bank| ≤5°, 대기속도 변화율 ≤0.5 m/s², 속도 >5 m/s, 5초 이상.\",\"method\":\"level\",\"defaults\":{\"duration\":5}},\"climb\":{\"label\":\"정상 상승\",\"type\":\"준정적\",\"air\":\"공통\",\"req\":[\"speed\",\"vs\",\"bank\"],\"rec\":[\"alt\",\"pitch\",\"torque\"],\"opt\":[\"rpm\",\"nz\",\"aoa\"],\"rule\":\"수직속도 ≥0.5 m/s, |Bank| ≤10°, 속도 변화율 ≤0.5 m/s², 수직속도 변화율 ≤0.3 m/s², 5초 이상.\",\"method\":\"climb\",\"defaults\":{\"duration\":5}},\"descent\":{\"label\":\"정상 하강\",\"type\":\"준정적\",\"air\":\"공통\",\"req\":[\"speed\",\"vs\",\"bank\"],\"rec\":[\"alt\",\"pitch\",\"torque\"],\"opt\":[\"rpm\",\"nz\",\"aoa\"],\"rule\":\"수직속도 ≤−0.5 m/s, |Bank| ≤10°, 속도 변화율 ≤0.5 m/s², 수직속도 변화율 ≤0.3 m/s², 5초 이상.\",\"method\":\"descent\",\"defaults\":{\"duration\":5}},\"vertical_climb\":{\"label\":\"수직 상승\",\"type\":\"준정적\",\"air\":\"회전익\",\"req\":[\"gs\",\"vs\",\"agl\"],\"rec\":[\"torque\",\"rpm\"],\"opt\":[\"pitch\",\"bank\",\"nz\"],\"rule\":\"지상속도 ≤2 m/s, 수직속도 ≥0.5 m/s, 수직속도 변화율 ≤0.3 m/s², AGL >1 m, 3초 이상.\",\"method\":\"vertical_climb\",\"defaults\":{\"duration\":3}},\"vertical_descent\":{\"label\":\"수직 하강\",\"type\":\"준정적\",\"air\":\"회전익\",\"req\":[\"gs\",\"vs\",\"agl\"],\"rec\":[\"torque\",\"rpm\"],\"opt\":[\"pitch\",\"bank\",\"nz\"],\"rule\":\"지상속도 ≤2 m/s, 수직속도 ≤−0.5 m/s, 수직속도 변화율 ≤0.3 m/s², AGL >1 m, 3초 이상.\",\"method\":\"vertical_descent\",\"defaults\":{\"duration\":3}},\"turn\":{\"label\":\"Bank Turn / 선회\",\"type\":\"준정적·동적\",\"air\":\"공통\",\"req\":[\"bank\",\"heading\"],\"rec\":[\"speed\",\"vs\",\"nz\",\"p\"],\"opt\":[\"aos\",\"alt\",\"rpm\",\"torque\"],\"rule\":\"|Bank| ≥10°, 같은 방향 방위 변화율 ≥0.5°/s가 2초 이상. 인접 |Bank| >5° 구간까지 확장하여 Roll-in/out 포함. 수평·협조 여부는 별도 검토.\",\"method\":\"turn\",\"defaults\":{\"duration\":2,\"amplitude\":10}},\"accel\":{\"label\":\"가속 비행\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"speed\"],\"rec\":[\"vs\",\"pitch\",\"torque\"],\"opt\":[\"nz\",\"rpm\",\"alt\"],\"rule\":\"대기속도 변화율 ≥0.5 m/s², 2초 이상. 목표속도는 별도 입력 가능.\",\"method\":\"accel\",\"defaults\":{\"duration\":2,\"amplitude\":0.5}},\"decel\":{\"label\":\"감속 비행\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"speed\"],\"rec\":[\"vs\",\"pitch\",\"torque\"],\"opt\":[\"nz\",\"rpm\",\"alt\"],\"rule\":\"대기속도 변화율 ≤−0.5 m/s², 2초 이상.\",\"method\":\"decel\",\"defaults\":{\"duration\":2,\"amplitude\":0.5}},\"pull\":{\"label\":\"Pull-up / 양하중 기동\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"nz\"],\"rec\":[\"q\",\"pitch\",\"control\",\"speed\"],\"opt\":[\"alt\",\"aoa\",\"torque\",\"rpm\"],\"rule\":\"Nz 기준 +1g 대비 +0.15g 이상 상승한 국부 피크와 회복 구간. q가 매핑되면 양의 q 응답을 확인. 하중 형상 후보일 뿐 기동 확정 아님.\",\"method\":\"pull\",\"defaults\":{\"duration\":0.3,\"amplitude\":0.15}},\"push\":{\"label\":\"Push-over / 감하중 기동\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"nz\"],\"rec\":[\"q\",\"pitch\",\"control\",\"speed\"],\"opt\":[\"alt\",\"aoa\",\"torque\",\"rpm\"],\"rule\":\"Nz 기준 +1g 대비 −0.15g 이상 감소한 국부 피크와 회복 구간. q가 매핑되면 음의 q 응답을 확인.\",\"method\":\"push\",\"defaults\":{\"duration\":0.3,\"amplitude\":0.15}},\"doublet_pitch\":{\"label\":\"Pitch Doublet\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"q\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\",\"torque\"],\"rule\":\"국부 트림 대비 서로 반대 방향의 두 입력과 복귀. 각 입력 0.2~10초, 지속시간 비 0.5~2, 반전 공백 ≤0.5초. 최소 진폭은 신호 잡음·변동 범위에서 추정.\",\"method\":\"doublet\",\"defaults\":{\"duration\":0.4}},\"steps_pitch\":{\"label\":\"Pitch 3-2-1-1\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"q\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\"],\"rule\":\"국부 트림 대비 네 개의 교대 입력과 복귀, 지속시간 비 3:2:1:1의 각 항 ±50%. 입력당 0.2~10초. 최소 진폭은 잡음·변동 범위에서 추정.\",\"method\":\"steps\",\"defaults\":{\"duration\":0.8}},\"doublet_roll\":{\"label\":\"Roll Doublet\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"p\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\",\"torque\"],\"rule\":\"국부 트림 대비 서로 반대 방향의 두 입력과 복귀. 각 입력 0.2~10초, 지속시간 비 0.5~2, 반전 공백 ≤0.5초. 최소 진폭은 신호 잡음·변동 범위에서 추정.\",\"method\":\"doublet\",\"defaults\":{\"duration\":0.4}},\"steps_roll\":{\"label\":\"Roll 3-2-1-1\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"p\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\"],\"rule\":\"국부 트림 대비 네 개의 교대 입력과 복귀, 지속시간 비 3:2:1:1의 각 항 ±50%. 입력당 0.2~10초. 최소 진폭은 잡음·변동 범위에서 추정.\",\"method\":\"steps\",\"defaults\":{\"duration\":0.8}},\"doublet_yaw\":{\"label\":\"Yaw Doublet\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"r\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\",\"torque\"],\"rule\":\"국부 트림 대비 서로 반대 방향의 두 입력과 복귀. 각 입력 0.2~10초, 지속시간 비 0.5~2, 반전 공백 ≤0.5초. 최소 진폭은 신호 잡음·변동 범위에서 추정.\",\"method\":\"doublet\",\"defaults\":{\"duration\":0.4}},\"steps_yaw\":{\"label\":\"Yaw 3-2-1-1\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"r\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\"],\"rule\":\"국부 트림 대비 네 개의 교대 입력과 복귀, 지속시간 비 3:2:1:1의 각 항 ±50%. 입력당 0.2~10초. 최소 진폭은 잡음·변동 범위에서 추정.\",\"method\":\"steps\",\"defaults\":{\"duration\":0.8}},\"peak_max\":{\"label\":\"최대값 / Peak\",\"type\":\"과도응답\",\"air\":\"공통\",\"req\":[\"signal\"],\"rec\":[\"response\"],\"opt\":[\"speed\",\"alt\",\"nz\",\"rpm\",\"torque\"],\"rule\":\"검출 신호의 극대 후보. 최소 Prominence 미입력 시 검출 신호의 차분 잡음과 전체 변동폭으로 추정. 피크 전후 기본 1초.\",\"method\":\"peak_max\",\"defaults\":{\"duration\":0}},\"peak_min\":{\"label\":\"최소값 / Trough\",\"type\":\"과도응답\",\"air\":\"공통\",\"req\":[\"signal\"],\"rec\":[\"response\"],\"opt\":[\"speed\",\"alt\",\"nz\",\"rpm\",\"torque\"],\"rule\":\"검출 신호의 극소 후보. 최소 Prominence 미입력 시 검출 신호의 차분 잡음과 전체 변동폭으로 추정. 피크 전후 기본 1초.\",\"method\":\"peak_min\",\"defaults\":{\"duration\":0}}}}")
+CATALOG = json.loads("{\"roles\":{\"speed\":[\"대기속도 IAS/TAS\",[\"kt\",\"m/s\",\"km/h\"],\"대기 상대속도. 지상속도와 혼용하지 마세요.\"],\"gs\":[\"지상 수평속도\",[\"kt\",\"m/s\",\"km/h\"],\"GPS 기반 수평 속력. Hover 탐색에 사용합니다.\"],\"vs\":[\"수직속도\",[\"m/s\",\"ft/min\",\"ft/s\"],\"상승이 양수. 하강이 양수인 채널은 부호 반전을 선택하세요.\"],\"alt\":[\"고도\",[\"m\",\"ft\"],\"공력고도 또는 지정한 기준의 고도. 기준면을 확인하세요.\"],\"agl\":[\"지상고도 (AGL)\",[\"m\",\"ft\"],\"지면으로부터의 높이. 공력고도와 혼용하지 마세요.\"],\"bank\":[\"Roll / Bank\",[\"deg\",\"rad\"],\"우측 뱅크 양수의 자세각.\"],\"heading\":[\"Heading (true 또는 magnetic)\",[\"deg\",\"rad\"],\"시계방향 양수, 한 종류의 방위 기준을 유지하세요.\"],\"pitch\":[\"Pitch\",[\"deg\",\"rad\"],\"기수 상승 양수.\"],\"nz\":[\"Normal load factor Nz\",[\"g\",\"m/s²\"],\"양의 하중이 +g, 정상 수평비행 약 +1g인 specific force 채널. 중력 제거 가속도 사용 금지.\"],\"q\":[\"Pitch rate q\",[\"deg/s\",\"rad/s\"],\"기수 상승 양수의 동체 각속도.\"],\"p\":[\"Roll rate p\",[\"deg/s\",\"rad/s\"],\"우측 롤 양수의 동체 각속도.\"],\"r\":[\"Yaw rate r\",[\"deg/s\",\"rad/s\"],\"우측 요 양수의 동체 각속도.\"],\"control\":[\"주 조종입력\",[\"raw\",\"%\",\"deg\",\"rad\",\"mm\",\"N\"],\"조종사 입력 또는 액추에이터 입력 중 시험 목적에 맞는 하나. 트림 기준 상대 변화를 사용합니다.\"],\"aoa\":[\"AOA\",[\"deg\",\"rad\"],\"받음각; 부호와 센서 유효 범위 확인.\"],\"aos\":[\"AOS\",[\"deg\",\"rad\"],\"옆미끄럼각; 부호 및 장착 기준 확인.\"],\"rpm\":[\"Rotor RPM\",[\"%\",\"raw\"],\"로터 회전수. %와 실제 rpm을 구분하세요(raw는 저장 단위).\"],\"torque\":[\"Torque / Power\",[\"raw\",\"%\"],\"토크 또는 출력의 원본 통계 확인용.\"],\"wow\":[\"Weight on wheels\",[\"raw\"],\"지상 상태=1, 공중=0으로 코딩된 채널만 사용.\"],\"signal\":[\"극값 탐색 채널\",[\"raw\",\"g\",\"m/s²\",\"%\",\"deg\",\"rad\",\"kt\",\"m/s\",\"N\",\"mm\"],\"원하는 하중, 진동, 토크 등. raw는 저장 단위 그대로.\"],\"response\":[\"주 응답 채널\",[\"raw\",\"deg\",\"deg/s\",\"g\",\"m/s²\",\"%\"],\"조종입력에 대응하는 주 응답. 원본 통계와 발생시간 확인용.\"]},\"templates\":{\"ground\":{\"label\":\"지상 안정 운용\",\"type\":\"정적\",\"air\":\"공통\",\"req\":[\"wow\",\"gs\"],\"rec\":[\"rpm\",\"torque\"],\"opt\":[\"nz\"],\"rule\":\"WOW=1, 지상속도 ≤1 m/s, 5초 이상. 엔진 상태는 별도 확인.\",\"method\":\"ground\",\"defaults\":{\"duration\":5}},\"hover\":{\"label\":\"Hover / 제자리 비행\",\"type\":\"정적\",\"air\":\"회전익\",\"req\":[\"gs\",\"vs\",\"agl\"],\"rec\":[\"bank\",\"pitch\",\"rpm\"],\"opt\":[\"torque\",\"nz\"],\"rule\":\"지상속도 ≤2 m/s, |수직속도| ≤0.5 m/s, AGL >1 m, 5초 이상. 지면효과 구분은 별도 확인.\",\"method\":\"hover\",\"defaults\":{\"duration\":5}},\"level\":{\"label\":\"정상 수평비행\",\"type\":\"준정적\",\"air\":\"공통\",\"req\":[\"speed\",\"vs\",\"bank\"],\"rec\":[\"alt\",\"nz\"],\"opt\":[\"pitch\",\"rpm\",\"torque\",\"aoa\",\"aos\"],\"rule\":\"|수직속도| ≤0.5 m/s, |Bank| ≤5°, 대기속도 변화율 ≤0.5 m/s², 속도 >5 m/s, 5초 이상.\",\"method\":\"level\",\"defaults\":{\"duration\":5}},\"climb\":{\"label\":\"정상 상승\",\"type\":\"준정적\",\"air\":\"공통\",\"req\":[\"speed\",\"vs\",\"bank\"],\"rec\":[\"alt\",\"pitch\",\"torque\"],\"opt\":[\"rpm\",\"nz\",\"aoa\"],\"rule\":\"수직속도 ≥0.5 m/s, |Bank| ≤10°, 속도 변화율 ≤0.5 m/s², 수직속도 변화율 ≤0.3 m/s², 5초 이상.\",\"method\":\"climb\",\"defaults\":{\"duration\":5}},\"descent\":{\"label\":\"정상 하강\",\"type\":\"준정적\",\"air\":\"공통\",\"req\":[\"speed\",\"vs\",\"bank\"],\"rec\":[\"alt\",\"pitch\",\"torque\"],\"opt\":[\"rpm\",\"nz\",\"aoa\"],\"rule\":\"수직속도 ≤−0.5 m/s, |Bank| ≤10°, 속도 변화율 ≤0.5 m/s², 수직속도 변화율 ≤0.3 m/s², 5초 이상.\",\"method\":\"descent\",\"defaults\":{\"duration\":5}},\"vertical_climb\":{\"label\":\"수직 상승\",\"type\":\"준정적\",\"air\":\"회전익\",\"req\":[\"gs\",\"vs\",\"agl\"],\"rec\":[\"torque\",\"rpm\"],\"opt\":[\"pitch\",\"bank\",\"nz\"],\"rule\":\"지상속도 ≤2 m/s, 수직속도 ≥0.5 m/s, 수직속도 변화율 ≤0.3 m/s², AGL >1 m, 3초 이상.\",\"method\":\"vertical_climb\",\"defaults\":{\"duration\":3}},\"vertical_descent\":{\"label\":\"수직 하강\",\"type\":\"준정적\",\"air\":\"회전익\",\"req\":[\"gs\",\"vs\",\"agl\"],\"rec\":[\"torque\",\"rpm\"],\"opt\":[\"pitch\",\"bank\",\"nz\"],\"rule\":\"지상속도 ≤2 m/s, 수직속도 ≤−0.5 m/s, 수직속도 변화율 ≤0.3 m/s², AGL >1 m, 3초 이상.\",\"method\":\"vertical_descent\",\"defaults\":{\"duration\":3}},\"turn\":{\"label\":\"Bank Turn / 선회\",\"type\":\"준정적·동적\",\"air\":\"공통\",\"req\":[\"bank\",\"heading\"],\"rec\":[\"speed\",\"vs\",\"nz\",\"p\"],\"opt\":[\"aos\",\"alt\",\"rpm\",\"torque\"],\"rule\":\"|Bank| ≥10°, 같은 방향 방위 변화율 ≥0.5°/s가 2초 이상. 인접 |Bank| >5° 구간까지 확장하여 Roll-in/out 포함. 수평·협조 여부는 별도 검토.\",\"method\":\"turn\",\"defaults\":{\"duration\":2,\"amplitude\":10}},\"accel\":{\"label\":\"가속 비행\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"speed\"],\"rec\":[\"vs\",\"pitch\",\"torque\"],\"opt\":[\"nz\",\"rpm\",\"alt\"],\"rule\":\"대기속도 변화율 ≥0.5 m/s², 2초 이상. 목표속도는 별도 입력 가능.\",\"method\":\"accel\",\"defaults\":{\"duration\":2,\"amplitude\":0.5}},\"decel\":{\"label\":\"감속 비행\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"speed\"],\"rec\":[\"vs\",\"pitch\",\"torque\"],\"opt\":[\"nz\",\"rpm\",\"alt\"],\"rule\":\"대기속도 변화율 ≤−0.5 m/s², 2초 이상.\",\"method\":\"decel\",\"defaults\":{\"duration\":2,\"amplitude\":0.5}},\"pull\":{\"label\":\"Pull-up / 양하중 기동\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"nz\"],\"rec\":[\"q\",\"pitch\",\"control\",\"speed\"],\"opt\":[\"alt\",\"aoa\",\"torque\",\"rpm\"],\"rule\":\"Nz 기준 +1g 대비 +0.15g 이상 상승한 국부 피크와 회복 구간. q가 매핑되면 양의 q 응답을 확인. 하중 형상 후보일 뿐 기동 확정 아님.\",\"method\":\"pull\",\"defaults\":{\"duration\":0.3,\"amplitude\":0.15}},\"push\":{\"label\":\"Push-over / 감하중 기동\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"nz\"],\"rec\":[\"q\",\"pitch\",\"control\",\"speed\"],\"opt\":[\"alt\",\"aoa\",\"torque\",\"rpm\"],\"rule\":\"Nz 기준 +1g 대비 −0.15g 이상 감소한 국부 피크와 회복 구간. q가 매핑되면 음의 q 응답을 확인.\",\"method\":\"push\",\"defaults\":{\"duration\":0.3,\"amplitude\":0.15}},\"doublet_pitch\":{\"label\":\"Pitch Doublet\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"q\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\",\"torque\"],\"rule\":\"국부 트림 대비 서로 반대 방향의 두 입력과 복귀. 각 입력 0.2~10초, 지속시간 비 0.5~2, 반전 공백 ≤0.5초. 최소 진폭은 신호 잡음·변동 범위에서 추정.\",\"method\":\"doublet\",\"defaults\":{\"duration\":0.4}},\"steps_pitch\":{\"label\":\"Pitch 3-2-1-1\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"q\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\"],\"rule\":\"국부 트림 대비 네 개의 교대 입력과 복귀, 지속시간 비 3:2:1:1의 각 항 ±50%. 입력당 0.2~10초. 최소 진폭은 잡음·변동 범위에서 추정.\",\"method\":\"steps\",\"defaults\":{\"duration\":0.8}},\"doublet_roll\":{\"label\":\"Roll Doublet\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"p\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\",\"torque\"],\"rule\":\"국부 트림 대비 서로 반대 방향의 두 입력과 복귀. 각 입력 0.2~10초, 지속시간 비 0.5~2, 반전 공백 ≤0.5초. 최소 진폭은 신호 잡음·변동 범위에서 추정.\",\"method\":\"doublet\",\"defaults\":{\"duration\":0.4}},\"steps_roll\":{\"label\":\"Roll 3-2-1-1\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"p\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\"],\"rule\":\"국부 트림 대비 네 개의 교대 입력과 복귀, 지속시간 비 3:2:1:1의 각 항 ±50%. 입력당 0.2~10초. 최소 진폭은 잡음·변동 범위에서 추정.\",\"method\":\"steps\",\"defaults\":{\"duration\":0.8}},\"doublet_yaw\":{\"label\":\"Yaw Doublet\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"r\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\",\"torque\"],\"rule\":\"국부 트림 대비 서로 반대 방향의 두 입력과 복귀. 각 입력 0.2~10초, 지속시간 비 0.5~2, 반전 공백 ≤0.5초. 최소 진폭은 신호 잡음·변동 범위에서 추정.\",\"method\":\"doublet\",\"defaults\":{\"duration\":0.4}},\"steps_yaw\":{\"label\":\"Yaw 3-2-1-1\",\"type\":\"동적\",\"air\":\"공통\",\"req\":[\"control\"],\"rec\":[\"r\",\"response\",\"speed\"],\"opt\":[\"nz\",\"alt\",\"rpm\"],\"rule\":\"국부 트림 대비 네 개의 교대 입력과 복귀, 지속시간 비 3:2:1:1의 각 항 ±50%. 입력당 0.2~10초. 최소 진폭은 잡음·변동 범위에서 추정.\",\"method\":\"steps\",\"defaults\":{\"duration\":0.8}},\"peak_max\":{\"label\":\"최대값 / Peak\",\"type\":\"과도응답\",\"air\":\"공통\",\"req\":[\"signal\"],\"rec\":[\"response\"],\"opt\":[\"speed\",\"alt\",\"nz\",\"rpm\",\"torque\"],\"rule\":\"원본 해상도 극대 후보. 최소 Prominence 공란이면 차분 잡음·변동폭으로 추정. 피크 전후 기본 1초. 독립 피크 최소 간격 0.5초.\",\"method\":\"peak_max\",\"defaults\":{\"duration\":0}},\"peak_min\":{\"label\":\"최소값 / Trough\",\"type\":\"과도응답\",\"air\":\"공통\",\"req\":[\"signal\"],\"rec\":[\"response\"],\"opt\":[\"speed\",\"alt\",\"nz\",\"rpm\",\"torque\"],\"rule\":\"원본 해상도 극소 후보. 최소 Prominence 공란이면 차분 잡음·변동폭으로 추정. 피크 전후 기본 1초. 독립 피크 최소 간격 0.5초.\",\"method\":\"peak_min\",\"defaults\":{\"duration\":0}},\"stall_approach\":{\"label\":\"실속 접근 · 감속/AOA 상승\",\"air\":\"고정익\",\"type\":\"동적\",\"req\":[\"speed\",\"aoa\"],\"rec\":[\"nz\",\"pitch\",\"vs\"],\"opt\":[\"bank\",\"alt\",\"control\"],\"rule\":\"대기속도 감소율 ≥0.3 m/s² 및 AOA 증가율 ≥0.3°/s가 2초 이상 동반되는 구간. 실속 발생·실속속도 판정이 아님.\",\"method\":\"stall_approach\",\"defaults\":{\"duration\":2,\"amplitude\":0.3}},\"pedal_turn\":{\"label\":\"Hover Turn / 페달 선회\",\"air\":\"회전익\",\"type\":\"동적\",\"req\":[\"gs\",\"vs\",\"agl\",\"heading\"],\"rec\":[\"r\",\"control\",\"rpm\"],\"opt\":[\"bank\",\"torque\",\"nz\"],\"rule\":\"지상속도 ≤2 m/s, |수직속도| ≤0.5 m/s, AGL >1 m에서 |방위 변화율| ≥2°/s가 같은 방향으로 2초 이상.\",\"method\":\"pedal_turn\",\"defaults\":{\"duration\":2,\"amplitude\":2}}}}")
 TEMPLATES = CATALOG['templates']
 ROLES = CATALOG['roles']
 VERSION = 'maneuver-rules-1'
@@ -68,7 +68,7 @@ def grid_signal(data,m,role,grid,gap_override,stop,step):
     # Reject slower native channels for dynamic scans; steady scans tolerate 2 s gaps.
     limit=2. if step==.5 else .5
     gap=min(gap,limit,gap_override if gap_override is not None else limit)
-    prev=None
+    prev=None;invalid_grid=np.zeros(len(grid),dtype=bool)
     for t,y in chunks:
         if stop():raise InterruptedError('Cancelled')
         t=np.asarray(t,dtype=float);y=np.asarray(y,dtype=float)*factor(role,m['unit'])*m['sign']
@@ -88,6 +88,12 @@ def grid_signal(data,m,role,grid,gap_override,stop,step):
         vals[valid]=y[left[valid]]+delta[valid]*(g[valid]-t[left[valid]])/dt[valid]
         vals[exact]=y[j[exact]]
         z[a:b]=vals
+        # A short invalid native edge may fall entirely between detector ticks.
+        # Mark the next grid point invalid even when interpolation missed that gap.
+        bad=(np.diff(t)>gap)|~np.isfinite(y[:-1])|~np.isfinite(y[1:])
+        if bad.any():
+            ix=np.searchsorted(grid,t[1:][bad],side='left');ix=ix[ix<len(grid)];invalid_grid[ix]=True
+    z[invalid_grid]=np.nan
     return z
 
 def runs(mask):
@@ -110,7 +116,59 @@ def auto_amp(x):
     d=np.diff(x);mad=float(np.median(np.abs(d-np.median(d))))
     return max(6*1.4826*mad, .02*float(np.ptp(x)),1e-12)
 
+def native_peaks(spec,data,start,end,stop):
+    """Native extrema, explicit bounded sample budget, no detector-grid decimation."""
+    c=spec['criteria'];m=spec['mapping']['signal'];name=m['channel']
+    if name not in data:return [],0.,['native signal unavailable']
+    streaming=hasattr(data,'chunks')
+    chunks=data.chunks(name,start,end) if streaming else [data[name]]
+    parts=[];total=0
+    for t,y in chunks:
+        if stop():raise InterruptedError('Cancelled')
+        t=np.asarray(t,dtype=float);y=np.asarray(y,dtype=float)
+        keep=(t>=start)&(t<=end);t=t[keep];y=y[keep]
+        total+=len(t)
+        if total>5_000_000:raise ValueError('Native peak scan exceeds 5 million samples; narrow review range')
+        if len(t):parts.append((t,y))
+    if total<3:return [],0.,['insufficient native samples']
+    t=np.concatenate([x[0] for x in parts]);x=np.concatenate([x[1] for x in parts])*m['sign']
+    dt=np.diff(t)
+    if not np.isfinite(t).all() or np.any(dt<=0):raise ValueError('Invalid native peak timestamps')
+    gap=data.gap(name,None) if streaming else 3*float(np.median(dt))
+    if c['gap'] is not None:gap=min(gap,c['gap'])
+    finite=np.isfinite(x);edge=finite[1:]&finite[:-1]&(dt<=gap)
+    starts=np.flatnonzero(finite&np.r_[True,~edge]);ends=np.flatnonzero(finite&np.r_[~edge,True])
+    sign=1 if spec['type']=='peak_max' else -1
+    pre=c['pre'] if c['pre'] is not None else 1.;post=c['post'] if c['post'] is not None else pre
+    out=[];coverage=0.
+    for a,b in zip(starts,ends):
+        if stop():raise InterruptedError('Cancelled')
+        coverage+=float(t[b]-t[a])
+        if b-a<2:continue
+        s=sign*x[a:b+1];ts=t[a:b+1];threshold=c['amplitude'] if c['amplitude'] is not None else auto_amp(s)
+        wlen=max(3,min(len(s),int(30/max(float(np.median(np.diff(ts))),1e-9))|1))
+        ids,props=find_peaks(s,prominence=threshold,wlen=wlen)
+        if len(ids)>MAX_CANDIDATES:raise ValueError('Native peak complexity budget exceeded; adjust prominence/range')
+        # Enforce minimum separation in actual seconds, keeping more prominent peaks first.
+        from bisect import bisect_left
+        chosen=[];times=[]
+        for k in np.argsort(-props['prominences'],kind='stable'):
+            i=int(ids[k]);p=float(ts[i]);j=bisect_left(times,p)
+            if (j and p-times[j-1]<.5) or (j<len(times) and times[j]-p<.5):continue
+            times.insert(j,p);chosen.insert(j,i)
+        for i in chosen:
+            k=a+i;v=float(x[k]);lo=max(a,int(np.searchsorted(t,t[k]-pre,side='left')));hi=min(b,int(np.searchsorted(t,t[k]+post,side='right'))-1)
+            lo=min(lo,k);hi=max(hi,k)
+            if hi<=lo:lo=max(a,k-1);hi=min(b,k+1)
+            mismatch=(c['target_min'] is not None and v<c['target_min']) or (c['target_max'] is not None and v>c['target_max'])
+            out.append(dict(start=float(t[lo]),end=float(t[hi]),trigger=float(t[k]),recovery=float(t[k]),anchor=float(t[k]),metric=v,
+                role='signal',criteria_status='outside_target' if mismatch else 'criteria_observed' if c['target_min'] is not None or c['target_max'] is not None else 'heuristic',
+                notes=['native peak; raw min/max below refer to context window'],detector_step_s=None))
+            if len(out)>MAX_CANDIDATES:raise ValueError('Native peak candidate budget exceeded')
+    return out,coverage,[]
+
 def detect(spec,data,start,end,stop):
+    if spec['type'] in ('peak_max','peak_min'):return native_peaks(spec,data,start,end,stop)
     tdef=TEMPLATES[spec['type']];method=tdef['method'];c=spec['criteria']
     step=.5 if tdef['type'] in ('정적','준정적') else .1
     n=int(math.floor((end-start)/step))+1
@@ -123,7 +181,14 @@ def detect(spec,data,start,end,stop):
     z={r:grid_signal(data,spec['mapping'][r],r,g,c['gap'],stop,step) for r in needed}
     valid=np.logical_and.reduce([np.isfinite(z[r]) for r in required])
     cov=sum((b-a)*step for a,b in runs(valid))
-    zs={r:smooth(v) for r,v in z.items()}
+    zs={}
+    for r,x in z.items():
+        if r in ('heading','bank','pitch'):
+            x=x.copy()
+            for a,b in runs(np.isfinite(x)):
+                x[a:b+1]=np.rad2deg(np.unwrap(np.deg2rad(x[a:b+1])))
+            if r!='heading':x=(x+180)%360-180
+        zs[r]=smooth(x) if r!='wow' else x
     warnings=[]
     if method in ('pull','push') and 'q' not in z:warnings.append('q not mapped; load-shape candidate only')
     candidates=[]
@@ -217,6 +282,10 @@ def detect(spec,data,start,end,stop):
         elif method=='turn':
             primary='bank';heading_rate=rate(v['heading'],step,True);bank=(v['bank']+180)%360-180
             mask=(np.abs(bank)>=amp)&(np.sign(bank)*heading_rate>=.5)
+        elif method=='stall_approach':
+            primary='aoa';mask=(rate(v['speed'],step)<=-amp)&(rate(v['aoa'],step)>=.3)
+        elif method=='pedal_turn':
+            primary='heading';hr=rate(v['heading'],step,True);mask=(v['gs']>=0)&(v['gs']<=2)&(np.abs(v['vs'])<=.5)&(v['agl']>1)&(np.abs(hr)>=amp)
         elif method in ('accel','decel'):
             primary='speed';mask=(1 if method=='accel' else -1)*rate(v['speed'],step)>=amp
         else:raise ValueError('Unsupported maneuver method')
@@ -230,6 +299,11 @@ def detect(spec,data,start,end,stop):
                 if a<=last:continue
                 last=b
                 pk=a+int(np.argmax(np.abs(bank[a:b+1])));metric=abs(bank[pk])
+            elif method=='stall_approach':
+                pk=a+int(np.argmax(v['aoa'][a:b+1]));metric=float(v['aoa'][pk])
+            elif method=='pedal_turn':
+                if np.any(np.sign(hr[a:b+1])!=np.sign(hr[a])):continue
+                pk=a+int(np.argmax(np.abs(hr[a:b+1])));metric=abs(float(v['heading'][b]-v['heading'][a]))
             elif method in ('accel','decel'):
                 pk=b;metric=float(v[primary][b])
             else:

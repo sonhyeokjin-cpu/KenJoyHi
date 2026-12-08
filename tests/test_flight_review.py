@@ -125,8 +125,6 @@ class FlightReview(unittest.TestCase):
             self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],confirmed=True)).status_code,400)
 
 
-if __name__=='__main__':unittest.main()
-
 
 class ManeuverTemplates(unittest.TestCase):
     def make(self,kind,mapping,data,criteria=None,conditions=None):
@@ -161,3 +159,23 @@ class ManeuverTemplates(unittest.TestCase):
     def test_require_mapping(self):
         with self.assertRaises(ValueError):
             self.make('hover',{}, {'X':(np.arange(21),np.zeros(21))})
+
+    def test_native_peak_between_detector_ticks(self):
+        t=np.arange(0,20.001,.001);y=np.zeros_like(t);y[5023]=17.
+        r=self.make('peak_max',{'signal':dict(channel='X',unit='raw',sign=1)},{'X':(t,y)})
+        c=r['points'][0]['candidates'][0]
+        self.assertAlmostEqual(c['anchor'],5.023)
+        self.assertEqual(c['metric'],17.)
+        self.assertEqual(c['raw_peak']['max'],17.)
+    def test_stall_approach_is_not_actual_stall(self):
+        t=np.arange(0,20.001,.1);speed=40-np.clip(t-5,0,5);aoa=4+np.clip(t-5,0,5)
+        r=self.make('stall_approach',{'speed':dict(channel='S',unit='m/s',sign=1),'aoa':dict(channel='A',unit='deg',sign=1)},{'S':(t,speed),'A':(t,aoa)})
+        self.assertTrue(r['points'][0]['candidates'])
+        self.assertEqual(r['points'][0]['candidates'][0]['criteria_status'],'heuristic')
+    def test_catalog_sync(self):
+        import json
+        from backend.maneuver_review import CATALOG
+        line=next(x for x in (Path(__file__).resolve().parents[1]/'static/js/flight-review.js').read_text(encoding='utf8').splitlines() if x.startswith('const MANEUVER_CATALOG='))
+        self.assertEqual(json.loads(line[len('const MANEUVER_CATALOG='):-1]),CATALOG)
+
+if __name__=='__main__':unittest.main()
