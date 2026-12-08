@@ -54,6 +54,11 @@ def main():
             quarter=page.locator('[data-camera=quarter] canvas')
             assert quarter.get_attribute('data-camera-mode')=='perspective-follow'
             assert int(quarter.get_attribute('data-aircraft-pixels'))>=100
+            assert quarter.get_attribute('data-airframe-length')=='15'
+            assert quarter.get_attribute('data-model-scale')=='1'
+            assert page.locator('#wr-true-scale').is_checked()
+            page.locator('#wr-true-scale').uncheck()
+            page.locator('#wr-true-scale').check()
             page.locator('#wr-ghost').check()
             page.locator('#wr-ghost-interval').fill('1')
             page.locator('#wr-ghost-duration').fill('4')
@@ -81,10 +86,12 @@ def main():
             page.wait_for_function("document.getElementById('wr-play').textContent.includes('Play')")
             assert page.locator('#wr-value-yaw').inner_text()=='-90.00 deg'
             assert page.locator('#wr-value-rpm').get_attribute('data-rpm-state')=='high'
-            page.locator('#wr-close').click()
-            assert not page.locator('#wl-replay').is_visible()
             available.remove('rpm');available.remove('radar')
-            page.evaluate("document.getElementById('flight-replay-open').click()")
+            page.evaluate("""() => {
+                document.getElementById('wr-close').click();
+                if(document.getElementById('wl-replay').open)throw Error('close failed');
+                document.getElementById('flight-replay-open').click();
+            }""")
             page.wait_for_function("!document.getElementById('wr-load').disabled")
             assert page.locator('#wr-rpm').input_value()=='rpm'
             assert page.locator('#wr-rpm').get_attribute('aria-invalid')=='true'

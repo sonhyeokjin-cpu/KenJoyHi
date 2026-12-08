@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS}=require('../static/js/flight-replay.js');
+const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh}=require('../static/js/flight-replay.js');
 function near(a,b){assert(a.every((v,i)=>Math.abs(v-b[i])<1e-8),JSON.stringify(a));}
 near(bodyToWorld([1,0,0],0,0,0),[0,1,0]);
 near(bodyToWorld([1,0,0],0,0,90),[1,0,0]);
@@ -50,3 +50,13 @@ assert.equal(ghostFrames(history,100,0,10).length,0);
 assert(ghostFrames(history,100,1,100).length<=MAX_GHOSTS);
 assert.equal(new Set(ghostFrames(history,100,.1,2).map(x=>x.index)).size,ghostFrames(history,100,.1,2).length);
 console.log('flight replay perspective / ghost OK');
+
+const model=mesh(),xs=model.faces.flatMap(f=>f.p.map(p=>p[0]));
+assert.equal(AIRFRAME_LENGTH,15);
+assert(Math.abs(Math.max(...xs)-Math.min(...xs)-15)<1e-9);
+assert.equal(ROTOR_DIAMETER,16.2);
+assert.equal(modelScaleFor(camera,'quarter',800,500,point,true),1);
+const mapCamera=cameraFor('top',large,point,800,500,false,1);
+assert.equal(modelScaleFor(mapCamera,'top',800,500,point,true),1);
+assert(modelScaleFor(mapCamera,'top',800,500,point,false)>1);
+console.log('nominal airframe dimensions / actual scale OK');

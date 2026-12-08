@@ -60,3 +60,5 @@
 #wl-replay .wr-ghost-controls input:disabled{opacity:.55}
 #wl-replay .wr-ghost-controls small{margin-left:auto}
 #wl-replay .wr-view-title{z-index:1;background:#142a3880;padding:3px 6px;border-radius:4px}
+
+#wl-replay .wr-true-scale{display:inline-flex;gap:5px;align-items:center;white-space:nowrap}#wl-replay .wr-true-scale input{accent-color:#17628d}
