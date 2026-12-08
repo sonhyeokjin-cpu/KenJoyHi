@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal}=require('../static/js/flight-replay.js');
+const {bodyToWorld,localPosition,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,mesh,smoothHorizontal,aircraftFor}=require('../static/js/flight-replay.js');
 function near(a,b){assert(a.every((v,i)=>Math.abs(v-b[i])<1e-8),JSON.stringify(a));}
 near(bodyToWorld([1,0,0],0,0,0),[0,1,0]);
 near(bodyToWorld([1,0,0],0,0,90),[1,0,0]);
@@ -84,3 +84,17 @@ assert.deepEqual(sceneSmooth.rawPoints,sceneRaw.points);
 assert.deepEqual(sceneSmooth.points.map(p=>p[2]),flight.values.baro);
 assert.deepEqual(makeScene(flight,0,0).points,sceneRaw.points);
 console.log('GPS smoothing, gap isolation and raw preservation OK');
+
+const jet=aircraftFor('fixed'),heli=aircraftFor('rotary');
+assert.equal(jet.length,19);assert.equal(jet.width,13.6);
+const jp=jet.faces.flatMap(f=>f.p);
+assert.equal(Math.max(...jp.map(p=>p[0]))-Math.min(...jp.map(p=>p[0])),19);
+assert.equal(Math.max(...jp.map(p=>p[1]))-Math.min(...jp.map(p=>p[1])),13.6);
+assert(heli.ghostLines.length>0&&jet.ghostLines.length>0);
+assert(jet!==heli);
+for(const m of [jet,heli])assert(m.faces.every(f=>f.p.every(p=>p.every(Number.isFinite))));
+const orb=cameraFor('quarter',large,point,800,500,false,1,false,jet,{azimuth:120,elevation:20});
+assert(Math.abs(orb.forward[0]-camera.forward[0])>.1);
+near(orb.screen(orb.camera(point)).slice(0,2),[400,240]);
+assert.equal(modelScaleFor(orb,'quarter',800,500,point,true,jet),1);
+console.log('aircraft mesh selection and orbit OK');

@@ -102,9 +102,14 @@ def first_separator_key(name):
     return re.sub(r'[-‐‑‒–—−_]', '_', name.casefold(), count=1)
 
 
-def match_details(names, rows, first_separator_equivalent=True):
+def separator_key(name, all_separators=False):
+    import re
+    return re.sub(r'[-‐‑‒–—−_]', '_', name.casefold(), count=0 if all_separators else 1)
+
+
+def match_details(names, rows, first_separator_equivalent=True, all_separators=True):
     from collections import defaultdict
-    if type(first_separator_equivalent) is not bool:
+    if type(first_separator_equivalent) is not bool or type(all_separators) is not bool:
         raise ValueError('첫 구분자 동등 처리 옵션은 true/false여야 합니다.')
     dictionary = {}
     for row in normalize_rows(rows):
@@ -115,14 +120,14 @@ def match_details(names, rows, first_separator_equivalent=True):
     aliases = defaultdict(list)
     if first_separator_equivalent:
         for key in dictionary:
-            aliases[first_separator_key(key)].append(key)
+            aliases[separator_key(key, all_separators)].append(key)
 
     def candidates(key):
         # An actual exact match always wins over a separator alias.
         if key in dictionary:
             return [key]
         if first_separator_equivalent:
-            return aliases.get(first_separator_key(key), [])
+            return aliases.get(separator_key(key, all_separators), [])
         return []
 
     matched, selected, ambiguous, unmatched = {}, {}, {}, []
@@ -155,12 +160,12 @@ def match_details(names, rows, first_separator_equivalent=True):
     return matched, selected, ambiguous, unmatched
 
 
-def match_descriptions(names,rows,first_separator_equivalent=True):
-    matched,_,ambiguous,unmatched=match_details(names,rows,first_separator_equivalent)
+def match_descriptions(names,rows,first_separator_equivalent=True, all_separators=True):
+    matched,_,ambiguous,unmatched=match_details(names,rows,first_separator_equivalent,all_separators)
     return matched,list(ambiguous),unmatched
 
 
-def apply_descriptions(path,rows,ensure_config,first_separator_equivalent=True):
+def apply_descriptions(path,rows,ensure_config,first_separator_equivalent=True, all_separators=True):
     if not Path(path).is_file():
         raise ValueError('먼저 데이터를 불러오세요.')
     # Validate all entries before schema preparation or updates.
@@ -170,7 +175,7 @@ def apply_descriptions(path,rows,ensure_config,first_separator_equivalent=True):
         names=[r[0] for r in conn.execute('SELECT name FROM parameters')]
     if not names:
         raise ValueError('먼저 데이터를 불러오세요.')
-    matched,ambiguous,unmatched=match_descriptions(names,rows,first_separator_equivalent)
+    matched,ambiguous,unmatched=match_descriptions(names,rows,first_separator_equivalent,all_separators)
     ensure_config()
     with closing(sqlite3.connect(path)) as conn,conn:
         conn.execute('BEGIN IMMEDIATE')
@@ -181,7 +186,7 @@ def apply_descriptions(path,rows,ensure_config,first_separator_equivalent=True):
     return dict(matched=len(matched),ambiguous=ambiguous,unmatched=unmatched,total=len(names))
 
 
-def review_matches(names,rows,first_separator_equivalent=True):
+def review_matches(names,rows,first_separator_equivalent=True, all_separators=True):
     """Read-only preview. Suggestions never mutate source labels or apply implicitly."""
     from collections import defaultdict
     from difflib import SequenceMatcher
@@ -191,7 +196,7 @@ def review_matches(names,rows,first_separator_equivalent=True):
     for i,r in enumerate(rows):grouped[r['Param Code'].casefold()].append(i)
     duplicates=[ids for ids in grouped.values() if len(ids)>1]
     unique=[rows[ids[0]] for ids in grouped.values()]
-    matched,selected,ambiguous_map,unmatched=match_details(names,unique,first_separator_equivalent)
+    matched,selected,ambiguous_map,unmatched=match_details(names,unique,first_separator_equivalent,all_separators)
     ambiguous=list(ambiguous_map)
     # A conflicting group is never presented as an authoritative match.
     canonical=lambda s:re.sub(r'[-‐‑‒–—−_]+','_',s.casefold())
@@ -225,12 +230,12 @@ def review_matches(names,rows,first_separator_equivalent=True):
     issues.sort(key=lambda i:(i not in ambiguous_indices,i))
     suggestions=[dict(index=i,candidates=suggest(rows[i]['Param Code'])) for i in issues[:2000]]
     return dict(duplicates=duplicates,matched=len(matched),total=len(names),ambiguous=ambiguous,
-                unmatched=unmatched,issues=issues,suggestions=suggestions,suggestion_limit=2000,ambiguous_candidates=ambiguous_candidates,ambiguous_indices=sorted(ambiguous_indices),first_separator_equivalent=first_separator_equivalent)
+                unmatched=unmatched,issues=issues,suggestions=suggestions,suggestion_limit=2000,ambiguous_candidates=ambiguous_candidates,ambiguous_indices=sorted(ambiguous_indices),first_separator_equivalent=first_separator_equivalent,all_separators=all_separators)
 
 
-def review_file(path,rows,first_separator_equivalent=True):
-    if not Path(path).is_file():return review_matches([],rows,first_separator_equivalent)
+def review_file(path,rows,first_separator_equivalent=True, all_separators=True):
+    if not Path(path).is_file():return review_matches([],rows,first_separator_equivalent,all_separators)
     with closing(sqlite3.connect(path)) as c:
         exists=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='parameters'").fetchone()
         names=[r[0] for r in c.execute('SELECT name FROM parameters ORDER BY name')] if exists else []
-    return review_matches(names,rows,first_separator_equivalent)
+    return review_matches(names,rows,first_separator_equivalent,all_separators)

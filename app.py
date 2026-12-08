@@ -1722,7 +1722,7 @@ def mrl_preview():
     from backend.mrl import review_file
     try:
         payload=request.get_json(silent=True) or {}
-        return jsonify(**review_file(DB_PATH,payload.get('rows'),payload.get('first_separator_equivalent',True)),epoch=_dataset_workflow_epoch)
+        return jsonify(**review_file(DB_PATH,payload.get('rows'),payload.get('first_separator_equivalent',True),payload.get('all_separators',True)),epoch=_dataset_workflow_epoch)
     except (ValueError,TypeError) as exc:
         return jsonify(error=str(exc)),400
 
@@ -1735,7 +1735,7 @@ def mrl_apply():
         payload=request.get_json(silent=True) or {}
         if 'epoch' in payload and payload['epoch']!=_dataset_workflow_epoch:
             return jsonify(error='Dataset changed; preview again.'),409
-        return jsonify(apply_descriptions(DB_PATH,payload.get('rows'),ensure_parameter_config_table,payload.get('first_separator_equivalent',True)))
+        return jsonify(apply_descriptions(DB_PATH,payload.get('rows'),ensure_parameter_config_table,payload.get('first_separator_equivalent',True),payload.get('all_separators',True)))
     except Exception as exc:
         return jsonify(error=str(exc)),400
 

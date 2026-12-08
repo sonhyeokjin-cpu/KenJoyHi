@@ -57,6 +57,29 @@ def main():
             assert quarter.get_attribute('data-airframe-length')=='15'
             assert quarter.get_attribute('data-model-scale')=='1'
             assert page.locator('#wr-true-scale').is_checked()
+            page.locator('#wr-aircraft').select_option('fixed')
+            assert quarter.get_attribute('data-aircraft-kind')=='fixed'
+            assert quarter.get_attribute('data-airframe-length')=='19'
+            assert not page.locator('#wr-rpm-legend').is_visible()
+            page.locator('#wr-wire').check()
+            page.locator('#wr-wire').uncheck()
+            page.locator('#wr-aircraft').select_option('rotary')
+            assert quarter.get_attribute('data-airframe-length')=='15'
+            page.locator('#wr-settings-toggle').click()
+            assert not page.locator('#wr-mapping').is_visible()
+            page.locator('#wr-settings-toggle').click()
+            page.locator('#wr-maximize').click()
+            assert page.locator('#wl-replay').evaluate("e=>e.classList.contains('wr-full')")
+            page.locator('#wr-maximize').click()
+            page.locator('[data-focus=quarter]').click()
+            assert page.locator('#wr-grid canvas:visible').count()==1
+            page.locator('[data-focus=quarter]').click()
+            assert page.locator('#wr-grid canvas:visible').count()==3
+            quarter.focus()
+            quarter.press('ArrowRight')
+            assert float(quarter.get_attribute('data-camera-azimuth'))>39.65
+            page.locator('#wr-zoom-reset').click()
+            assert len(requests)==1
             assert page.locator('#wr-gps-smooth').is_checked()
             assert quarter.get_attribute('data-gps-smoothing')=='true'
             page.locator('#wr-gps-smooth').uncheck()
