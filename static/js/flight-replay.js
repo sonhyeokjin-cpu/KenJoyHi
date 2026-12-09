@@ -288,10 +288,18 @@ function terrainViewPlan(scene,cam,w,h){
   actualReach=Math.max(0,cam.eye[2]-(scene.terrain(cam.eye[0],cam.eye[1])??datum))/down;
   cx=cam.eye[0]+cam.forward[0]*actualReach;cy=cam.eye[1]+cam.forward[1]*actualReach;
  }
- const step=2**Math.ceil(Math.log2(Math.max(2,2*radius/30)));
- // Absolute integer cell indices; one extra tile covers partial boundaries.
- const bounds=(r,s)=>({step:s,ix0:Math.floor((cx-r)/s)-1,ix1:Math.floor((cx+r)/s)+1,
-                       iy0:Math.floor((cy-r)/s)-1,iy1:Math.floor((cy+r)/s)+1});
+ const maxDemStep=scene.dem?2**Math.ceil(Math.log2(Math.max(.001,Math.max(scene.dem.bounds[2]-scene.dem.bounds[0],scene.dem.bounds[3]-scene.dem.bounds[1])/40))):Infinity;
+ const step=Math.min(maxDemStep,2**Math.ceil(Math.log2(Math.max(2,2*radius/30))));
+ // Synthetic world origin is zero; a DEM uses its own fixed lower-left origin.
+ const ox=scene.dem?.bounds[0]??0,oy=scene.dem?.bounds[1]??0;
+ const bounds=(r,s)=>{
+  const out={step:s,ix0:Math.floor((cx-r-ox)/s)-1,ix1:Math.floor((cx+r-ox)/s)+1,
+                       iy0:Math.floor((cy-r-oy)/s)-1,iy1:Math.floor((cy+r-oy)/s)+1};
+  if(scene.dem){out.ix0=Math.max(0,out.ix0);out.iy0=Math.max(0,out.iy0);
+   out.ix1=Math.min(out.ix1,Math.ceil((scene.dem.bounds[2]-ox)/s)-1);
+   out.iy1=Math.min(out.iy1,Math.ceil((scene.dem.bounds[3]-oy)/s)-1);}
+  return out;
+ };
  const plan=bounds(radius,step);
  // A second, fixed-resolution world lattice retains local detail during
  // low flight even if the same interval contains much higher altitudes.
@@ -321,14 +329,30 @@ function terrainTint(x,y,terrain,step){
 function terrainCell(scene,step,ix,iy){
  const cache=scene.terrainCache,key=step+':'+ix+':'+iy;
  if(cache?.has(key))return cache.get(key);
- const x=ix*step,y=iy*step,xy=[[x,y],[x+step,y],[x+step,y+step],[x,y+step]];
+ const ox=scene.dem?.bounds[0]??0,oy=scene.dem?.bounds[1]??0,x=ox+ix*step,y=oy+iy*step;
+ const x1=Math.min(x+step,scene.dem?.bounds[2]??Infinity),y1=Math.min(y+step,scene.dem?.bounds[3]??Infinity);
+ if(x1<=x||y1<=y)return null;
+ const xy=[[x,y],[x1,y],[x1,y1],[x,y1]];
  const world=xy.map(p=>[...p,scene.terrain(...p)]);
  if(world.some(p=>!Number.isFinite(p[2])))return null;
- const colors=xy.map(p=>terrainTint(...p,scene.terrain,step));
- const color=terrainTint(x+step/2,y+step/2,scene.terrain,step),contours=[];
+ // Imported DEM tint is derived only from its elevation and slope,
+ // not from synthetic vegetation patterns.
+ const tint=(x,y)=>{
+  if(!scene.dem)return terrainTint(x,y,scene.terrain,step);
+  const sample=Math.max(step*.25,1),heights=[scene.terrain(x+sample,y),scene.terrain(x-sample,y),scene.terrain(x,y+sample),scene.terrain(x,y-sample)];
+  const dx=heights.slice(0,2).every(Number.isFinite)?(heights[0]-heights[1])/(2*sample):0;
+  const dy=heights.slice(2).every(Number.isFinite)?(heights[2]-heights[3])/(2*sample):0;
+  const z=scene.terrain(x,y),rel=Number.isFinite(z)?clamp((z-scene.dem.min-scene.demOffset)/Math.max(1,scene.dem.max-scene.dem.min),0,1):0;
+  const shade=24*(-dx+dy)/Math.sqrt(1+dx*dx+dy*dy);
+  return [65+rel*55+shade,93+rel*35+shade,70+rel*49+shade].map(v=>Math.round(clamp(v,0,255)));
+ };
+ // Do not draw across a NoData hole detectable at edge midpoints or centre.
+ if(scene.dem&&[[x,(y+y1)/2],[x1,(y+y1)/2],[(x+x1)/2,y],[(x+x1)/2,y1],[(x+x1)/2,(y+y1)/2]].some(p=>!Number.isFinite(scene.terrain(...p))))return null;
+ const colors=xy.map(p=>tint(...p));
+ const color=tint((x+x1)/2,(y+y1)/2),contours=[];
  // Continuous synthetic elevation contours at fixed datum-relative heights.
  // Shared edge interpolation gives adjacent patches the same endpoints.
- const datum=scene.terrainDatum??0,z=world.map(p=>p[2]),interval=scene.dem?Math.max(10,Math.ceil((Math.max(...z)-Math.min(...z))/100)*5):5;
+ const datum=scene.terrainDatum??0,z=world.map(p=>p[2]),interval=scene.dem?Math.max(5,2**Math.ceil(Math.log2(Math.max(1,(scene.dem.max-scene.dem.min)/30)))):5;
  for(let level=datum+Math.ceil((Math.min(...z)-datum)/interval)*interval;level<Math.max(...z);level+=interval){
   const hits=[];
   for(let k=0;k<4;k++){const a=world[k],b=world[(k+1)%4];
@@ -375,7 +399,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   for(let ix=layer.ix0;ix<=layer.ix1;ix++)for(let iy=layer.iy0;iy<=layer.iy1;iy++){
    let alpha=1;
    if(detail){
-    const dx=(ix+.5)*layer.step-layer.cx,dy=(iy+.5)*layer.step-layer.cy;
+    const dx=(scene.dem?.bounds[0]??0)+(ix+.5)*layer.step-layer.cx,dy=(scene.dem?.bounds[1]??0)+(iy+.5)*layer.step-layer.cy;
     const fade=clamp((1-Math.hypot(dx,dy)/layer.radius)/.5,0,1);
     alpha=layer.opacity*fade*fade*(3-2*fade);
     if(alpha<=0)continue;
@@ -404,7 +428,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   ctx.globalAlpha=1;
   // Coarse contours can alias the relief field, so only show them when
   // the fixed lattice resolves it. Grid mode remains available at all scales.
-  const resolved=layer.step<=Math.max(100,Math.min(900,scene.span))/6;
+  const resolved=scene.dem?layer.step<=Math.max(...scene.dem.resolution)*12:layer.step<=Math.max(100,Math.min(900,scene.span))/6;
   if(showGrid||resolved){
    ctx.strokeStyle=showGrid?'rgba(190,218,200,.24)':'rgba(173,204,176,.16)';ctx.lineWidth=.7;
    function appendEdges({cell,ix,iy}){
@@ -519,7 +543,7 @@ const storageKey='wavelab-flight-replay-mapping-v1';
 const gpsStorageKey='wavelab-flight-replay-gps-v1';
 const visualKey='wavelab-flight-replay-visual-v2';
 const colorKey='wavelab-flight-replay-color-v1',stopIds=['low','mid','high'];
-let loadedColorName='',mappingLocked=false,activeDEM=null,demRequest=0;
+let loadedColorName='',mappingLocked=false,activeDEM=null,demRequest=0,demLoading=false;
 try{
  const saved=JSON.parse(root.localStorage.getItem(colorKey)||'null');
  if(saved){if(['rpm','custom','off'].includes(saved.mode))$('wr-color-mode').value=saved.mode;
@@ -650,11 +674,11 @@ function gpsChanged(){
 }
 rebuildScene();
 function refreshAssets(){
- $('wr-dem-file').disabled=!data||mappingLocked;
+ $('wr-dem-file').disabled=!data||mappingLocked||demLoading;
  $('wr-dem-remove').disabled=!activeDEM;
  $('wr-obj-remove').disabled=!CUSTOM_AIRCRAFT[$('wr-aircraft').value];
- if(activeDEM&&scene)$('wr-dem-note').textContent=activeDEM.name+' · '+activeDEM.resolution.map(x=>x.toFixed(1)).join(' × ')+' m · 경로 DEM 유효 '+(scene.demCoverage*100).toFixed(1)+'% · 수직기준 수동 확인';
- else if(!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent='데이터 불러오기 후 GeoTIFF 선택 · 128 MiB / 단일 밴드';
+ if(activeDEM&&scene&&!demLoading&&!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent=activeDEM.name+' · '+activeDEM.resolution.map(x=>x.toFixed(1)).join(' × ')+' m · 경로 DEM 유효 '+(scene.demCoverage*100).toFixed(1)+'% · 수직기준 수동 확인';
+ else if(!activeDEM&&!demLoading&&!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent='데이터 불러오기 후 GeoTIFF 선택 · 128 MiB / 단일 밴드';
  const custom=CUSTOM_AIRCRAFT[$('wr-aircraft').value];
  if(!$('wr-obj-note').dataset.error)$('wr-obj-note').textContent=custom?custom.source+' · '+custom.faces.length+' triangles · 모델 원점은 실측 CG 아님':'현재 Aircraft 종류에 적용 · Triangulated OBJ · 세션 내 유지';
 }
@@ -666,16 +690,16 @@ $('wr-dem-file').onchange=async()=>{
  if(file.size>128*1024*1024){fail('GeoTIFF 최대 128 MiB');return;}
  const [a,b,c,d]=oldScene.xyBounds,pad=Math.max(2000,Math.min(50000,oldScene.span*.25)),fd=new FormData();
  fd.append('file',file);fd.append('metadata',JSON.stringify({lat:oldScene.origin[0],lon:oldScene.origin[1],bounds:[a-pad,b-pad,c+pad,d+pad],unit:$('wr-dem-unit').value}));
- stop();$('wr-dem-note').textContent='GeoTIFF 로컬 변환 중…';$('wr-dem-file').disabled=true;
+ stop();demLoading=true;$('wr-dem-note').textContent='GeoTIFF 로컬 변환 중…';$('wr-dem-file').disabled=true;
  try{
   const result=await json('/api/flight-replay/terrain',{method:'POST',headers:{'X-WaveLab-Replay-Token':token},body:fd});
   if(request!==demRequest||data!==snapshot)return;
-  activeDEM=result;rebuildScene();draw();
+  activeDEM=result;demLoading=false;rebuildScene();draw();
   if(scene.demCoverage===0){fail('DEM 경로 커버리지 0% · RALT 위치 표시 불가. 다른 DEM을 선택하세요.');}
  }catch(e){if(request===demRequest&&data===snapshot)fail(e.message);}
- finally{if(request===demRequest&&data===snapshot)$('wr-dem-file').disabled=false;}
+ finally{if(request===demRequest&&data===snapshot){demLoading=false;refreshAssets();}}
 };
-$('wr-dem-remove').onclick=()=>{++demRequest;activeDEM=null;delete $('wr-dem-note').dataset.error;rebuildScene();draw();};
+$('wr-dem-remove').onclick=()=>{++demRequest;activeDEM=null;demLoading=false;delete $('wr-dem-note').dataset.error;rebuildScene();draw();};
 $('wr-dem-offset').onchange=()=>{if(!Number.isFinite($('wr-dem-offset').valueAsNumber)||Math.abs($('wr-dem-offset').valueAsNumber)>10000){$('wr-dem-offset').value='0';}rebuildScene();draw();};
 $('wr-obj-file').onchange=async()=>{
  const file=$('wr-obj-file').files[0];if(!file)return;$('wr-obj-file').value='';
@@ -716,7 +740,7 @@ function draw(){
  for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,fullPath:$('wr-full-path').getAttribute('aria-pressed')==='true',ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:model.kind,orbit,wireOnly:$('wr-wire').checked,painted:$('wr-surface').value==='painted',opacity:$('wr-opacity').valueAsNumber,terrainStyle:$('wr-terrain-style').value,colorStyle:style,colorMode:color.mode,estimate,sideMode:$('wr-full-path').getAttribute('aria-pressed')==='true'?'world':sideMode,airVector});
 }
 function tick(now){if(!playing||!data||!dialog.open)return;const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0])draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=replayClock(data.range[0]+elapsed);}if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}
-function clear(){stop();++demRequest;activeDEM=null;delete $('wr-dem-note').dataset.error;loadedColorName='';data=null;scene=null;elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
+function clear(){stop();++demRequest;activeDEM=null;demLoading=false;delete $('wr-dem-note').dataset.error;loadedColorName='';data=null;scene=null;elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
 function currentRange(){if(typeof currentTimeLogRange==='function'&&typeof charts!=='undefined')return currentTimeLogRange(charts,(typeof selectedCharts!=='undefined'&&selectedCharts.length===1)?selectedCharts[0]:typeof selectedChart!=='undefined'?(selectedChart?.id??selectedChart):null,null);return null;}
 function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간: '+range.min.toFixed(3)+' ~ '+range.max.toFixed(3)+' s':'차트에 파라미터를 표시한 후 구간을 선택하세요.';}
 launch.onclick=async()=>{

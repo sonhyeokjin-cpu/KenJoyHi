@@ -61,3 +61,5 @@ After loading the chart interval, Display options → Terrain & aircraft files a
 
 ## Chart workspace ordering
 Drag a chart using its existing handle. Center drop swaps; near a tile edge or inter-tile gap a blue insertion marker indicates before/after in row-major logical order. Dropping inserts and shifts the remaining charts, with Undo and reduced-motion-aware animation. Channel drops, chart contents, selections and saved workspace chart order retain existing behavior.
+
+Imported DEM mesh uses its fixed georeferenced boundary and partial edge cells, independently of the synthetic lattice. Actual terrain colors reflect elevation/slope; no synthetic vegetation tint. Cells with missing sampled corners/edge midpoints/center are omitted. Small gaps below displayed mesh resolution may still be visually unresolved; no clearance evaluation. Raster grid capped by source longest dimension and 768; near terrain extent not a global map. Frozen smoke uploads a real small GeoTIFF to validate bundled GDAL/PROJ.

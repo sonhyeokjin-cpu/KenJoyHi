@@ -269,3 +269,12 @@ const radarDem=makeScene(d,10,0,dem,10);assert.equal(radarDem.points[0][2],360);
 const custom=importOBJ('o Wing\nv 0 0 0\nv 2 0 0\nv 0 1 -3\nf 1 2 3\n',{axis:'obj',unit:'m',kind:'fixed',name:'test.obj'});
 assert.equal(custom.length,3);assert.equal(custom.width,2);assert.equal(custom.faces.length,1);
 assert.equal(custom.ghostComponents.length,1);
+
+const smallDem={width:2,height:2,bounds:[11,21,16,26],values:[120,120,120,120],min:120,max:120,resolution:[2.5,2.5]};
+const demoScene={center:[13,23,300],extent:300,span:5,terrainDatum:120,maxWorldAltitude:300,dem:smallDem,demOffset:0,terrain:(x,y)=>demHeight(smallDem,x,y),terrainCache:new Map()};
+const demoCam=cameraFor('quarter',demoScene,[13,23,300],800,500,true,1,false,jet);
+const plan=terrainViewPlan(demoScene,demoCam,800,500);
+assert(plan.step<=1);assert(plan.ix0>=0&&plan.iy0>=0);
+const cell=terrainCell(demoScene,plan.step,0,0);assert(cell&&cell.world[0][0]===11&&cell.world[0][1]===21);
+const edge=terrainCell(demoScene,plan.step,Math.ceil(5/plan.step)-1,Math.ceil(5/plan.step)-1);
+assert(edge&&edge.world[2][0]<=16&&edge.world[2][1]<=26);

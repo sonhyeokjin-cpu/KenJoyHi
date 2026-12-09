@@ -231,6 +231,7 @@ def check_python_dependencies() -> bool:
         ("werkzeug", "werkzeug"),
         ("jinja2", "Jinja2"),
         ("PyInstaller", "pyinstaller"),
+        ("rasterio", "rasterio"),
     )
 
     missing = []
@@ -317,6 +318,17 @@ def build_command(mode: str) -> list[str]:
     command.extend(["--collect-submodules", "backend"])
     for package in COLLECT_ALL_PACKAGES:
         command.extend(["--collect-all", package])
+    # Rasterio Windows wheels may place GDAL/PROJ DLLs beside the package
+    # via delvewheel, rather than inside the module collected by --collect-all.
+    if sys.platform == "win32":
+        import rasterio
+        wheel_libs=Path(rasterio.__file__).resolve().parent.parent / "rasterio.libs"
+        if wheel_libs.is_dir():
+            for dll in wheel_libs.glob("*.dll"):
+                command.extend(["--add-binary", data_argument(dll, "rasterio.libs")])
+            for item in wheel_libs.iterdir():
+                if item.is_file() and item.suffix.lower()!=".dll":
+                    command.extend(["--add-data", data_argument(item, "rasterio.libs")])
     for module in HIDDEN_IMPORTS:
         command.extend(["--hidden-import", module])
 
@@ -399,10 +411,12 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             print("Port 9840 occupied. Close WaveLab before building.")
             return False
 
-    def call(path, payload=None, token=None, body=None, content_type=None):
+    def call(path, payload=None, token=None, body=None, content_type=None, replay_token=None):
         headers = {}
         if token:
             headers["X-WaveLab-Plot-Token"] = token
+        if replay_token:
+            headers["X-WaveLab-Replay-Token"] = replay_token
         if payload is not None:
             body = json.dumps(payload).encode("utf-8")
             content_type = "application/json"
@@ -485,6 +499,25 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             expected_channels = {"A", "B", "ROTOR-RPM", "ROTOR_RPM"}
             if set(imported.get("parameters", [])) != expected_channels:
                 raise RuntimeError("Exact CSV channel name smoke failed: " + repr(imported.get("parameters")))
+            # Exercise GDAL/PROJ in the frozen process using an actual local
+            # GeoTIFF. Build host writes fixture; frozen API must decode/warp.
+            import numpy as np
+            from rasterio.io import MemoryFile
+            from rasterio.transform import from_bounds
+            with MemoryFile() as mem:
+                with mem.open(driver="GTiff",width=16,height=16,count=1,dtype="float32",
+                              crs="EPSG:4326",transform=from_bounds(127.99,34.99,128.01,35.01,16,16)) as ds:
+                    ds.write(np.full((16,16),123.,dtype="float32"),1)
+                tif=mem.read()
+            replay_token=json.loads(call("/api/flight-replay/channels"))["token"]
+            meta=json.dumps(dict(lat=35.,lon=128.,bounds=[-2000,-2000,2000,2000],unit="m"))
+            body=(f"--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n{meta}\r\n"
+                  f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"smoke.tif\"\r\n"
+                  "Content-Type: image/tiff\r\n\r\n").encode()+tif+f"\r\n--{boundary}--\r\n".encode()
+            terrain=json.loads(call("/api/flight-replay/terrain",body=body,
+                         content_type="multipart/form-data; boundary="+boundary,replay_token=replay_token))
+            if abs(terrain["min"]-123)>0.001 or abs(terrain["max"]-123)>0.001 or terrain["coverage"]<=0:
+                raise RuntimeError("Frozen GeoTIFF projection smoke failed.")
             mrl = json.loads(call("/api/mrl/apply", {"rows":[{"Param Code":"A","Description":"Smoke channel A"}]}))
             if mrl.get("matched") != 1:
                 raise RuntimeError("MRL description application smoke failed.")

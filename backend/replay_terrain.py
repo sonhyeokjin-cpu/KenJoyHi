@@ -14,7 +14,7 @@ def prepare_dem(raw, metadata):
     from rasterio.transform import from_bounds
     from rasterio.warp import reproject, Resampling, transform_bounds
     if len(raw) > MAX_UPLOAD or len(raw) < 8:
-        raise ValueError('GeoTIFF file size must be 1–128 MiB maximum (small TIFFs also accepted).')
+        raise ValueError('GeoTIFF file is empty, invalid, or exceeds 128 MiB.')
     if raw[:4] not in (b'II*\x00', b'MM\x00*', b'II+\x00', b'MM\x00+'):
         raise ValueError('Only TIFF/BigTIFF elevation rasters are accepted.')
     def number(x):
@@ -58,8 +58,10 @@ def prepare_dem(raw, metadata):
                 if not left<right or not bottom<top:
                     raise ValueError('GeoTIFF does not overlap the selected flight area.')
                 span=max(right-left,top-bottom)
-                width=max(2,math.ceil((right-left)/span*MAX_GRID))
-                height=max(2,math.ceil((top-bottom)/span*MAX_GRID))
+                # Avoid claiming more raster samples than the source's longest dimension.
+                grid_limit=min(MAX_GRID,max(2,src.width,src.height))
+                width=max(2,math.ceil((right-left)/span*grid_limit))
+                height=max(2,math.ceil((top-bottom)/span*grid_limit))
                 transform=from_bounds(left,bottom,right,top,width,height)
                 src_values=src.read(1,masked=True).astype('float32').filled(np.nan)
                 scale=float(src.scales[0]);offset=float(src.offsets[0])
