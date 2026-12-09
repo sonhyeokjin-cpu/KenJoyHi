@@ -200,8 +200,9 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
             result=prepare_dem(file.stream.read(MAX_UPLOAD+1),meta)
             result['name']=(file.filename or 'DEM').replace('\\','/').split('/')[-1][:160]
             return jsonify(result)
-        except ImportError:
-            return jsonify(error='Rasterio/GDAL dependency is missing. Install requirements and rebuild.'),503
+        except ImportError as e:
+            app.logger.exception('Rasterio/GDAL import failed')
+            return jsonify(error='Rasterio/GDAL load failed. Rebuild with updated requirements and deploy the complete onedir folder. See application log for details.', detail=str(e)),503
         except (ValueError,TypeError,OverflowError,OSError) as e:
             return jsonify(error=str(e)),400
         except Exception:
