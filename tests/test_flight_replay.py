@@ -229,3 +229,36 @@ def test_large_dem_regional_and_detail():
     assert result['max']==pytest.approx(120)
     assert result['detail']['min']==pytest.approx(120)
     assert max(result['detail']['resolution'])<min(result['resolution'])
+
+
+def test_streaming_replay_matches_array_across_chunks():
+    from backend.flight_replay import stream_replay_channel, interpolate, discontinuity_edges
+    t=np.arange(0.,12.,.25)
+    y=np.linspace(175,185,len(t))
+    y=(y+180)%360-180
+    y[19]=np.nan
+    class ChunkSource:
+        def replay_chunks(self,name,start,end):
+            for i in range(0,len(t),7):
+                yield t[i:i+7],y[i:i+7]
+    grid=np.linspace(0,12,101)
+    budget=[1000]
+    a,b=stream_replay_channel(ChunkSource(),'yaw','yaw','deg',0,12,grid,None,budget)
+    np.testing.assert_allclose(a,interpolate(t,y,grid,True),equal_nan=True)
+    np.testing.assert_array_equal(b,discontinuity_edges(t,y,grid))
+    assert budget[0]==1000-len(t)
+
+def test_streaming_replay_budget_exceeds_old_script_limit():
+    from backend.flight_replay import stream_replay_channel,MAX_REPLAY_SOURCE_POINTS
+    class Large:
+        def replay_chunks(self,name,start,end):
+            for i in range(5):
+                t=np.arange(i*900000,(i+1)*900000,dtype=float)*.001
+                yield t,np.full_like(t,35.)
+    grid=np.linspace(0,4499.999,108001)
+    budget=[MAX_REPLAY_SOURCE_POINTS]
+    data,edges=stream_replay_channel(Large(),'lat','lat','deg',0,4499.999,grid,.01,budget)
+    assert np.all(data==35) and not edges.any()
+    assert budget[0]==MAX_REPLAY_SOURCE_POINTS-4_500_000
+    with pytest.raises(ValueError,match='source budget'):
+        stream_replay_channel(Large(),'lat','lat','deg',0,4499.999,grid,.01,[4_000_000])
