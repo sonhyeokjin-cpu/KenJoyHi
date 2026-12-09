@@ -72,6 +72,7 @@ REQUIRED_FILES = (
     "backend/flight_review_api.py",
     "backend/flight_replay.py",
     "backend/replay_terrain.py",
+    "backend/replay_imagery.py",
     "static/js/flight-replay.js",
     "static/js/flight-replay-rotary-model.js",
     "static/js/flight-replay-fixed-model.js",
