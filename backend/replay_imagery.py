@@ -3,7 +3,7 @@ import io
 import math
 import sqlite3
 import tempfile
-import shutil
+import time
 from pathlib import Path
 from contextlib import closing
 from threading import RLock
@@ -25,13 +25,14 @@ class OfflineImagery:
         conn = sqlite3.connect(path.resolve().as_uri() + '?mode=ro&immutable=1', uri=True, timeout=2)
         conn.execute('PRAGMA query_only=ON')
         conn.execute('PRAGMA trusted_schema=OFF')
-        conn.set_progress_handler(lambda: 1 if False else 0, 10000)
+        deadline=time.monotonic()+5
+        conn.set_progress_handler(lambda: int(time.monotonic()>deadline), 10000)
         return conn
 
     def _inspect(self, path):
         if path.suffix == '.mbtiles':
             with closing(self._connect(path)) as conn:
-                meta = dict(conn.execute('SELECT name,value FROM metadata LIMIT 128'))
+                meta = dict(conn.execute('SELECT name,value FROM metadata WHERE length(name)<=128 AND length(value)<=8192 LIMIT 128'))
                 fmt = meta.get('format','').lower()
                 if fmt not in ('jpg','jpeg','png','webp'):
                     raise ValueError('Use raster JPEG/PNG/WebP MBTiles, not vector tiles.')
@@ -55,10 +56,13 @@ class OfflineImagery:
         configure_frozen_gis()
         import rasterio
         from rasterio.warp import transform_bounds
+        from rasterio.enums import ColorInterp
         with rasterio.Env(PROJ_NETWORK='OFF',GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR'):
             with rasterio.open(path,driver='GTiff') as ds:
                 if ds.count not in (3,4) or any(d!='uint8' for d in ds.dtypes) or not ds.crs or ds.transform.is_identity:
                     raise ValueError('Use a georeferenced 8-bit RGB/RGBA GeoTIFF.')
+                if tuple(ds.colorinterp[:3])!=(ColorInterp.red,ColorInterp.green,ColorInterp.blue) or (ds.count==4 and ds.colorinterp[3]!=ColorInterp.alpha):
+                    raise ValueError('RGB band order or alpha channel not recognized.')
                 b=transform_bounds(ds.crs,'EPSG:4326',*ds.bounds,densify_pts=21)
                 m=transform_bounds(ds.crs,'EPSG:3857',*ds.bounds,densify_pts=21)
                 resolution=max((m[2]-m[0])/ds.width,(m[3]-m[1])/ds.height)
