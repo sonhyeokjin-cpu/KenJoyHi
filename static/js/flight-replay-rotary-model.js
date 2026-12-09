@@ -39,7 +39,7 @@ function createMesh(asset,spec){
   for(const {a,b} of features.slice(0,budget))ghostLines.push({a,b});
  }
  // Existing rotor sweep indicator, at the source hub/rotor plane, not a measured blade phase.
- if(spec.kind==='rotary'){
+ if(spec.kind==='rotary'&&spec.sweep!==false){
  const radius=6.18612,z=1.7-(3.07879+3.23862)/2;
  const ring=Array.from({length:64},(_,i)=>[radius*Math.cos(i*Math.PI/32),radius*Math.sin(i*Math.PI/32),z]);
  for(let i=0;i<ring.length;i++){

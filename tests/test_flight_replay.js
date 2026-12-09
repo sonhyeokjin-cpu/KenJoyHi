@@ -29,12 +29,12 @@ assert(rotorColor('rgba(180,212,218,.7)',rpmStyle(120)).endsWith(',.7)'));
 console.log('flight replay RPM tint OK');
 
 const large={center:[10000,5000,500],span:20000,extent:20000},point=[1000,1200,1500];
-const camera=cameraFor('quarter',large,point,800,500,false,1);
+const camera=cameraFor('quarter',large,point,800,500,true,1);
 assert(camera.perspective&&camera.local);
 const center=camera.screen(camera.camera(point));assert(Math.abs(center[0]-400)<1e-8&&Math.abs(center[1]-240)<1e-8);
 assert(camera.horizon>0&&camera.horizon<250);
 assert(Math.max(AIRFRAME_LENGTH,ROTOR_DIAMETER)*camera.scale*modelScaleFor(camera,'quarter',800,500,point)>=150);
-assert(cameraFor('quarter',large,point,800,500,false,16).scale>camera.scale);
+assert(cameraFor('quarter',large,point,800,500,true,16).scale>camera.scale);
 assert(!cameraFor('quarter',large,point,800,500,false,1,true).local);
 assert(!cameraFor('top',large,point,800,500,false,1).perspective);
 assert(cameraFor('side',large,point,800,500,true,1).local);
@@ -97,7 +97,7 @@ assert(Math.abs(Math.max(...jp.map(p=>p[1]))-Math.min(...jp.map(p=>p[1]))-11.2)<
 assert(heli.ghostLines.length>0&&jet.ghostLines.length>0);
 assert(jet!==heli);
 for(const m of [jet,heli])assert(m.faces.every(f=>f.p.every(p=>p.every(Number.isFinite))));
-const orb=cameraFor('quarter',large,point,800,500,false,1,false,jet,{azimuth:120,elevation:20});
+const orb=cameraFor('quarter',large,point,800,500,true,1,false,jet,{azimuth:120,elevation:20});
 assert(Math.abs(orb.forward[0]-camera.forward[0])>.1);
 near(orb.screen(orb.camera(point)).slice(0,2),[400,240]);
 assert.equal(modelScaleFor(orb,'quarter',800,500,point,true,jet),1);
@@ -257,3 +257,15 @@ const zoomA=cameraFor('quarter',groundScene,[0,0,300],800,500,true,16,false,jet)
 const zoomB=cameraFor('quarter',groundScene,[0,0,300],800,500,true,32,false,jet);
 assert(zoomB.scale>zoomA.scale);
 assert(cameraFor('top',groundScene,[0,0,300],800,500,true,.01,false,jet).scale<cameraFor('top',groundScene,[0,0,300],800,500,true,.5,false,jet).scale);
+
+const {demHeight,importOBJ}=require('../static/js/flight-replay.js');
+const dem={width:2,height:2,bounds:[-1000,-1000,1000,1000],values:[100,200,300,400],min:100,max:400};
+assert.equal(demHeight(dem,0,0),250);
+assert.equal(demHeight(dem,-500,500),100);
+assert.equal(demHeight(dem,0,0,10),260);
+assert.equal(demHeight(dem,1001,0),null);
+assert.equal(demHeight({...dem,values:[null,200,300,400]},0,0),null);
+const radarDem=makeScene(d,10,0,dem,10);assert.equal(radarDem.points[0][2],360);
+const custom=importOBJ('o Wing\nv 0 0 0\nv 2 0 0\nv 0 1 -3\nf 1 2 3\n',{axis:'obj',unit:'m',kind:'fixed',name:'test.obj'});
+assert.equal(custom.length,3);assert.equal(custom.width,2);assert.equal(custom.faces.length,1);
+assert.equal(custom.ghostComponents.length,1);

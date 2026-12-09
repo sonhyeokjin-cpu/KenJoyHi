@@ -71,6 +71,7 @@ REQUIRED_FILES = (
     "backend/evidence_store.py",
     "backend/flight_review_api.py",
     "backend/flight_replay.py",
+    "backend/replay_terrain.py",
     "static/js/flight-replay.js",
     "static/js/flight-replay-rotary-model.js",
     "static/js/flight-replay-fixed-model.js",
@@ -105,7 +106,7 @@ REQUIRED_FILES = (
 
 # NumPy는 PyInstaller 기본 hook으로 수집되지만, SciPy/h5py는 플랫폼별
 # 바이너리와 데이터 파일 누락 가능성이 있어 collect-all을 사용합니다.
-COLLECT_ALL_PACKAGES = ("numpy", "scipy", "h5py", "pandas", "matplotlib", "plotly", "openpyxl", "openai", "pydantic", "pydantic_core", "jiter", "httpx", "httpcore", "anyio", "certifi")
+COLLECT_ALL_PACKAGES = ("numpy", "scipy", "h5py", "pandas", "matplotlib", "plotly", "openpyxl", "openai", "pydantic", "pydantic_core", "jiter", "httpx", "httpcore", "anyio", "certifi", "rasterio")
 HIDDEN_IMPORTS = (
     "backend.code_plotting",
     "backend.plot_data",

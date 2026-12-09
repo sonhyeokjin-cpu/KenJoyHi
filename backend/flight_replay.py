@@ -1,5 +1,8 @@
 """Read-only, bounded flight replay sampling. All output times are DB seconds."""
 import ipaddress
+import json
+from threading import Lock
+from .replay_terrain import prepare_dem, MAX_UPLOAD
 import secrets
 import numpy as np
 from flask import Blueprint, jsonify, request
@@ -138,6 +141,7 @@ def replay_payload(source, body):
 def register_flight_replay(app, db_path, workflow_lock, epoch):
     bp = Blueprint('flight_replay', __name__, url_prefix='/api/flight-replay')
     token = secrets.token_urlsafe(32)
+    terrain_lock = Lock()
     @bp.before_request
     def guard():
         try:
@@ -150,7 +154,8 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
             return jsonify(error='Cross-origin request denied'),403
         if request.method == 'POST' and not secrets.compare_digest(request.headers.get('X-WaveLab-Replay-Token',''),token):
             return jsonify(error='Invalid replay session'),403
-        if request.content_length and request.content_length > 65536:
+        limit = MAX_UPLOAD + 65536 if request.endpoint == 'flight_replay.terrain' else 65536
+        if request.content_length and request.content_length > limit:
             return jsonify(error='Request too large'),413
     @bp.after_request
     def no_cache(response):
@@ -181,4 +186,27 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
             return jsonify(error=str(e)),400
         finally:
             workflow_lock.release()
+    @bp.post('/terrain')
+    def terrain():
+        if not terrain_lock.acquire(False):
+            return jsonify(error='Another terrain import is running'),409
+        try:
+            if request.content_length is None:
+                return jsonify(error='Content length required'),411
+            file=request.files.get('file')
+            if file is None or not (file.filename or '').lower().endswith(('.tif','.tiff')):
+                return jsonify(error='Select a GeoTIFF (.tif/.tiff)'),400
+            meta=json.loads(request.form.get('metadata','{}'))
+            result=prepare_dem(file.stream.read(MAX_UPLOAD+1),meta)
+            result['name']=(file.filename or 'DEM').replace('\\','/').split('/')[-1][:160]
+            return jsonify(result)
+        except ImportError:
+            return jsonify(error='Rasterio/GDAL dependency is missing. Install requirements and rebuild.'),503
+        except (ValueError,TypeError,OverflowError,OSError) as e:
+            return jsonify(error=str(e)),400
+        except Exception:
+            app.logger.exception('GeoTIFF import failed')
+            return jsonify(error='GeoTIFF could not be decoded or reprojected.'),400
+        finally:
+            terrain_lock.release()
     app.register_blueprint(bp)
