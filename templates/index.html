@@ -7,7 +7,7 @@
     <link rel="preload" as="image" href="{{ url_for('static', filename='images/startup-sky-4k.webp', v='cloud4k') }}">
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261209-chart-insert-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261209-log-ui-v2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/channel-ui.css', v='1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
@@ -1143,12 +1143,12 @@
                                 </label>
                                 <label class="toggle-label" for="fixed-scale-toggle">Fixed Scale</label>
                             </div>
-                            <div class="toggle-item">
+                            <div class="toggle-item log-display-controls">
                                 <label class="toggle-switch">
                                     <input type="checkbox" id="hide-all-logs-toggle" aria-label="Hide all logs">
                                     <span class="toggle-slider"></span>
                                 </label>
-                                <select id="log-label-mode" aria-label="Log label"><option value="id">Log ID</option><option value="description">Description</option></select><label class="toggle-label" for="hide-all-logs-toggle" title="Hide all Time Log shading, markers and labels without deleting records">Hide all logs</label>
+                                <label class="toggle-label" for="hide-all-logs-toggle" title="Hide all Time Log shading, markers and labels without deleting records">Hide all logs</label><select id="log-label-mode" aria-label="Log label" title="Chart log label"><option value="id">Log ID</option><option value="description">Description</option></select>
                             </div>
                         </div>
                         <div class="time-toggle-row">
@@ -1601,7 +1601,7 @@
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261209-chart-insert-v1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261209-log-ui-v2') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='6') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2416,9 +2416,9 @@
                 <div class="form-group">
                     <label for="segment-name">Log ID:</label>
                     <input type="text" id="segment-name" name="segment-name" required>
-<label for="segment-description">Description</label><input type="text" id="segment-description">
-<label for="segment-condition">Test Condition</label><textarea id="segment-condition" rows="2"></textarea>
-                </div>
+</div>
+                <div class="form-group"><label for="segment-description">Description</label><input type="text" id="segment-description"></div>
+                <div class="form-group"><label for="segment-condition">Test Condition</label><textarea id="segment-condition" rows="2"></textarea></div>
                 <div class="time-log-time-grid">
                     <div class="form-group">
                         <div class="time-log-bound-title">Start time</div>
