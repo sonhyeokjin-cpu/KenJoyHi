@@ -509,12 +509,35 @@ function openReferenceLineEditor(chart) {
 }
 function logLabel(seg){return String((document.getElementById('log-label-mode')?.value==='description'?seg.description:null)||seg.log_id||seg.name||'');}
 document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawRelativeXAxis();});
+// DOM labels receive pointer events without moving the chart time coordinate.
+function syncLogLabels(chart,plot,segments,min,max){
+ const over=plot.over;if(!over)return;
+ let layer=over.querySelector('.wl-log-label-layer');
+ if(!layer){layer=document.createElement('div');layer.className='wl-log-label-layer';Object.assign(layer.style,{position:'absolute',inset:'0',pointerEvents:'none',zIndex:'5'});over.append(layer);}
+ chart.logLabelOffsets??=new Map();
+ const wanted=new Set();
+ for(const [i,seg] of segments.entries()){
+  const key=String(seg.id),x=plot.valToPos((Math.max(min,Number(seg.start))+Math.min(max,Number(seg.end)))/2,'x');wanted.add(key);
+  let b=[...layer.children].find(n=>n.dataset.logId===key);
+  if(!b){b=document.createElement('button');b.type='button';b.dataset.logId=key;Object.assign(b.style,{position:'absolute',transform:'translateX(-50%)',pointerEvents:'auto',touchAction:'none',cursor:'ns-resize',background:'rgba(15,23,42,.88)',color:'white',border:'1px solid #a3b5c7',borderRadius:'4px',font:'600 11px sans-serif',padding:'3px 6px',maxWidth:'95%',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'});layer.append(b);
+   let drag=null,moved=false,timer=null;
+   b.onpointerdown=e=>{e.stopPropagation();moved=false;drag={y:e.clientY,top:parseFloat(b.style.top)||0};b.setPointerCapture(e.pointerId);};
+   b.onpointermove=e=>{if(!drag)return;e.stopPropagation();const delta=e.clientY-drag.y;if(Math.abs(delta)>3)moved=true;if(moved){const y=Math.max(0,Math.min(over.clientHeight-b.offsetHeight,drag.top+delta));chart.logLabelOffsets.set(key,y);b.style.top=y+'px';}};
+   b.onpointerup=e=>{e.stopPropagation();drag=null;};b.onpointercancel=()=>{drag=null;};
+   b.onclick=e=>{e.stopPropagation();if(moved)return;clearTimeout(timer);timer=setTimeout(()=>{const record=b._record;document.querySelector('.wl-log-detail')?.remove();const pop=document.createElement('div');pop.className='wl-log-detail';Object.assign(pop.style,{position:'absolute',left:Math.max(0,Math.min(over.clientWidth-230,parseFloat(b.style.left)-100))+'px',top:Math.min(Math.max(0,over.clientHeight-120),parseFloat(b.style.top)+24)+'px',width:'min(230px,95%)',maxHeight:'90%',overflow:'auto',background:'rgba(22,38,53,.9)',color:'white',padding:'10px',borderRadius:'8px',pointerEvents:'auto',zIndex:'6',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});const close=document.createElement('button');close.textContent='×';close.style.float='right';close.onclick=()=>pop.remove();pop.append(close,document.createTextNode('Log ID: '+(record.log_id||record.name)+'\nIRIG: '+(record.irig_time||formatLogTime(record.start,true,sourceClockStart))+'\nDescription: '+(record.description||'—')+'\nTest Condition: '+(record.test_condition||'—')));layer.append(pop);},220);};
+   b.ondblclick=e=>{e.stopPropagation();clearTimeout(timer);if(moved||undoBlocked())return;const r=b._record,next=validTimeRange(Number(r.start),Number(r.end));if(next){rememberRangeUndo('Move to Log',currentUndoRange(),next);synchronizeChartRange(next).catch(error=>showNotification(error.message,'error'));}};
+  }
+  b._record=seg;b.textContent=logLabel(seg);b.style.left=Math.max(0,Math.min(over.clientWidth,x))+'px';b.style.top=Math.max(0,Math.min(over.clientHeight-20,chart.logLabelOffsets.get(key)??(3+i*20)))+'px';
+ }
+ for(const b of [...layer.querySelectorAll('button[data-log-id]')])if(!wanted.has(b.dataset.logId))b.remove();
+ if(!segments.length)layer.querySelector('.wl-log-detail')?.remove();
+}
 function drawChartAnnotations(plot, chartId, background) {
     const chart = charts.find(c => c.id === chartId);
     const { left, top, width, height } = plot.bbox;
     const min = plot.scales.x.min, max = plot.scales.x.max;
     if (!chart) return;
-    if (!chart.parameters.length || !Number.isFinite(min) || !Number.isFinite(max) || max <= min || width <= 0 || height <= 0) { if(!background)renderStatisticsPanel(chart,null,0); return; }
+    if (!chart.parameters.length || !Number.isFinite(min) || !Number.isFinite(max) || max <= min || width <= 0 || height <= 0) { if(!background){renderStatisticsPanel(chart,null,0);plot.over?.querySelector('.wl-log-label-layer')?.remove();} return; }
     const ctx = plot.ctx, px = window.devicePixelRatio || 1;
     ctx.save();
     ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
@@ -522,6 +545,7 @@ function drawChartAnnotations(plot, chartId, background) {
     ctx.textBaseline = 'middle';
     const segments = visibleTimeLogs(timeSegments, chart, min, max, hideAllLogs);
     const labelRows = [];
+    if(!background)syncLogLabels(chart,plot,segments,min,max);
     for (const seg of segments) {
         const x = plot.valToPos(Math.max(min, Number(seg.start)), 'x', true);
         const right = plot.valToPos(Math.min(max, Number(seg.end)), 'x', true);
@@ -561,11 +585,7 @@ function drawChartAnnotations(plot, chartId, background) {
             }
             labelRows[labelRow].push([labelX, labelX + w]);
             const labelY = top + (3 + labelRow * 20) * px;
-            ctx.fillStyle = 'rgba(15,23,42,0.88)';
-            ctx.fillRect(labelX, labelY, w, 18 * px);
-            ctx.fillStyle = '#fff';
-            ctx.textAlign = 'center';
-            ctx.fillText(name, labelX + w / 2, labelY + 9 * px, Math.max(1, w - 8 * px));
+
         }
     }
     if (!background&&chart.display?.mode!=='normalized') drawReferenceLines(plot,chart,labelRows,px);
