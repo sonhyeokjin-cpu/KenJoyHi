@@ -229,3 +229,46 @@ def test_large_dem_regional_and_detail():
     assert result['max']==pytest.approx(120)
     assert result['detail']['min']==pytest.approx(120)
     assert max(result['detail']['resolution'])<min(result['resolution'])
+
+
+def test_offline_mbtiles_tms_and_rgb(tmp_path):
+    import io
+    import sqlite3
+    from PIL import Image
+    from backend.replay_imagery import OfflineImagery
+    image=io.BytesIO()
+    Image.new('RGB',(256,256),(20,100,200)).save(image,'PNG')
+    source=tmp_path/'sample.mbtiles'
+    with sqlite3.connect(source) as c:
+        c.execute('CREATE TABLE metadata(name TEXT,value TEXT)')
+        c.executemany('INSERT INTO metadata VALUES (?,?)',[('format','png'),('bounds','127,34,129,36')])
+        c.execute('CREATE TABLE tiles(zoom_level INTEGER,tile_column INTEGER,tile_row INTEGER,tile_data BLOB)')
+        c.execute('INSERT INTO tiles VALUES (2,3,2,?)',(image.getvalue(),))
+    maps=OfflineImagery()
+    try:
+        with source.open('rb') as stream:
+            info=maps.load(stream,'sample.mbtiles')
+        assert info['minzoom']==info['maxzoom']==2
+        tile=maps.tile(info['version'],2,3,1)
+        assert tile[1]=='image/png' and tile[0]==image.getvalue()
+        assert maps.tile(info['version'],2,3,2) is None
+        assert maps.tile(info['version']+1,2,3,1) is None
+        maps.clear()
+        assert maps.tile(info['version'],2,3,1) is None
+        rasterio=pytest.importorskip('rasterio')
+        from rasterio.transform import from_bounds
+        rgb=tmp_path/'rgb.tif'
+        with rasterio.open(rgb,'w',driver='GTiff',width=256,height=256,count=3,dtype='uint8',crs='EPSG:4326',transform=from_bounds(127,34,129,36,256,256),photometric='RGB') as ds:
+            ds.write(np.full((3,256,256),100,dtype=np.uint8))
+        with rgb.open('rb') as stream:
+            info=maps.load(stream,'rgb.tif')
+        import math
+        z=info['maxzoom'];n=2**z
+        x=int((128+180)/360*n);y=int((1-math.asinh(math.tan(math.radians(35)))/math.pi)/2*n)
+        tile=maps.tile(info['version'],z,x,y)
+        assert tile and tile[1]=='image/png'
+        with Image.open(io.BytesIO(tile[0])) as im:
+            assert im.size==(256,256) and im.mode=='RGBA'
+    finally:
+        maps.clear()
+        maps._temp.cleanup()
