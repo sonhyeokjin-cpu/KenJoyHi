@@ -1064,6 +1064,11 @@ def get_global_time_api():
         # start/end remain the original source clock for the header display.
         start, end = db_module['get_global_time']()
         payload = {'start': start, 'end': end}
+        try:
+            from backend.workspace_metadata import source_clock
+            payload['source_time_basis'] = source_clock(DB_PATH)[2]
+        except ValueError:
+            pass
 
         # Chart samples are stored relative to the earliest sample. Expose
         # that range separately so the frontend never uses display timestamps
