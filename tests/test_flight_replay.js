@@ -292,3 +292,18 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
 {const mah=aircraftFor('mah');assert.equal(mah.source,'MAH OBJ');assert.equal(mah.kind,'rotary');assert.equal(mah.sourceVertexCount,3614);assert.equal(mah.sourceFaceCount,6804);assert.equal(mah.partCount,17);assert.equal(mah.length,19);assert.equal(mah.width,15.8);const pts=mah.faces.flatMap(f=>f.p);assert(Math.abs(Math.max(...pts.map(p=>p[0]))-7.9)<1e-8);assert(Math.abs(Math.min(...pts.map(p=>p[0]))+11.1)<1e-8);assert(Math.abs(Math.min(...pts.map(p=>p[2]))+3)<1e-8);assert.equal(aircraftFor().source,'MAH OBJ');}
 
 {const wide={width:2,height:2,bounds:[-100,-100,100,100],values:[10,10,10,10],detail:{width:2,height:2,bounds:[-5,-5,5,5],values:[20,20,20,20]}};assert.equal(demHeight(wide,0,0),20);assert.equal(demHeight(wide,50,50),10);assert.equal(demHeight(wide,101,0),null);wide.detail.values.fill(null);assert.equal(demHeight(wide,0,0),null);}
+
+{const {imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip}=require('../static/js/flight-replay.js');
+ const origin=[35,128],ll=[35.1,128.1],xy=localPosition(...ll,...origin),inv=imageryInverse(...xy,origin),round=imageryLatLon(...imageryXY(...ll,14),14);
+ assert(ll.every((x,i)=>Math.abs(x-inv[i])<1e-8&&Math.abs(x-round[i])<1e-8));
+ const scene={origin,center:[0,0,500],extent:5000},info={minzoom:7,maxzoom:14,bounds:[127,34,129,36]},point=[0,0,500];
+ for(const view of ['top','quarter','side']){
+  const cam=cameraFor(view,scene,point,900,600,true,1,false,aircraftFor('mah'),{azimuth:39.65,elevation:14});
+  const tiles=imageryPlan(info,scene,cam,900,600,0,view);
+  assert(view==='side'?tiles.length===0:tiles.length>0&&tiles.length<=64);
+  if(view==='quarter'){const near=imageryPlan(info,scene,cam,900,600,0,view,true);assert(near.length&&near[0].z>tiles[0].z);}
+ }
+ const clip=imageryClip([{p:[0,0,0],u:0,v:0},{p:[1,0,2],u:1,v:0},{p:[0,1,2],u:0,v:1}],1);
+ assert.equal(clip.length,4);assert(clip.every(v=>v.p[2]>=1));
+ const flat=makeScene({valid:[true,true],time:[0,1],altitude_source:'gps',values:{lat:[35,35.001],lon:[128,128],gps:[100,101]}},15,0,null,0,true);assert.equal(flat.terrain(123,456),15);assert.equal(flat.points[0][2],100);
+}
