@@ -147,6 +147,7 @@ let isIrigTime = localStorage.getItem('wavelab-irig-time') === 'true';
 // Display-only switch: always OFF at startup; old positive-visibility preferences are ignored.
 let hideAllLogs = false;
 let sourceClockStart = null;
+let sourceClockBasis = null;
 let timeSegments = [];
 let segmentRequestVersion = 0;
 const segmentColors = ['#808080','#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#14b8a6','#06b6d4','#0ea5e9','#2563eb','#6366f1','#8b5cf6','#d946ef','#ec4899'];
@@ -192,6 +193,18 @@ function formatLogTime(value, irig, clockStart) {
 function parseLogIrigTime(value, clockStart) {
     const base = logClockBaseTicks(clockStart);
     if (base === null) return null;
+    const absolute=/^(\d{3})[: ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/.exec(String(value).trim());
+    if(absolute){
+        const [d,h,m,sec]=absolute.slice(1,5).map(Number),us=Number((absolute[5]||'').padEnd(6,'0'));
+        if(d<1||d>366||h>23||m>59||sec>59)return null;
+        const ticks=((d-1)*86400+h*3600+m*60+sec)*1e6+us;
+        if(sourceClockBasis==='day_of_year_seconds')return (ticks-Math.round(clockStart*1e6))/1e6;
+        if(!['epoch','epoch_microseconds'].includes(sourceClockBasis))return null;
+        const year=new Date(clockStart*1000).getUTCFullYear(),candidates=[year-1,year,year+1].map(y=>({y,t:Date.UTC(y,0,1)/1000+ticks/1e6})).filter(o=>new Date(o.t*1000).getUTCFullYear()===o.y);
+        const end=clockStart+(globalChartRange?.max??0),dist=t=>t>=clockStart&&t<=end?0:Math.min(Math.abs(t-clockStart),Math.abs(t-end));
+        candidates.sort((a,b)=>dist(a.t)-dist(b.t)||Math.abs(a.t-clockStart)-Math.abs(b.t-clockStart));
+        return candidates.length?(Math.round(candidates[0].t*1e6)-Math.round(clockStart*1e6))/1e6:null;
+    }
     const match = /^(?:D([+-]\d+)\s+)?(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/i.exec(String(value).trim());
     if (!match) return null;
     const day = Number(match[1] || 0), hour = Number(match[2]), minute = Number(match[3]), second = Number(match[4]);
@@ -211,7 +224,7 @@ function syncTimeLogBound(bound, fromIrig) {
     if (fromIrig && available) {
         const value = parseLogIrigTime(irig.value, sourceClockStart);
         const invalid = value === null;
-        irig.setCustomValidity(invalid ? 'Enter HH:MM:SS[.ffffff] or D+1 HH:MM:SS[.ffffff].' : '');
+        irig.setCustomValidity(invalid ? 'Enter DDD:HH:MM:SS.mmm, HH:MM:SS[.ffffff] or D+1 HH:MM:SS[.ffffff].' : '');
         irig.setAttribute('aria-invalid', String(invalid));
         // Invalid or incomplete edits must never leave a stale savable value.
         seconds.value = invalid ? '' : String(value);
@@ -4498,6 +4511,7 @@ async function updateGlobalTimeInfo() {
         globalChartRange = validTimeRange(data.data_start, data.data_end)
             || validTimeRange(data.start, data.end);
         const previousClockStart = sourceClockStart;
+        sourceClockBasis=data.source_time_basis||null;
         sourceClockStart = Number.isFinite(data.start) && Number.isFinite(data.end) &&
             data.end >= data.start && !(data.start === 0 && data.end === 0 && data.data_end > data.data_start) &&
             data.data_time_basis === 'relative_seconds' ? data.start : null;
@@ -4801,7 +4815,7 @@ function extractParameterNamesFromCode(code, availableParams) {
 function clearTimeSegmentCache() {
     ++segmentRequestVersion;
     timeSegments = [];
-    sourceClockStart = null;
+    sourceClockStart = null;sourceClockBasis=null;
     redrawRelativeXAxis();
     // Time segment 팝업이 열려있다면 닫기
     const timeSegmentPopup = document.getElementById('time-segment-popup');
