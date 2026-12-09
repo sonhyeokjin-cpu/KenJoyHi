@@ -1,11 +1,10 @@
 const assert=require('node:assert/strict');
 const {parseClipboard,endTime,ticks,duration}=require('../static/js/log-batch.js');
-const rows=parseClipboard('Description\tStart time\tDuration\r\nHover check\t123:10:20:30.125\t\r\nEngine start\t123:10:21:00.000\t15');
-assert.equal(rows.length,2);assert.equal(rows[0].duration,'10');assert.equal(rows[1].duration,'15');
+const rows=parseClipboard('IRIG Time\tLog ID\tDescription\tTest Condition\r\n123:10:20:30.125\tTP-01\tHover check\t50 ft\r\n123:10:21:00.000\tTP-02\tEngine start\t');
+assert.equal(rows.length,2);assert.equal(rows[0].log_id,'TP-01');assert.equal(rows[0].test_condition,'50 ft');
 assert.equal(endTime(rows[0]),'123:10:20:40.125');
-assert.equal(parseClipboard('Rotor speed check 123:10:20:30.125 2.5')[0].description,'Rotor speed check');
-assert.equal(parseClipboard('"line 1\nline 2"\t123:00:00:00.000')[0].description,'line 1\nline 2');
+assert.equal(parseClipboard('123:00:00:00.000\tTP-03\t"line 1\nline 2"\t')[0].description,'line 1\nline 2');
 assert.equal(endTime({start_time:'123:23:59:55.500',duration:10}),'124:00:00:05.500');
 assert.equal(endTime({start_time:'365:23:59:55.500',duration:10},{basis:'epoch',start:Date.UTC(2025,11,31)/1000,end:Date.UTC(2026,0,1,1)/1000}),'001:00:00:05.500');
 assert.throws(()=>ticks('000:00:00:00.000'));assert.throws(()=>ticks('123:24:00:00.000'));assert.throws(()=>duration(-1));assert.throws(()=>parseClipboard('invalid'));
-console.log('PASS IADS clipboard and time arithmetic');
+console.log('PASS structured IRIG clipboard');

@@ -372,12 +372,17 @@ def ensure_time_segments_table():
             c.execute("ALTER TABLE time_segments ADD COLUMN color TEXT NOT NULL DEFAULT '#808080'")
         if 'chart_ids' not in {row[1] for row in c.execute('PRAGMA table_info(time_segments)')}:
             c.execute('ALTER TABLE time_segments ADD COLUMN chart_ids TEXT')
+        for field in ('description','test_condition','irig_time'):
+            if field not in {row[1] for row in c.execute('PRAGMA table_info(time_segments)')}:
+                c.execute(f"ALTER TABLE time_segments ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
         conn.commit()
     finally:
         conn.close()
 
-def save_time_segment(name, start, end, color='#808080', chart_ids=None, track_undo=False):
+def save_time_segment(name, start, end, color='#808080', chart_ids=None, track_undo=False, description='', test_condition='', irig_time=''):
     import json
+    if any(not isinstance(v,str) or len(v)>8192 for v in (description,test_condition,irig_time)):
+        raise ValueError('Invalid Time Log metadata')
     if chart_ids is not None and (not isinstance(chart_ids, list) or not 1 <= len(chart_ids) <= 25 or any(not isinstance(x, str) or not x or len(x)>128 for x in chart_ids)):
         raise ValueError('Select valid chart IDs or All charts')
     scope = json.dumps(list(dict.fromkeys(chart_ids))) if chart_ids is not None else None
@@ -391,22 +396,24 @@ def save_time_segment(name, start, end, color='#808080', chart_ids=None, track_u
     try:
         c = conn.cursor()
         c.execute('''
-            INSERT INTO time_segments (name, start, end, color, chart_ids)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (name, start, end, color, scope))
+            INSERT INTO time_segments (name, start, end, color, chart_ids, description, test_condition, irig_time)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (name, start, end, color, scope, description, test_condition, irig_time))
         segment_id = c.lastrowid
         token = None
         if track_undo:
             from .undo import log_receipt
-            token = log_receipt(conn, 'created_log', (segment_id, name, start, end, color, scope))
+            token = log_receipt(conn, 'created_log', (segment_id, name, start, end, color, scope, description, test_condition, irig_time))
         conn.commit()
         return {'id': segment_id, 'undo_token': token}
     finally:
         conn.close()
 
-def modify_time_segment(segment_id, name, start, end, color='#808080', chart_ids=None, track_undo=False):
+def modify_time_segment(segment_id, name, start, end, color='#808080', chart_ids=None, track_undo=False, description='', test_condition='', irig_time=''):
     """Modify the existing row atomically and preserve an undo receipt."""
     import json
+    if any(not isinstance(v,str) or len(v)>8192 for v in (description,test_condition,irig_time)):
+        raise ValueError('Invalid Time Log metadata')
     if not isinstance(name,str) or not name.strip() or len(name)>2048:
         raise ValueError('Invalid Time Log name')
     if not np.isfinite(start) or not np.isfinite(end) or start>=end:
@@ -419,10 +426,10 @@ def modify_time_segment(segment_id, name, start, end, color='#808080', chart_ids
     ensure_time_segments_table()
     with closing(sqlite3.connect(DB_PATH)) as conn,conn:
         conn.execute('BEGIN IMMEDIATE')
-        old=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(segment_id,)).fetchone()
+        old=conn.execute('SELECT id,name,start,end,color,chart_ids,description,test_condition,irig_time FROM time_segments WHERE id=?',(segment_id,)).fetchone()
         if old is None:return None
-        new=(segment_id,name.strip(),float(start),float(end),color,scope)
-        conn.execute('UPDATE time_segments SET name=?,start=?,end=?,color=?,chart_ids=? WHERE id=?',(*new[1:],segment_id))
+        new=(segment_id,name.strip(),float(start),float(end),color,scope,description,test_condition,irig_time)
+        conn.execute('UPDATE time_segments SET name=?,start=?,end=?,color=?,chart_ids=?,description=?,test_condition=?,irig_time=? WHERE id=?',(*new[1:],segment_id))
         token=None
         if track_undo and old!=new:
             from .undo import log_receipt
@@ -437,9 +444,9 @@ def get_time_segments():
     try:
         c = conn.cursor()
         import json
-        c.execute('SELECT id, name, start, end, color, chart_ids FROM time_segments ORDER BY id DESC')
+        c.execute('SELECT id, name, start, end, color, chart_ids, description, test_condition, irig_time FROM time_segments ORDER BY id DESC')
         segments = c.fetchall()
-        return [{'id': row[0], 'name': row[1], 'start': row[2], 'end': row[3], 'color': row[4], 'chart_ids': json.loads(row[5]) if row[5] is not None else None} for row in segments]
+        return [{'id': row[0], 'name': row[1], 'start': row[2], 'end': row[3], 'color': row[4], 'chart_ids': json.loads(row[5]) if row[5] is not None else None, 'log_id': row[1], 'description': row[6], 'test_condition': row[7], 'irig_time': row[8]} for row in segments]
     finally:
         conn.close()
 
@@ -450,7 +457,7 @@ def delete_time_segment(segment_id, track_undo=False):
     try:
         c = conn.cursor()
         conn.execute('BEGIN IMMEDIATE')
-        row = c.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(segment_id,)).fetchone()
+        row = c.execute('SELECT id,name,start,end,color,chart_ids,description,test_condition,irig_time FROM time_segments WHERE id=?',(segment_id,)).fetchone()
         if row is None:
             return False
         c.execute('DELETE FROM time_segments WHERE id = ?', (segment_id,))

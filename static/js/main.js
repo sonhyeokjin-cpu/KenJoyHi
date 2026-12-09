@@ -147,6 +147,7 @@ let isIrigTime = localStorage.getItem('wavelab-irig-time') === 'true';
 // Display-only switch: always OFF at startup; old positive-visibility preferences are ignored.
 let hideAllLogs = false;
 let sourceClockStart = null;
+let sourceClockBasis = null;
 let timeSegments = [];
 let segmentRequestVersion = 0;
 const segmentColors = ['#808080','#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#14b8a6','#06b6d4','#0ea5e9','#2563eb','#6366f1','#8b5cf6','#d946ef','#ec4899'];
@@ -192,6 +193,18 @@ function formatLogTime(value, irig, clockStart) {
 function parseLogIrigTime(value, clockStart) {
     const base = logClockBaseTicks(clockStart);
     if (base === null) return null;
+    const absolute=/^(\d{3})[: ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/.exec(String(value).trim());
+    if(absolute){
+        const [d,h,m,sec]=absolute.slice(1,5).map(Number),us=Number((absolute[5]||'').padEnd(6,'0'));
+        if(d<1||d>366||h>23||m>59||sec>59)return null;
+        const ticks=((d-1)*86400+h*3600+m*60+sec)*1e6+us;
+        if(sourceClockBasis==='day_of_year_seconds')return (ticks-Math.round(clockStart*1e6))/1e6;
+        if(!['epoch','epoch_microseconds'].includes(sourceClockBasis))return null;
+        const year=new Date(clockStart*1000).getUTCFullYear(),candidates=[year-1,year,year+1].map(y=>({y,t:Date.UTC(y,0,1)/1000+ticks/1e6})).filter(o=>new Date(o.t*1000).getUTCFullYear()===o.y);
+        const end=clockStart+(globalChartRange?.max??0),dist=t=>t>=clockStart&&t<=end?0:Math.min(Math.abs(t-clockStart),Math.abs(t-end));
+        candidates.sort((a,b)=>dist(a.t)-dist(b.t)||Math.abs(a.t-clockStart)-Math.abs(b.t-clockStart));
+        return candidates.length?(Math.round(candidates[0].t*1e6)-Math.round(clockStart*1e6))/1e6:null;
+    }
     const match = /^(?:D([+-]\d+)\s+)?(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/i.exec(String(value).trim());
     if (!match) return null;
     const day = Number(match[1] || 0), hour = Number(match[2]), minute = Number(match[3]), second = Number(match[4]);
@@ -211,7 +224,7 @@ function syncTimeLogBound(bound, fromIrig) {
     if (fromIrig && available) {
         const value = parseLogIrigTime(irig.value, sourceClockStart);
         const invalid = value === null;
-        irig.setCustomValidity(invalid ? 'Enter HH:MM:SS[.ffffff] or D+1 HH:MM:SS[.ffffff].' : '');
+        irig.setCustomValidity(invalid ? 'Enter DDD:HH:MM:SS.mmm, HH:MM:SS[.ffffff] or D+1 HH:MM:SS[.ffffff].' : '');
         irig.setAttribute('aria-invalid', String(invalid));
         // Invalid or incomplete edits must never leave a stale savable value.
         seconds.value = invalid ? '' : String(value);
@@ -507,12 +520,37 @@ function openReferenceLineEditor(chart) {
     refresh(); if(!dialog.open)dialog.showModal();
     if(dialog.style.left){const r=dialog.getBoundingClientRect();dialog.style.left=Math.max(0,Math.min(innerWidth-r.width,r.left))+'px';dialog.style.top=Math.max(0,Math.min(innerHeight-r.height,r.top))+'px';}
 }
+function logLabel(seg){return String((document.getElementById('log-label-mode')?.value==='description'?seg.description:null)||seg.log_id||seg.name||'');}
+document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawRelativeXAxis();});
+// DOM labels receive pointer events without moving the chart time coordinate.
+function syncLogLabels(chart,plot,segments,min,max){
+ const over=plot.over;if(!over)return;
+ let layer=over.querySelector('.wl-log-label-layer');
+ if(!layer){layer=document.createElement('div');layer.className='wl-log-label-layer';Object.assign(layer.style,{position:'absolute',inset:'0',pointerEvents:'none',zIndex:'5'});over.append(layer);}
+ chart.logLabelOffsets??=new Map();
+ const wanted=new Set();
+ for(const [i,seg] of segments.entries()){
+  const key=String(seg.id),x=plot.valToPos((Math.max(min,Number(seg.start))+Math.min(max,Number(seg.end)))/2,'x');wanted.add(key);
+  let b=[...layer.children].find(n=>n.dataset.logId===key);
+  if(!b){b=document.createElement('button');b.type='button';b.dataset.logId=key;Object.assign(b.style,{position:'absolute',transform:'translateX(-50%)',pointerEvents:'auto',touchAction:'none',cursor:'ns-resize',background:'rgba(15,23,42,.88)',color:'white',border:'1px solid #a3b5c7',borderRadius:'4px',font:'600 11px sans-serif',padding:'3px 6px',maxWidth:'95%',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'});layer.append(b);
+   let drag=null,moved=false,timer=null;
+   b.onpointerdown=e=>{e.stopPropagation();moved=false;drag={y:e.clientY,top:parseFloat(b.style.top)||0};b.setPointerCapture(e.pointerId);};
+   b.onpointermove=e=>{if(!drag)return;e.stopPropagation();const delta=e.clientY-drag.y;if(Math.abs(delta)>3)moved=true;if(moved){const y=Math.max(0,Math.min(over.clientHeight-b.offsetHeight,drag.top+delta));chart.logLabelOffsets.set(key,y);b.style.top=y+'px';}};
+   b.onpointerup=e=>{e.stopPropagation();drag=null;};b.onpointercancel=()=>{drag=null;};
+   b.onclick=e=>{e.stopPropagation();if(moved)return;clearTimeout(timer);timer=setTimeout(()=>{const record=b._record;document.querySelector('.wl-log-detail')?.remove();const pop=document.createElement('div');pop.className='wl-log-detail';Object.assign(pop.style,{position:'absolute',left:Math.max(0,Math.min(over.clientWidth-230,parseFloat(b.style.left)-100))+'px',top:Math.min(Math.max(0,over.clientHeight-120),parseFloat(b.style.top)+24)+'px',width:'min(230px,95%)',maxHeight:'90%',overflow:'auto',background:'rgba(22,38,53,.9)',color:'white',padding:'10px',borderRadius:'8px',pointerEvents:'auto',zIndex:'6',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});const close=document.createElement('button');close.textContent='×';close.style.float='right';close.onclick=()=>pop.remove();pop.append(close,document.createTextNode('Log ID: '+(record.log_id||record.name)+'\nIRIG: '+(record.irig_time||formatLogTime(record.start,true,sourceClockStart))+'\nDescription: '+(record.description||'—')+'\nTest Condition: '+(record.test_condition||'—')));layer.append(pop);},220);};
+   b.ondblclick=e=>{e.stopPropagation();clearTimeout(timer);if(moved||undoBlocked())return;const r=b._record,next=validTimeRange(Number(r.start),Number(r.end));if(next){rememberRangeUndo('Move to Log',currentUndoRange(),next);synchronizeChartRange(next).catch(error=>showNotification(error.message,'error'));}};
+  }
+  b._record=seg;b.textContent=logLabel(seg);b.style.left=Math.max(0,Math.min(over.clientWidth,x))+'px';b.style.top=Math.max(0,Math.min(over.clientHeight-20,chart.logLabelOffsets.get(key)??(3+i*20)))+'px';
+ }
+ for(const b of [...layer.querySelectorAll('button[data-log-id]')])if(!wanted.has(b.dataset.logId))b.remove();
+ if(!segments.length)layer.querySelector('.wl-log-detail')?.remove();
+}
 function drawChartAnnotations(plot, chartId, background) {
     const chart = charts.find(c => c.id === chartId);
     const { left, top, width, height } = plot.bbox;
     const min = plot.scales.x.min, max = plot.scales.x.max;
     if (!chart) return;
-    if (!chart.parameters.length || !Number.isFinite(min) || !Number.isFinite(max) || max <= min || width <= 0 || height <= 0) { if(!background)renderStatisticsPanel(chart,null,0); return; }
+    if (!chart.parameters.length || !Number.isFinite(min) || !Number.isFinite(max) || max <= min || width <= 0 || height <= 0) { if(!background){renderStatisticsPanel(chart,null,0);plot.over?.querySelector('.wl-log-label-layer')?.remove();} return; }
     const ctx = plot.ctx, px = window.devicePixelRatio || 1;
     ctx.save();
     ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
@@ -520,6 +558,7 @@ function drawChartAnnotations(plot, chartId, background) {
     ctx.textBaseline = 'middle';
     const segments = visibleTimeLogs(timeSegments, chart, min, max, hideAllLogs);
     const labelRows = [];
+    if(!background)syncLogLabels(chart,plot,segments,min,max);
     for (const seg of segments) {
         const x = plot.valToPos(Math.max(min, Number(seg.start)), 'x', true);
         const right = plot.valToPos(Math.min(max, Number(seg.end)), 'x', true);
@@ -530,7 +569,7 @@ function drawChartAnnotations(plot, chartId, background) {
         } else {
             // Draw narrow ranges above the traces so dense data cannot obscure them.
             const span = right - x;
-            const labelWidth = ctx.measureText(String(seg.name || '')).width + 12 * px;
+            const labelWidth = ctx.measureText(logLabel(seg)).width + 12 * px;
             if (span < Math.max(24 * px, labelWidth)) {
                 ctx.save();
                 ctx.strokeStyle = color;
@@ -547,7 +586,7 @@ function drawChartAnnotations(plot, chartId, background) {
                 ctx.restore();
             }
             // Size the label by its text, not the segment's visible width.
-            const name = String(seg.name || '');
+            const name = logLabel(seg);
             const w = Math.min(width - 6 * px, ctx.measureText(name).width + 12 * px);
             if (w <= 0) continue;
             const labelX = Math.max(left + 3 * px, Math.min(left + width - w - 3 * px, (x + right - w) / 2));
@@ -559,11 +598,7 @@ function drawChartAnnotations(plot, chartId, background) {
             }
             labelRows[labelRow].push([labelX, labelX + w]);
             const labelY = top + (3 + labelRow * 20) * px;
-            ctx.fillStyle = 'rgba(15,23,42,0.88)';
-            ctx.fillRect(labelX, labelY, w, 18 * px);
-            ctx.fillStyle = '#fff';
-            ctx.textAlign = 'center';
-            ctx.fillText(name, labelX + w / 2, labelY + 9 * px, Math.max(1, w - 8 * px));
+
         }
     }
     if (!background&&chart.display?.mode!=='normalized') drawReferenceLines(plot,chart,labelRows,px);
@@ -1786,6 +1821,7 @@ window.addEventListener('DOMContentLoaded', () => {
                         const allChartsInput=document.getElementById('segment-all-charts');
                         allChartsInput.checked=true;
                         nameInput.value = '';
+                        document.getElementById('segment-description').value='';document.getElementById('segment-condition').value='';
                         setSegmentColor('#808080');
                         startInput.value = min;
                         endInput.value = max;
@@ -1810,7 +1846,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({
-                                    name: nameInput.value,
+                                    name: nameInput.value, description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:document.getElementById('log-irig-start').value,
                                     start: Number(startInput.value),
                                     end: Number(endInput.value),
                                     color: document.getElementById('segment-color').value,
@@ -1894,7 +1930,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                     listDiv.hidden=true;form.style.display='';
                                     popup.querySelector('.popup-header h3').textContent='Modify Log';
                                     const name=document.getElementById('segment-name'),start=document.getElementById('segment-start'),end=document.getElementById('segment-end'),all=document.getElementById('segment-all-charts');
-                                    name.value=seg.name;start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
+                                    name.value=seg.name;document.getElementById('segment-description').value=seg.description||'';document.getElementById('segment-condition').value=seg.test_condition||'';start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
                                     setSegmentColor(seg.color);updateTimeLogPopupTime();
                                     document.getElementById('log-batch-open').hidden=true;
                                     document.getElementById('log-save-action').textContent='Save Changes';
@@ -1913,7 +1949,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                         if(scope&&!scope.length){alert('Select populated charts or Show on all charts.');return;}
                                         const epoch=beginUndoWork();
                                         try{
-                                            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
+                                            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:document.getElementById('log-irig-start').value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
                                             const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Modify failed');
                                             rememberDatabaseUndo('Modify Time Log',data,null,epoch);await refreshTimeSegments();
                                             back();popup.style.display='none';listDiv.remove();form.style.display='';
@@ -4475,6 +4511,7 @@ async function updateGlobalTimeInfo() {
         globalChartRange = validTimeRange(data.data_start, data.data_end)
             || validTimeRange(data.start, data.end);
         const previousClockStart = sourceClockStart;
+        sourceClockBasis=data.source_time_basis||null;
         sourceClockStart = Number.isFinite(data.start) && Number.isFinite(data.end) &&
             data.end >= data.start && !(data.start === 0 && data.end === 0 && data.data_end > data.data_start) &&
             data.data_time_basis === 'relative_seconds' ? data.start : null;
@@ -4778,7 +4815,7 @@ function extractParameterNamesFromCode(code, availableParams) {
 function clearTimeSegmentCache() {
     ++segmentRequestVersion;
     timeSegments = [];
-    sourceClockStart = null;
+    sourceClockStart = null;sourceClockBasis=null;
     redrawRelativeXAxis();
     // Time segment 팝업이 열려있다면 닫기
     const timeSegmentPopup = document.getElementById('time-segment-popup');

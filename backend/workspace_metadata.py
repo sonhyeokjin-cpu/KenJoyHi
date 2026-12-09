@@ -64,7 +64,11 @@ def save_log_batch(path,rows,color,scope,ensure_table):
     for i,row in enumerate(rows,1):
         try:
             if not isinstance(row,dict):raise ValueError('Invalid row')
-            name=row.get('description')
+            name=row.get('log_id',row.get('description'))
+            description=row.get('description','') if 'log_id' in row else ''
+            condition=row.get('test_condition','')
+            if any(not isinstance(v,str) or len(v)>8192 for v in (description,condition)):
+                raise ValueError('Invalid log metadata')
             if not isinstance(name,str) or not name.strip() or len(name)>2048:
                 raise ValueError('Description required (max 2048 characters)')
             duration=row.get('duration',10)
@@ -73,10 +77,15 @@ def save_log_batch(path,rows,color,scope,ensure_table):
             duration=float(duration)
             if not math.isfinite(duration) or not 0<duration<=366*86400:
                 raise ValueError('Duration must be positive seconds')
-            start=relative_start(row.get('start_time'),clock)
+            stamp=row.get('irig_time',row.get('start_time'))
+            start=relative_start(stamp,clock)
+            if 'log_id' in row and not 0<=start<=clock[1]-clock[0]:
+                raise ValueError('IRIG time outside loaded recording')
             end=start+duration
+            if 'log_id' in row:
+                end=min(end,clock[1]-clock[0])
             if not start<end:raise ValueError('Invalid time range')
-            valid.append((name.strip(),start,end,color,scope))
+            valid.append((name.strip(),start,end,color,scope,description,condition,stamp))
         except (TypeError,ValueError,OverflowError) as exc:
             raise ValueError(f'Row {i}: {exc}') from exc
     ensure_table()
@@ -84,7 +93,7 @@ def save_log_batch(path,rows,color,scope,ensure_table):
         conn.execute('BEGIN IMMEDIATE')
         saved=[]
         for row in valid:
-            c=conn.execute('INSERT INTO time_segments(name,start,end,color,chart_ids) VALUES (?,?,?,?,?)',row)
+            c=conn.execute('INSERT INTO time_segments(name,start,end,color,chart_ids,description,test_condition,irig_time) VALUES (?,?,?,?,?,?,?,?)',row)
             saved.append([c.lastrowid,*row])
         token=log_receipt(conn,'created_logs',saved)
     return dict(success=True,count=len(saved),undo_token=token)

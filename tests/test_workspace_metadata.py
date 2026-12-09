@@ -14,11 +14,19 @@ class MetadataTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as c,c:
             c.execute('CREATE TABLE global_time(id INTEGER,start_time REAL,end_time REAL,time_basis TEXT)')
             c.execute('INSERT INTO global_time VALUES (1,?,?,?)',(122*86400+3600,123*86400,'day_of_year_seconds'))
-            c.execute('CREATE TABLE time_segments(id INTEGER PRIMARY KEY,name TEXT,start REAL,end REAL,color TEXT,chart_ids TEXT)')
+            c.execute('CREATE TABLE time_segments(id INTEGER PRIMARY KEY,name TEXT,start REAL,end REAL,color TEXT,chart_ids TEXT,description TEXT NOT NULL DEFAULT \'\',test_condition TEXT NOT NULL DEFAULT \'\',irig_time TEXT NOT NULL DEFAULT \'\')')
             c.execute('CREATE TABLE parameters(name TEXT PRIMARY KEY)')
             c.executemany('INSERT INTO parameters VALUES (?)',[('A_G',),('B_DEG_C',)])
             c.execute('CREATE TABLE parameter_config(id INTEGER PRIMARY KEY,parameter_name TEXT,description TEXT,type TEXT,formula TEXT,lo REAL)')
             c.execute("INSERT INTO parameter_config VALUES(1,'A_G','old','Derived','x*2',-20)")
+    def test_structured_batch_range_and_undo(self):
+        rows=[dict(log_id='TP-01',irig_time='123:01:00:01.125',description='Hover',test_condition='50 ft')]
+        receipt=save_log_batch(self.path,rows,'#808080',None,lambda:None)
+        with closing(sqlite3.connect(self.path)) as c:
+            self.assertEqual(c.execute('SELECT name,start,end,description,test_condition,irig_time FROM time_segments').fetchone(),('TP-01',1.125,11.125,'Hover','50 ft','123:01:00:01.125'))
+        with self.assertRaises(ValueError):
+            save_log_batch(self.path,[dict(log_id='BAD',irig_time='122:01:00:00.000')],'#808080',None,lambda:None)
+
     def test_log_batch_and_undo(self):
         rows=[dict(description='Hover test',start_time='123:01:00:01.125'),dict(description='Climb',start_time='123:01:00:30.000',duration=15)]
         with self.assertRaises(ValueError):

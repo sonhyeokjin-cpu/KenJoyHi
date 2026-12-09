@@ -1064,6 +1064,11 @@ def get_global_time_api():
         # start/end remain the original source clock for the header display.
         start, end = db_module['get_global_time']()
         payload = {'start': start, 'end': end}
+        try:
+            from backend.workspace_metadata import source_clock
+            payload['source_time_basis'] = source_clock(DB_PATH)[2]
+        except ValueError:
+            pass
 
         # Chart samples are stored relative to the earliest sample. Expose
         # that range separately so the frontend never uses display timestamps
@@ -1134,7 +1139,7 @@ def api_save_time_segment():
         if not name or start is None or end is None:
             return jsonify({'error': 'Missing required fields'}), 400
         db_module = get_backend_module('db')
-        result = db_module['save_time_segment'](name, float(start), float(end), data.get('color', '#808080'), data.get('chart_ids'), track_undo=data.get('track_undo') is True)
+        result = db_module['save_time_segment'](name, float(start), float(end), data.get('color', '#808080'), data.get('chart_ids'), track_undo=data.get('track_undo') is True, description=data.get('description',''), test_condition=data.get('test_condition',''), irig_time=data.get('irig_time',''))
         return jsonify({'success': True, **result})
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
@@ -1161,7 +1166,7 @@ def api_modify_time_segment(segment_id):
     try:
         data=request.get_json(silent=True) or {}
         result=modify_time_segment(segment_id,data.get('name'),float(data.get('start')),float(data.get('end')),
-                                   data.get('color','#808080'),data.get('chart_ids'),track_undo=data.get('track_undo') is True)
+                                   data.get('color','#808080'),data.get('chart_ids'),track_undo=data.get('track_undo') is True, description=data.get('description',''), test_condition=data.get('test_condition',''), irig_time=data.get('irig_time',''))
         if result is None:return jsonify(error='Time Log not found'),404
         return jsonify(success=True,**result)
     except (ValueError,TypeError,OverflowError) as exc:

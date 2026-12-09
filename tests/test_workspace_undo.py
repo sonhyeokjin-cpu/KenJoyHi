@@ -38,7 +38,7 @@ class WorkspaceUndoTests(unittest.TestCase):
         original=db.save_time_segment('Hover',1.25,11.25,'#808080',['chart-one'],track_undo=True)
         updated=db.modify_time_segment(original['id'],'Climb',3.5,23.5,'#224466',['chart-one'],track_undo=True)
         self.assertEqual(updated['id'],original['id'])
-        self.assertEqual(db.get_time_segments(),[dict(id=original['id'],name='Climb',start=3.5,end=23.5,color='#224466',chart_ids=['chart-one'])])
+        self.assertEqual(db.get_time_segments(),[dict(id=original['id'],name='Climb',start=3.5,end=23.5,color='#224466',chart_ids=['chart-one'],log_id='Climb',description='',test_condition='',irig_time='')])
         with self.assertRaises(ValueError):
             db.modify_time_segment(original['id'],'Invalid',5,4)
         self.assertEqual(undo_database_action(self.path,updated['undo_token'])['kind'],'modified_log')
