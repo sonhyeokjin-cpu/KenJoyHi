@@ -507,6 +507,8 @@ function openReferenceLineEditor(chart) {
     refresh(); if(!dialog.open)dialog.showModal();
     if(dialog.style.left){const r=dialog.getBoundingClientRect();dialog.style.left=Math.max(0,Math.min(innerWidth-r.width,r.left))+'px';dialog.style.top=Math.max(0,Math.min(innerHeight-r.height,r.top))+'px';}
 }
+function logLabel(seg){return String((document.getElementById('log-label-mode')?.value==='description'?seg.description:null)||seg.log_id||seg.name||'');}
+document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawRelativeXAxis();});
 function drawChartAnnotations(plot, chartId, background) {
     const chart = charts.find(c => c.id === chartId);
     const { left, top, width, height } = plot.bbox;
@@ -530,7 +532,7 @@ function drawChartAnnotations(plot, chartId, background) {
         } else {
             // Draw narrow ranges above the traces so dense data cannot obscure them.
             const span = right - x;
-            const labelWidth = ctx.measureText(String(seg.name || '')).width + 12 * px;
+            const labelWidth = ctx.measureText(logLabel(seg)).width + 12 * px;
             if (span < Math.max(24 * px, labelWidth)) {
                 ctx.save();
                 ctx.strokeStyle = color;
@@ -547,7 +549,7 @@ function drawChartAnnotations(plot, chartId, background) {
                 ctx.restore();
             }
             // Size the label by its text, not the segment's visible width.
-            const name = String(seg.name || '');
+            const name = logLabel(seg);
             const w = Math.min(width - 6 * px, ctx.measureText(name).width + 12 * px);
             if (w <= 0) continue;
             const labelX = Math.max(left + 3 * px, Math.min(left + width - w - 3 * px, (x + right - w) / 2));
@@ -1786,6 +1788,7 @@ window.addEventListener('DOMContentLoaded', () => {
                         const allChartsInput=document.getElementById('segment-all-charts');
                         allChartsInput.checked=true;
                         nameInput.value = '';
+                        document.getElementById('segment-description').value='';document.getElementById('segment-condition').value='';
                         setSegmentColor('#808080');
                         startInput.value = min;
                         endInput.value = max;
@@ -1810,7 +1813,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({
-                                    name: nameInput.value,
+                                    name: nameInput.value, description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:document.getElementById('log-irig-start').value,
                                     start: Number(startInput.value),
                                     end: Number(endInput.value),
                                     color: document.getElementById('segment-color').value,
@@ -1894,7 +1897,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                     listDiv.hidden=true;form.style.display='';
                                     popup.querySelector('.popup-header h3').textContent='Modify Log';
                                     const name=document.getElementById('segment-name'),start=document.getElementById('segment-start'),end=document.getElementById('segment-end'),all=document.getElementById('segment-all-charts');
-                                    name.value=seg.name;start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
+                                    name.value=seg.name;document.getElementById('segment-description').value=seg.description||'';document.getElementById('segment-condition').value=seg.test_condition||'';start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
                                     setSegmentColor(seg.color);updateTimeLogPopupTime();
                                     document.getElementById('log-batch-open').hidden=true;
                                     document.getElementById('log-save-action').textContent='Save Changes';
@@ -1913,7 +1916,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                         if(scope&&!scope.length){alert('Select populated charts or Show on all charts.');return;}
                                         const epoch=beginUndoWork();
                                         try{
-                                            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
+                                            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:document.getElementById('log-irig-start').value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
                                             const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Modify failed');
                                             rememberDatabaseUndo('Modify Time Log',data,null,epoch);await refreshTimeSegments();
                                             back();popup.style.display='none';listDiv.remove();form.style.display='';
