@@ -50,6 +50,10 @@ class PlotData:
             'SELECT parameter_name, description FROM parameter_config WHERE description IS NOT NULL'
         ) if description and isinstance(name, str)}
 
+    def replay_chunks(self, name, start, end):
+        """Replay-only iterator on the same read snapshot; no script budget mutation."""
+        yield from iter_connection_chunks(self._connection(), name, start, end)
+
     def channel(self, name, start=None, end=None):
         """Independent original float64 time and value arrays; no resampling."""
         if not isinstance(name, str) or not name:
