@@ -109,6 +109,19 @@ REQUIRED_FILES = (
 COLLECT_ALL_PACKAGES = ("numpy", "scipy", "h5py", "pandas", "matplotlib", "plotly", "openpyxl", "openai", "pydantic", "pydantic_core", "jiter", "httpx", "httpcore", "anyio", "certifi", "rasterio")
 HIDDEN_IMPORTS = (
     "backend.code_plotting",
+    "rasterio._base",
+    "rasterio._io",
+    "rasterio._env",
+    "rasterio._warp",
+    "rasterio._transform",
+    "rasterio._features",
+    "rasterio._err",
+    "rasterio.crs",
+    "rasterio.warp",
+    "rasterio.io",
+    "rasterio.sample",
+    "rasterio.vrt",
+    "rasterio._filepath",
     "backend.plot_data",
     "plotly.io._html",
     "openpyxl.cell._writer",
@@ -247,6 +260,15 @@ def check_python_dependencies() -> bool:
             print(f"   - {package}")
         return False
 
+    try:
+        from rasterio.crs import CRS
+        from rasterio.warp import transform
+        xs, ys = transform(CRS.from_epsg(4326), CRS.from_epsg(5179), [128.], [35.])
+        if not all(map(__import__("math").isfinite, xs + ys)):
+            raise RuntimeError("Invalid EPSG:5179 transform")
+    except Exception as exc:
+        print(f"Rasterio/GDAL/PROJ preflight failed: {exc}")
+        return False
     if subprocess.run([sys.executable, "-m", "pip", "check"], cwd=PROJECT_ROOT).returncode:
         return False
     print("✅ All Python dependencies found")
@@ -322,7 +344,13 @@ def build_command(mode: str) -> list[str]:
     # via delvewheel, rather than inside the module collected by --collect-all.
     if sys.platform == "win32":
         import rasterio
-        wheel_libs=Path(rasterio.__file__).resolve().parent.parent / "rasterio.libs"
+        rio_dir=Path(rasterio.__file__).resolve().parent
+        for subdir, marker in (("gdal_data", "gdalvrt.xsd"), ("proj_data", "proj.db")):
+            folder=rio_dir / subdir
+            if not (folder / marker).is_file():
+                raise RuntimeError(f"Rasterio wheel data missing: {folder / marker}")
+            command.extend(["--add-data", data_argument(folder, "rasterio/" + subdir)])
+        wheel_libs=rio_dir.parent / "rasterio.libs"
         if wheel_libs.is_dir():
             for dll in wheel_libs.glob("*.dll"):
                 command.extend(["--add-binary", data_argument(dll, "rasterio.libs")])
@@ -506,7 +534,7 @@ def test_executable(executable: Path, timeout: float = 45.0) -> bool:
             from rasterio.transform import from_bounds
             with MemoryFile() as mem:
                 with mem.open(driver="GTiff",width=16,height=16,count=1,dtype="float32",
-                              crs="EPSG:4326",transform=from_bounds(127.99,34.99,128.01,35.01,16,16)) as ds:
+                              crs="EPSG:5179",transform=from_bounds(*__import__("rasterio.warp",fromlist=["transform_bounds"]).transform_bounds("EPSG:4326","EPSG:5179",127.99,34.99,128.01,35.01),16,16)) as ds:
                     ds.write(np.full((16,16),123.,dtype="float32"),1)
                 tif=mem.read()
             replay_token=json.loads(call("/api/flight-replay/channels"))["token"]
@@ -657,7 +685,11 @@ def main() -> int:
     except (RuntimeError, OSError, ValueError) as exc:
         print(exc)
         return 1
-    if not build_executable(args.mode):
+    try:
+        if not build_executable(args.mode):
+            return 1
+    except (RuntimeError, OSError, ImportError) as exc:
+        print(f"Build dependency error: {exc}")
         return 1
 
     output_ok, executable = verify_build_output(args.mode)
