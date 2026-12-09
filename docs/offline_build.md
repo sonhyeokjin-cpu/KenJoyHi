@@ -48,3 +48,6 @@ dist/WaveLab 폴더 전체(WaveLab.exe 및 _internal 포함)를 대상 PC의 쓰
 
 ## GeoTIFF support
 New requirements include Rasterio 1.4.3 (GDAL/PROJ wheel) and its dependencies. Reinstall requirements or prepare the updated wheelhouse before building. Verify actual GeoTIFF import in a network-isolated Windows target; the automated frozen smoke now includes a small real GeoTIFF projection through the bundled API, but does not certify GIS/vertical-datum correctness.
+
+### Rasterio/GDAL 오류 대응
+Python 3.12 x64 환경에서 `python -m pip install -r requirements.txt` 후 `python build_optimized.py --mode onedir --require-monaco` 실행. runtime smoke를 생략하지 말고 dist의 전체 WaveLab 폴더를 복사한다. 빌드 전 EPSG:5179 변환, frozen API에서 EPSG:5179 GeoTIFF 재투영을 확인한다. DLL/PROJ/GDAL 자료는 번들 내부 경로를 사용한다. 사용자 PC에 별도 GIS 설치를 요구하지 않는다.
