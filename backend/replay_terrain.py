@@ -1,5 +1,26 @@
 """Local, bounded GeoTIFF elevation import for Flight Replay (never a network map)."""
 import math
+import os
+import sys
+from pathlib import Path
+
+_DLL_HANDLES = []
+
+def configure_frozen_gis():
+    """Locate only bundled GIS resources, before Rasterio native imports."""
+    if not getattr(sys, 'frozen', False):
+        return
+    root = Path(sys._MEIPASS)
+    for folder in (root / 'rasterio.libs', root / 'rasterio', root):
+        if os.name == 'nt' and folder.is_dir() and hasattr(os, 'add_dll_directory') and str(folder) not in {p for p, _ in _DLL_HANDLES}:
+            _DLL_HANDLES.append((str(folder), os.add_dll_directory(str(folder))))
+    for key, folder, marker in (('GDAL_DATA', root / 'rasterio' / 'gdal_data', 'gdalvrt.xsd'), ('PROJ_DATA', root / 'rasterio' / 'proj_data', 'proj.db')):
+        if (folder / marker).is_file():
+            os.environ[key] = str(folder)
+            if key == 'PROJ_DATA':
+                os.environ['PROJ_LIB'] = str(folder)
+    os.environ['PROJ_NETWORK'] = 'OFF'
+
 import numpy as np
 
 MAX_UPLOAD = 128 * 1024 * 1024
@@ -8,6 +29,7 @@ MAX_GRID = 768
 
 def prepare_dem(raw, metadata):
     # Lazy import permits read-only replay in environments without GIS packages.
+    configure_frozen_gis()
     import rasterio
     from rasterio.io import MemoryFile
     from rasterio.crs import CRS
