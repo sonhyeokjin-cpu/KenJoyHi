@@ -523,6 +523,44 @@ function openReferenceLineEditor(chart) {
 function logLabel(seg){return String((document.getElementById('log-label-mode')?.value==='description'?seg.description:null)||seg.log_id||seg.name||'');}
 document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawRelativeXAxis();});
 // DOM labels receive pointer events without moving the chart time coordinate.
+// Both chart detail and Move to Log use the same edit form and undo path.
+function openTimeLogEditor(seg, listDiv=null){
+    if(undoBlocked()||!seg)return;
+    const popup=document.getElementById('time-segment-popup'),form=document.getElementById('time-segment-form');
+    if(!listDiv)popup.querySelector('.segment-list')?.remove();
+    if(listDiv)listDiv.hidden=true;
+    form.style.display='';popup.style.display='flex';
+    popup.querySelector('.popup-header h3').textContent='Modify Log';
+    const name=document.getElementById('segment-name'),start=document.getElementById('segment-start'),end=document.getElementById('segment-end'),all=document.getElementById('segment-all-charts');
+    name.value=seg.name;document.getElementById('segment-description').value=seg.description||'';document.getElementById('segment-condition').value=seg.test_condition||'';start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
+    setSegmentColor(seg.color);updateTimeLogPopupTime();
+    document.getElementById('log-batch-open').hidden=true;
+    document.getElementById('log-save-action').textContent='Save Changes';
+    let busy=false;
+    function close(returnToList){
+        document.getElementById('log-batch-open').hidden=false;
+        document.getElementById('log-save-action').textContent='Save Log';
+        if(returnToList&&listDiv){form.style.display='none';listDiv.hidden=false;popup.querySelector('.popup-header h3').textContent='Move to Log / Modify / Delete';popup.querySelector('.close-btn').onclick=()=>{popup.style.display='none';listDiv.remove();form.style.display='';};}
+        else{popup.style.display='none';listDiv?.remove();form.style.display='';popup.querySelector('.popup-header h3').textContent='Set Log';}
+    }
+    popup.querySelector('.close-btn').onclick=()=>{if(!busy)close(true);};
+    form.onsubmit=async ev=>{
+        ev.preventDefault();if(busy||undoBlocked())return;
+        if(!form.reportValidity()||start.value===''||end.value===''||!validTimeRange(start.value,end.value)){alert('Enter a valid time range.');return;}
+        const scope=all.checked?null:(Array.isArray(seg.chart_ids)?seg.chart_ids:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id));
+        if(scope&&!scope.length){alert('Select populated charts or Show on all charts.');return;}
+        const epoch=beginUndoWork();busy=true;
+        try{
+            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:Number(start.value)===Number(seg.start)?(seg.irig_time||document.getElementById('log-irig-start').value):document.getElementById('log-irig-start').value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
+            const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Modify failed');
+            rememberDatabaseUndo('Modify Time Log',data,null,epoch);await refreshTimeSegments();close(false);
+            showNotification('Time Log updated');
+        }catch(e){showNotification(e.message,'error');}
+        finally{busy=false;endUndoWork();}
+    };
+    name.focus();
+}
+
 function syncLogLabels(chart,plot,segments,min,max){
  const over=plot.over;if(!over)return;
  let layer=over.querySelector('.wl-log-label-layer');
@@ -537,7 +575,7 @@ function syncLogLabels(chart,plot,segments,min,max){
    b.onpointerdown=e=>{e.stopPropagation();moved=false;drag={y:e.clientY,top:parseFloat(b.style.top)||0};b.setPointerCapture(e.pointerId);};
    b.onpointermove=e=>{if(!drag)return;e.stopPropagation();const delta=e.clientY-drag.y;if(Math.abs(delta)>3)moved=true;if(moved){const y=Math.max(0,Math.min(over.clientHeight-b.offsetHeight,drag.top+delta));chart.logLabelOffsets.set(key,y);b.style.top=y+'px';}};
    b.onpointerup=e=>{e.stopPropagation();drag=null;};b.onpointercancel=()=>{drag=null;};
-   b.onclick=e=>{e.stopPropagation();if(moved)return;clearTimeout(timer);timer=setTimeout(()=>{const record=b._record;document.querySelector('.wl-log-detail')?.remove();const pop=document.createElement('div');pop.className='wl-log-detail';Object.assign(pop.style,{position:'absolute',left:Math.max(0,Math.min(over.clientWidth-230,parseFloat(b.style.left)-100))+'px',top:Math.min(Math.max(0,over.clientHeight-120),parseFloat(b.style.top)+24)+'px',width:'min(230px,95%)',maxHeight:'90%',overflow:'auto',background:'rgba(22,38,53,.9)',color:'white',padding:'10px',borderRadius:'8px',pointerEvents:'auto',zIndex:'6',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});const close=document.createElement('button');close.textContent='×';close.style.float='right';close.onclick=()=>pop.remove();pop.append(close,document.createTextNode('Log ID: '+(record.log_id||record.name)+'\nIRIG: '+(record.irig_time||formatLogTime(record.start,true,sourceClockStart))+'\nDescription: '+(record.description||'—')+'\nTest Condition: '+(record.test_condition||'—')));layer.append(pop);},220);};
+   b.onclick=e=>{e.stopPropagation();if(moved)return;clearTimeout(timer);timer=setTimeout(()=>{const record=b._record;document.querySelector('.wl-log-detail')?.remove();const pop=document.createElement('div');pop.className='wl-log-detail';Object.assign(pop.style,{position:'absolute',left:Math.max(0,Math.min(over.clientWidth-230,parseFloat(b.style.left)-100))+'px',top:Math.min(Math.max(0,over.clientHeight-120),parseFloat(b.style.top)+24)+'px',width:'min(230px,95%)',maxHeight:'90%',overflow:'auto',background:'rgba(22,38,53,.9)',color:'white',padding:'10px',borderRadius:'8px',pointerEvents:'auto',zIndex:'6',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});const close=document.createElement('button');close.textContent='×';close.style.float='right';close.onclick=()=>pop.remove();pop.append(close,document.createTextNode('Log ID: '+(record.log_id||record.name)+'\nIRIG: '+(record.irig_time||formatLogTime(record.start,true,sourceClockStart))+'\nDescription: '+(record.description||'—')+'\nTest Condition: '+(record.test_condition||'—')));const actions=document.createElement('div');actions.className='wl-log-detail-actions';const modify=document.createElement('button');modify.type='button';modify.className='wl-log-modify';modify.textContent='Modify Log';modify.onclick=e=>{e.stopPropagation();if(undoBlocked())return;const current=timeSegments.find(s=>String(s.id)===String(record.id));if(!current){showNotification('Time Log no longer exists','error');pop.remove();return;}pop.remove();openTimeLogEditor(current);};actions.append(modify);pop.append(actions);pop.addEventListener('pointerdown',e=>e.stopPropagation());pop.addEventListener('dblclick',e=>e.stopPropagation());layer.append(pop);},220);};
    b.ondblclick=e=>{e.stopPropagation();clearTimeout(timer);if(moved||undoBlocked())return;const r=b._record,next=validTimeRange(Number(r.start),Number(r.end));if(next){rememberRangeUndo('Move to Log',currentUndoRange(),next);synchronizeChartRange(next).catch(error=>showNotification(error.message,'error'));}};
   }
   b._record=seg;b.textContent=logLabel(seg);b.style.left=Math.max(0,Math.min(over.clientWidth,x))+'px';b.style.top=Math.max(0,Math.min(over.clientHeight-20,chart.logLabelOffsets.get(key)??(3+i*20)))+'px';
@@ -1921,43 +1959,8 @@ window.addEventListener('DOMContentLoaded', () => {
                                     listDiv.remove();
                                 };
                             });
-                            // Edit an existing log in the same synchronized time form.
                             listDiv.querySelectorAll('.segment-modify-btn').forEach(btn=>{
-                                btn.onclick=()=>{
-                                    if(undoBlocked())return;
-                                    const seg=segments.find(s=>Number(s.id)===Number(btn.dataset.id));
-                                    if(!seg)return;
-                                    listDiv.hidden=true;form.style.display='';
-                                    popup.querySelector('.popup-header h3').textContent='Modify Log';
-                                    const name=document.getElementById('segment-name'),start=document.getElementById('segment-start'),end=document.getElementById('segment-end'),all=document.getElementById('segment-all-charts');
-                                    name.value=seg.name;document.getElementById('segment-description').value=seg.description||'';document.getElementById('segment-condition').value=seg.test_condition||'';start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
-                                    setSegmentColor(seg.color);updateTimeLogPopupTime();
-                                    document.getElementById('log-batch-open').hidden=true;
-                                    document.getElementById('log-save-action').textContent='Save Changes';
-                                    const back=()=>{
-                                        form.style.display='none';listDiv.hidden=false;
-                                        popup.querySelector('.popup-header h3').textContent='Move to Log / Modify / Delete';
-                                        document.getElementById('log-batch-open').hidden=false;
-                                        document.getElementById('log-save-action').textContent='Save Log';
-                                        popup.querySelector('.close-btn').onclick=()=>{popup.style.display='none';listDiv.remove();form.style.display='';};
-                                    };
-                                    popup.querySelector('.close-btn').onclick=back;
-                                    form.onsubmit=async ev=>{
-                                        ev.preventDefault();if(undoBlocked())return;
-                                        if(!form.reportValidity()||start.value===''||end.value===''||!validTimeRange(start.value,end.value)){alert('Enter a valid time range.');return;}
-                                        const scope=all.checked?null:(Array.isArray(seg.chart_ids)?seg.chart_ids:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id));
-                                        if(scope&&!scope.length){alert('Select populated charts or Show on all charts.');return;}
-                                        const epoch=beginUndoWork();
-                                        try{
-                                            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:document.getElementById('log-irig-start').value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
-                                            const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Modify failed');
-                                            rememberDatabaseUndo('Modify Time Log',data,null,epoch);await refreshTimeSegments();
-                                            back();popup.style.display='none';listDiv.remove();form.style.display='';
-                                            showNotification('Time Log updated');
-                                        }catch(e){showNotification(e.message,'error');}
-                                        finally{endUndoWork();}
-                                    };
-                                };
+                                btn.onclick=()=>openTimeLogEditor(segments.find(s=>Number(s.id)===Number(btn.dataset.id)),listDiv);
                             });
                             listDiv.querySelectorAll('.segment-delete-btn').forEach(btn=>{
                                 btn.onclick=async()=>{

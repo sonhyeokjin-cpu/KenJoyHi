@@ -11,7 +11,8 @@ from .plot_data import PlotData
 
 FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'gps', 'baro', 'radar', 'speed', 'rpm', 'color', 'aoa', 'aos')
 REQUIRED = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'speed')
-MAX_FRAMES = 18001
+MAX_FRAMES = 108001
+MAX_REPLAY_SOURCE_POINTS = 120_000_000
 UNIT_FACTORS = {'deg': 1., 'rad': 180/np.pi, 'm': 1., 'ft': .3048,
                 'm/s': 1., 'kt': .5144444444444445, 'km/h': 1/3.6, '%': 1., 'raw': 1.}
 UNITS = {k: ('deg', 'rad') for k in FIELDS[:5]}
@@ -61,6 +62,74 @@ def discontinuity_edges(t, y, grid, max_gap=None):
     return np.cumsum(diff[:-1]) > 0
 
 
+def replay_values(key, raw, unit):
+    y = np.asarray(raw, dtype=float) * UNIT_FACTORS[unit]
+    if key == 'lat':
+        y = np.where(np.abs(y)<=90, y, np.nan)
+    if key == 'lon':
+        y = np.where(np.abs(y)<=360, y, np.nan)
+    if key in ('radar', 'rpm'):
+        y = np.where(y>=0, y, np.nan)
+    if key == 'aoa':
+        y = np.where(np.abs(y)<=180,y,np.nan)
+    if key == 'aos':
+        y = np.where(np.abs(y)<=90,y,np.nan)
+    return y
+
+
+def stream_replay_channel(source, name, key, unit, start, end, grid, gap, budget):
+    """Bounded-memory sampling on original chunks. Retain cross-chunk brackets
+    and mark every source gap, even those skipped by the playback grid."""
+    # First pass validates monotonicity and estimates nominal interval if needed.
+    # Small streams are exact; larger chunks contribute systematic samples.
+    prev = None
+    count = 0
+    sampled = []
+    for t, raw in source.replay_chunks(name, start, end):
+        t = np.asarray(t, float)
+        if not len(t):
+            continue
+        if len(raw)!=len(t) or not np.all(np.isfinite(t)) or np.any(np.diff(t)<=0) or (prev is not None and t[0]<=prev):
+            raise ValueError('Replay requires strictly increasing finite channel timestamps.')
+        count += len(t)
+        if count > budget[0]:
+            raise ValueError('Flight Replay source budget exceeded (120 million samples). Reduce mapped channels or range.')
+        if gap is None:
+            delta = np.diff(t, prepend=prev) if prev is not None else np.diff(t)
+            if len(delta):
+                sampled.append(delta[::max(1, (len(delta)+4095)//4096)].copy())
+        prev = t[-1]
+    if not count:
+        raise ValueError('No data in requested range: '+name)
+    budget[0] -= count
+    if gap is None:
+        gap = 3*float(np.median(np.concatenate(sampled))) if sampled else 0.
+    del sampled
+    out = np.full(len(grid),np.nan)
+    diff = np.zeros(len(grid)+1,dtype=np.int64)
+    prev_t = prev_y = None
+    circular = key in ('lon','roll','yaw','aoa')
+    for t, raw in source.replay_chunks(name,start,end):
+        t=np.asarray(t,float)
+        if not len(t):continue
+        y=replay_values(key,raw,unit)
+        if prev_t is not None:
+            t=np.concatenate(([prev_t],t))
+            y=np.concatenate(([prev_y],y))
+        lo=np.searchsorted(grid,t[0],side='left')
+        hi=np.searchsorted(grid,t[-1],side='right')
+        if hi>lo:
+            out[lo:hi]=interpolate(t,y,grid[lo:hi],circular,gap)
+        if len(t)>1:
+            bad=(np.diff(t)>gap)|~np.isfinite(y[:-1])|~np.isfinite(y[1:])
+            starts=np.clip(np.searchsorted(grid,t[:-1][bad],side='right'),1,len(grid))
+            ends=np.clip(np.searchsorted(grid,t[1:][bad],side='left')+1,1,len(grid))
+            np.add.at(diff,starts,1)
+            np.add.at(diff,ends,-1)
+        prev_t,prev_y=t[-1],y[-1]
+    return out,np.cumsum(diff[:-1])>0
+
+
 def replay_payload(source, body):
     if not isinstance(body, dict):
         raise ValueError('Invalid replay request.')
@@ -89,6 +158,8 @@ def replay_payload(source, body):
     count = min(MAX_FRAMES, max(2, int(min(MAX_FRAMES-1, (end-start)*30))+1))
     grid = np.linspace(start, end, count)
     data, cache = {}, {}
+    budget = [MAX_REPLAY_SOURCE_POINTS]
+    streaming = callable(getattr(source,'replay_chunks',None))
     breaks = np.zeros(len(grid), dtype=bool)
     altitude_breaks = {}
     # Read only the selected interval (no silent extrapolation at boundaries).
@@ -99,32 +170,25 @@ def replay_payload(source, body):
         if not isinstance(spec, dict) or not isinstance(spec.get('name'),str) or spec['name'] not in available or spec.get('unit') not in UNITS[key]:
             raise ValueError('Invalid mapping or unit: '+key)
         name = spec['name']
-        if name not in cache:
-            try:
-                cache[name] = source.channel(name, start, end)
-            except ValueError as exc:
-                # Optional channel with no samples; do not suppress budget/corruption errors.
-                if key not in REQUIRED and key != requested and str(exc) == 'No data in requested range: '+name:
-                    data[key] = np.full(len(grid), np.nan)
-                    continue
-                raise
-        t, raw = cache[name]
-        y = raw * UNIT_FACTORS[spec['unit']]
-        if key == 'lat':
-            y = np.where(np.abs(y)<=90, y, np.nan)
-        if key == 'lon':
-            y = np.where(np.abs(y)<=360, y, np.nan)
-        if key in ('radar', 'rpm'):
-            y = np.where(y>=0, y, np.nan)
-        if key == 'aoa':
-            y = np.where(np.abs(y)<=180,y,np.nan)
-        if key == 'aos':
-            y = np.where(np.abs(y)<=90,y,np.nan)
-        data[key] = interpolate(t,y,grid,key in ('lon','roll','yaw','aoa'),gap)
+        try:
+            if streaming:
+                data[key], edges = stream_replay_channel(source,name,key,spec['unit'],start,end,grid,gap,budget)
+            else:
+                if name not in cache:
+                    cache[name] = source.channel(name,start,end)
+                t,raw=cache[name]
+                y=replay_values(key,raw,spec['unit'])
+                data[key]=interpolate(t,y,grid,key in ('lon','roll','yaw','aoa'),gap)
+                edges=discontinuity_edges(t,y,grid,gap)
+        except ValueError as exc:
+            if key not in REQUIRED and key != requested and str(exc) == 'No data in requested range: '+name:
+                data[key]=np.full(len(grid),np.nan)
+                continue
+            raise
         if key in ('lat','lon','roll','pitch','yaw'):
-            breaks |= discontinuity_edges(t,y,grid,gap)
+            breaks |= edges
         if key in altitude_order:
-            altitude_breaks[key] = discontinuity_edges(t,y,grid,gap)
+            altitude_breaks[key]=edges
     pose_valid = np.logical_and.reduce([np.isfinite(data[k]) for k in ('lat','lon','roll','pitch','yaw')])
     if requested == 'auto':
         # One source per interval; do not mix incompatible vertical datums.
