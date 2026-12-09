@@ -82,6 +82,8 @@ def save_log_batch(path,rows,color,scope,ensure_table):
             if 'log_id' in row and not 0<=start<=clock[1]-clock[0]:
                 raise ValueError('IRIG time outside loaded recording')
             end=start+duration
+            if 'log_id' in row:
+                end=min(end,clock[1]-clock[0])
             if not start<end:raise ValueError('Invalid time range')
             valid.append((name.strip(),start,end,color,scope,description,condition,stamp))
         except (TypeError,ValueError,OverflowError) as exc:
