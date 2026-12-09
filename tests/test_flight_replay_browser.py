@@ -53,7 +53,9 @@ def main():
             page.wait_for_function("!document.getElementById('wr-load').disabled")
             assert page.locator('#wr-ghost-interval').input_value()=='0.2'
             assert page.locator('#wr-ghost-duration').input_value()=='3'
-            assert page.locator('#wr-aircraft option[value=rotary]').inner_text()=='회전익'
+            assert page.locator('#wr-aircraft option[value=rotary]').inner_text()=='회전익(아파치)'
+            assert page.locator('#wr-aircraft').input_value()=='mah'
+            assert page.locator('#wr-aircraft option[value=mah]').inner_text()=='회전익(MAH)'
             assert page.locator('#wr-aircraft option[value=fixed]').inner_text()=='고정익'
             page.locator('#wr-lat').fill('GPS latitude')
             page.locator('.wr-picker-item').filter(has_text='GPS latitude').click()
@@ -73,8 +75,8 @@ def main():
             assert page.locator('[data-camera=top] canvas').get_attribute('data-camera-mode')=='ortho-follow'
             assert page.locator('[data-camera=side] canvas').get_attribute('data-camera-mode')=='ortho-follow'
             assert int(quarter.get_attribute('data-aircraft-pixels'))>=100
-            assert quarter.get_attribute('data-airframe-length')=='15'
-            assert quarter.get_attribute('data-model-source')=='AH64 OBJ'
+            assert quarter.get_attribute('data-airframe-length')=='19'
+            assert quarter.get_attribute('data-model-source')=='MAH OBJ'
             assert requests[0]['altitude_source']=='auto' and 'gps' in requests[0]['channels']
             assert quarter.get_attribute('data-altitude-source')=='gps'
             assert 'D+1 00:00:00.500000' in page.locator('#wr-time').inner_text()
@@ -133,6 +135,7 @@ def main():
             page.locator('#wr-surface').select_option('painted')
             assert quarter.get_attribute('data-model-opacity')=='1'
             assert quarter.get_attribute('data-model-material')=='painted'
+            assert page.locator('#wr-opacity-value').inner_text()=='100%'
             page.locator('#wr-surface').select_option('translucent')
             page.locator('#wr-opacity').fill('40')
             assert quarter.get_attribute('data-model-opacity')=='0.4'
@@ -154,10 +157,8 @@ def main():
             assert int(quarter.get_attribute('data-terrain-cells'))>0
             page.locator('#wr-dem-remove').click()
             assert quarter.get_attribute('data-terrain-source')=='synthetic'
-            page.locator('#wr-obj-file').set_input_files(dict(name='test.obj',mimeType='text/plain',buffer=b'o Wing\nv 0 0 0\nv 2 0 0\nv 0 1 -3\nf 1 2 3\n'))
-            page.wait_for_function("document.querySelector('[data-camera=quarter] canvas').dataset.modelSource==='test.obj'")
-            assert quarter.get_attribute('data-model-faces')=='1'
-            page.locator('#wr-obj-remove').click()
+            assert page.locator('#wr-obj-file').count()==0
+            assert page.locator('#wr-obj-remove').count()==0
             assert quarter.get_attribute('data-model-source')=='KF21 OBJ'
             page.locator('.wr-asset-panel summary').click()
             page.locator('#wr-options-close').click()
