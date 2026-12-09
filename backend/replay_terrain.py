@@ -72,6 +72,7 @@ def prepare_dem(raw, metadata):
                 if src.transform.is_identity:
                     raise ValueError('DEM has no usable affine georeferencing.')
                 # Crop target to raster coverage when a finite projected bound is available.
+                a=b=c=d=float('nan')
                 try:
                     a,b,c,d=transform_bounds(src.crs,crs,*src.bounds,densify_pts=41)
                     if all(math.isfinite(v) for v in (a,b,c,d)) and a<c and b<d:
@@ -84,10 +85,12 @@ def prepare_dem(raw, metadata):
                 if not math.isfinite(scale) or not math.isfinite(offset):
                     raise ValueError('Invalid raster scale/offset.')
                 factor=1. if unit=='m' else .3048
+                # Estimate native projected pixel spacing from the source envelope.
+                native_spacing=max(0.001,min((c-a)/src.width,(d-b)/src.height)) if all(math.isfinite(v) for v in (a,b,c,d)) and a<c and b<d else 0.001
                 def grid(bounds, limit):
                     l,b,r,t=bounds
                     span=max(r-l,t-b)
-                    n=min(limit,max(2,src.width,src.height))
+                    n=min(limit,max(2,src.width,src.height),max(2,math.ceil(span/native_spacing)))
                     width=max(2,math.ceil((r-l)/span*n))
                     height=max(2,math.ceil((t-b)/span*n))
                     transform=from_bounds(l,b,r,t,width,height)
