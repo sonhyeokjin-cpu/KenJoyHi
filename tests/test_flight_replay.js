@@ -278,3 +278,8 @@ assert(plan.step<=1);assert(plan.ix0>=0&&plan.iy0>=0);
 const cell=terrainCell(demoScene,plan.step,0,0);assert(cell&&cell.world[0][0]===11&&cell.world[0][1]===21);
 const edge=terrainCell(demoScene,plan.step,Math.ceil(5/plan.step)-1,Math.ceil(5/plan.step)-1);
 assert(edge&&edge.world[2][0]<=16&&edge.world[2][1]<=26);
+
+const highFlight={valid:[true,true],time:[0,1],altitude_source:'gps',values:{lat:[35,35.001],lon:[128,128],gps:[1200,1210]}};
+const highScene=makeScene(highFlight,0,0);
+assert.equal(highScene.pathCenter[2],1205);
+assert(highScene.pathExtent<200&&highScene.extent>1000);

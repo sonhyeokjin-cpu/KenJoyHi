@@ -12,12 +12,15 @@ def main():
             browser=p.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1600,'height':1000},reduced_motion='reduce')
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-            names=['lat','lon','roll','pitch','yaw','baro','radar','speed','rpm']
+            names=['lat','lon','roll','pitch','yaw','gps','baro','radar','speed','rpm']
             available=names.copy()+['TEST-COLOR','AOA-TEST','AOS-TEST']
             requests=[]
             def mock(route):
                 if route.request.url.endswith('/channels'):
                     return route.fulfill(json=dict(channels=available,descriptions={'lat':'GPS latitude','TEST-COLOR':'Test torque'},epoch=1,token='demo'))
+                if route.request.url.endswith('/terrain'):
+                    assert route.request.headers.get('x-wavelab-replay-token')=='demo'
+                    return route.fulfill(json=dict(name='local.tif',width=4,height=4,bounds=[-1000,-1000,1000,1000],values=[120]*16,min=120,max=120,coverage=1,origin=[35,128],resolution=[500,500],unit='m'))
                 body=route.request.post_data_json
                 requests.append(body)
                 assert body['start']==2 and body['end']==6
@@ -25,14 +28,14 @@ def main():
                 t=[2,3,4,5,6]
                 values=dict(lat=[35,35.0001,None,35.0003,35.0004],lon=[128,128.0001,None,128.0003,128.0004],
                     roll=[0,10,None,20,25],pitch=[0,5,None,10,15],yaw=[0,90,None,180,-90],
-                    baro=[300,301,None,303,304],radar=[100,101,None,103,104],speed=[50,51,None,53,54],rpm=[80,100,None,110,120])
+                    gps=[310,311,None,313,314],baro=[300,301,None,303,304],radar=[100,101,None,103,104],speed=[50,51,None,53,54],rpm=[80,100,None,110,120])
                 if 'rpm' not in body['channels']:values.pop('rpm')
                 if 'radar' not in body['channels']:values.pop('radar')
                 if 'color' in body['channels']:values['color']=[-10,25,None,75,120]
                 if 'aoa' in body['channels']:values['aoa']=[5,5,None,7,8]
                 if 'aos' in body['channels']:values['aos']=[-2,0,None,2,3]
                 return route.fulfill(json=dict(time=t,values=values,valid=[True,True,False,True,True],
-                    frame_rate=1,altitude_source='baro',range=[2,6],coverage=.8))
+                    frame_rate=1,altitude_source=('gps' if 'gps' in body['channels'] and body['altitude_source']=='auto' else 'baro'),range=[2,6],coverage=.8))
             page.route('**/api/flight-replay/**',mock)
             page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='load')
             page.wait_for_function("typeof createChart==='function'")
@@ -42,7 +45,7 @@ def main():
                 const c=charts[0];c.parameters=['speed'];
                 const t=Float64Array.from({length:101},(_,i)=>i/10);
                 renderChartData(c,['speed'],[{time:t,value:t}],{min:2,max:6});
-                selectedChart=c.id;selectedCharts=[c.id];
+                selectedChart=c.id;selectedCharts=[c.id];sourceClockStart=86398.5;
             }""")
             page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6")
             page.locator('#wl-group-more').click()
@@ -72,6 +75,9 @@ def main():
             assert int(quarter.get_attribute('data-aircraft-pixels'))>=100
             assert quarter.get_attribute('data-airframe-length')=='15'
             assert quarter.get_attribute('data-model-source')=='AH64 OBJ'
+            assert requests[0]['altitude_source']=='auto' and 'gps' in requests[0]['channels']
+            assert quarter.get_attribute('data-altitude-source')=='gps'
+            assert 'D+1 00:00:00.500000' in page.locator('#wr-time').inner_text()
             assert int(quarter.get_attribute('data-model-faces'))>4600
             assert page.locator('#wr-value-aoa').inner_text()=='5.00 deg'
             assert page.locator('#wr-value-aos').inner_text()=='-2.00 deg'
@@ -141,6 +147,19 @@ def main():
             page.locator('#wr-options-summary').click()
             page.locator('#wr-opacity-reset').click()
             assert quarter.get_attribute('data-model-opacity')=='0.75'
+            page.locator('.wr-asset-panel summary').click()
+            page.locator('#wr-dem-file').set_input_files(dict(name='local.tif',mimeType='image/tiff',buffer=b'II*\x00mock'))
+            page.wait_for_function("document.querySelector('[data-camera=quarter] canvas').dataset.terrainSource==='dem'")
+            assert '경로 DEM 유효 100.0%' in page.locator('#wr-dem-note').inner_text()
+            assert int(quarter.get_attribute('data-terrain-cells'))>0
+            page.locator('#wr-dem-remove').click()
+            assert quarter.get_attribute('data-terrain-source')=='synthetic'
+            page.locator('#wr-obj-file').set_input_files(dict(name='test.obj',mimeType='text/plain',buffer=b'o Wing\nv 0 0 0\nv 2 0 0\nv 0 1 -3\nf 1 2 3\n'))
+            page.wait_for_function("document.querySelector('[data-camera=quarter] canvas').dataset.modelSource==='test.obj'")
+            assert quarter.get_attribute('data-model-faces')=='1'
+            page.locator('#wr-obj-remove').click()
+            assert quarter.get_attribute('data-model-source')=='KF21 OBJ'
+            page.locator('.wr-asset-panel summary').click()
             page.locator('#wr-options-close').click()
             page.locator('#wr-aircraft').select_option('rotary')
             assert quarter.get_attribute('data-airframe-length')=='15'
