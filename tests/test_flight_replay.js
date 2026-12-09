@@ -188,7 +188,11 @@ const {convexHull2D,ghostSilhouettes}=require('../static/js/flight-replay.js');
 assert.deepEqual(convexHull2D([[0,0],[1,0],[1,1],[0,1],[.5,.5],[0,0]]),[[0,0],[1,0],[1,1],[0,1]]);
 assert.deepEqual(convexHull2D([[0,0],[1,1],[2,2]]),[]);
 assert.equal(jet.ghostComponents.length,12);
-assert.equal(heli.ghostComponents,undefined);
+assert(heli.ghostComponents.length>0);
+for(const rotary of [heli,aircraftFor('mah')]){
+ assert.equal(rotary.ghostComponents.filter(c=>/main_rotor_blades/i.test(c.part)).length,4);
+ assert(rotary.ghostComponents.every(c=>c.points.length>=3&&c.edges.every(([a,b])=>a>=0&&b>=0&&a<c.points.length&&b<c.points.length)));
+}
 for(const part of ['MainWings','HorizontalTails','VerticalTails']){
  const c=jet.ghostComponents.filter(x=>x.part===part);assert.equal(c.length,2);
  assert(c.some(x=>x.points.every(p=>p[1]<0)));assert(c.some(x=>x.points.every(p=>p[1]>0)));
