@@ -54,22 +54,22 @@ def undo_database_action(path, token):
                         conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
                         return dict(kind=kind,count=len(rows))
                     if kind=='modified_log':
-                        old,new=map(tuple,json.loads(encoded))
-                        current=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(new[0],)).fetchone()
+                        old,new=(tuple(r)+('',)*(9-len(r)) for r in json.loads(encoded))
+                        current=conn.execute('SELECT id,name,start,end,color,chart_ids,description,test_condition,irig_time FROM time_segments WHERE id=?',(new[0],)).fetchone()
                         if current!=new:raise ValueError('Time Log has changed; cannot undo safely.')
-                        conn.execute('UPDATE time_segments SET name=?,start=?,end=?,color=?,chart_ids=? WHERE id=?',(*old[1:],old[0]))
+                        conn.execute('UPDATE time_segments SET name=?,start=?,end=?,color=?,chart_ids=?,description=?,test_condition=?,irig_time=? WHERE id=?',(*old[1:],old[0]))
                         conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
                         return dict(kind=kind,id=old[0])
                     if kind=='created_logs':
-                        rows=[tuple(r) for r in json.loads(encoded)]
+                        rows=[tuple(r)+('',)*(9-len(r)) for r in json.loads(encoded)]
                         for row in rows:
-                            current=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(row[0],)).fetchone()
+                            current=conn.execute('SELECT id,name,start,end,color,chart_ids,description,test_condition,irig_time FROM time_segments WHERE id=?',(row[0],)).fetchone()
                             if current!=row:raise ValueError('A batch Time Log was changed or removed; cannot undo safely.')
                         conn.executemany('DELETE FROM time_segments WHERE id=?',[(r[0],) for r in rows])
                         conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
                         return dict(kind=kind,count=len(rows))
-                    row=tuple(json.loads(encoded))
-                    current=conn.execute('SELECT id,name,start,end,color,chart_ids FROM time_segments WHERE id=?',(row[0],)).fetchone()
+                    row=tuple(json.loads(encoded));row=row+('',)*(9-len(row))
+                    current=conn.execute('SELECT id,name,start,end,color,chart_ids,description,test_condition,irig_time FROM time_segments WHERE id=?',(row[0],)).fetchone()
                     if kind=='created_log':
                         if current!=row:
                             raise ValueError('Time Log was changed or removed; cannot undo safely.')
@@ -77,7 +77,7 @@ def undo_database_action(path, token):
                     elif kind=='deleted_log':
                         if current is not None:
                             raise ValueError('Time Log ID is already in use; cannot restore safely.')
-                        conn.execute('INSERT INTO time_segments(id,name,start,end,color,chart_ids) VALUES (?,?,?,?,?,?)',row)
+                        conn.execute('INSERT INTO time_segments(id,name,start,end,color,chart_ids,description,test_condition,irig_time) VALUES (?,?,?,?,?,?,?,?,?)',row)
                     else:
                         raise ValueError('Unknown undo operation.')
                     conn.execute('DELETE FROM undo_log_actions WHERE token=?',(token,))
