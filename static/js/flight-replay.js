@@ -72,6 +72,7 @@ function smoothHorizontal(points,time,windowSeconds,breakBefore=[]){
 // Strict bilinear support: no extrapolation or synthetic substitution.
 function demHeight(d,x,y,offset=0){
  if(!d||!Number.isFinite(x)||!Number.isFinite(y))return null;
+ if(d.detail){const [a,b,c,e]=d.detail.bounds;if(x>=a&&x<=c&&y>=b&&y<=e)return demHeight(d.detail,x,y,offset);}
  const [l,b,r,t]=d.bounds,w=d.width,h=d.height;
  if(x<l||x>r||y<b||y>t)return null;
  const u=clamp((x-l)/(r-l)*w-.5,0,w-1),v=clamp((t-y)/(t-b)*h-.5,0,h-1);
@@ -291,6 +292,7 @@ function terrainViewPlan(scene,cam,w,h){
   actualReach=Math.max(0,cam.eye[2]-(scene.terrain(cam.eye[0],cam.eye[1])??datum))/down;
   cx=cam.eye[0]+cam.forward[0]*actualReach;cy=cam.eye[1]+cam.forward[1]*actualReach;
  }
+ if(scene.dem&&cam.perspective){const [l,b,r,t]=scene.dem.bounds;radius=Math.max(radius,Math.abs(cx-l),Math.abs(cx-r),Math.abs(cy-b),Math.abs(cy-t));}
  const maxDemStep=scene.dem?2**Math.ceil(Math.log2(Math.max(.001,Math.max(scene.dem.bounds[2]-scene.dem.bounds[0],scene.dem.bounds[3]-scene.dem.bounds[1])/40))):Infinity;
  const step=Math.min(maxDemStep,2**Math.ceil(Math.log2(Math.max(2,2*radius/30))));
  // Synthetic world origin is zero; a DEM uses its own fixed lower-left origin.
@@ -308,7 +310,7 @@ function terrainViewPlan(scene,cam,w,h){
  // low flight even if the same interval contains much higher altitudes.
  // Continuous feathering replaces abrupt per-frame resolution switches.
  if(cam.perspective&&cam.local){
-  const r=Math.max(160,diagonal*2.5),s=2**Math.ceil(Math.log2(Math.max(2,2*r/24)));
+  const r=Math.max(160,diagonal*2.5),s=2**Math.ceil(Math.log2(Math.max(2,2*r/24,scene.dem?Math.min(...(scene.dem.detail||scene.dem).resolution):0)));
   if(s<step){
    const pixels=cam.focal*s/Math.max(1,actualReach),opacity=clamp((pixels-2)/4,0,1);
    plan.detail={...bounds(r,s),cx,cy,radius:r,opacity};
@@ -679,7 +681,7 @@ rebuildScene();
 function refreshAssets(){
  $('wr-dem-file').disabled=!data||mappingLocked||demLoading;
  $('wr-dem-remove').disabled=!activeDEM;
- if(activeDEM&&scene&&!demLoading&&!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent=activeDEM.name+' · '+activeDEM.resolution.map(x=>x.toFixed(1)).join(' × ')+' m · 경로 DEM 유효 '+(scene.demCoverage*100).toFixed(1)+'% · 수직기준 수동 확인';
+ if(activeDEM&&scene&&!demLoading&&!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent=activeDEM.name+' · '+activeDEM.resolution.map(x=>x.toFixed(1)).join(' × ')+' m (광역)'+(activeDEM.detail?' / '+activeDEM.detail.resolution.map(x=>x.toFixed(1)).join(' × ')+' m (근거리)':'')+' · 경로 DEM 유효 '+(scene.demCoverage*100).toFixed(1)+'% · 수직기준 수동 확인';
  else if(!activeDEM&&!demLoading&&!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent='데이터 불러오기 후 GeoTIFF 선택 · 128 MiB / 단일 밴드';
 }
 $('wr-dem-file').onchange=async()=>{
@@ -688,8 +690,8 @@ $('wr-dem-file').onchange=async()=>{
  const request=++demRequest,snapshot=data,oldScene=scene;
  const fail=message=>{$('wr-dem-note').dataset.error='1';$('wr-dem-note').textContent=message;};
  if(file.size>128*1024*1024){fail('GeoTIFF 최대 128 MiB');return;}
- const [a,b,c,d]=oldScene.xyBounds,pad=Math.max(2000,Math.min(50000,oldScene.span*.25)),fd=new FormData();
- fd.append('file',file);fd.append('metadata',JSON.stringify({lat:oldScene.origin[0],lon:oldScene.origin[1],bounds:[a-pad,b-pad,c+pad,d+pad],unit:$('wr-dem-unit').value}));
+ const [a,b,c,d]=oldScene.xyBounds,pad=Math.max(5000,Math.min(50000,oldScene.span*.25)),fd=new FormData();
+ fd.append('file',file);fd.append('metadata',JSON.stringify({lat:oldScene.origin[0],lon:oldScene.origin[1],bounds:[Math.max(-500000,a-200000),Math.max(-500000,b-200000),Math.min(500000,c+200000),Math.min(500000,d+200000)],detail_bounds:[a-pad,b-pad,c+pad,d+pad],unit:$('wr-dem-unit').value}));
  stop();demLoading=true;$('wr-dem-note').textContent='GeoTIFF 로컬 변환 중…';$('wr-dem-file').disabled=true;
  try{
   const result=await json('/api/flight-replay/terrain',{method:'POST',headers:{'X-WaveLab-Replay-Token':token},body:fd});

@@ -210,3 +210,22 @@ def test_geotiff_projection_nodata_and_validation():
     with pytest.raises(ValueError):prepare_dem(b'not a tiff',meta)
     meta['bounds']=[100000,100000,102000,102000]
     with pytest.raises(ValueError):prepare_dem(raw,meta)
+
+
+def test_large_dem_regional_and_detail():
+    import pytest
+    rasterio=pytest.importorskip('rasterio')
+    import numpy as np
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_bounds
+    from backend.replay_terrain import prepare_dem
+    with MemoryFile() as mem:
+        with mem.open(driver='GTiff',width=4100,height=4100,count=1,dtype='float32',crs='EPSG:4326',transform=from_bounds(127,34,129,36,4100,4100),compress='deflate',tiled=True) as ds:
+            for _, window in ds.block_windows(1):
+                ds.write(np.full((int(window.height),int(window.width)),120,dtype='float32'),1,window=window)
+        raw=mem.read()
+    result=prepare_dem(raw,dict(lat=35.,lon=128.,bounds=[-150000,-150000,150000,150000],detail_bounds=[-5000,-5000,5000,5000],unit='m'))
+    assert result['source_shape']==[4100,4100]
+    assert result['max']==pytest.approx(120)
+    assert result['detail']['min']==pytest.approx(120)
+    assert max(result['detail']['resolution'])<min(result['resolution'])

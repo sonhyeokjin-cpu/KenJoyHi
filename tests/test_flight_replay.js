@@ -290,3 +290,5 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
 
 // MAH exact source counts and FRD signs; origin is illustrative, not measured CG.
 {const mah=aircraftFor('mah');assert.equal(mah.source,'MAH OBJ');assert.equal(mah.kind,'rotary');assert.equal(mah.sourceVertexCount,3614);assert.equal(mah.sourceFaceCount,6804);assert.equal(mah.partCount,17);assert.equal(mah.length,19);assert.equal(mah.width,15.8);const pts=mah.faces.flatMap(f=>f.p);assert(Math.abs(Math.max(...pts.map(p=>p[0]))-7.9)<1e-8);assert(Math.abs(Math.min(...pts.map(p=>p[0]))+11.1)<1e-8);assert(Math.abs(Math.min(...pts.map(p=>p[2]))+3)<1e-8);assert.equal(aircraftFor().source,'MAH OBJ');}
+
+{const wide={width:2,height:2,bounds:[-100,-100,100,100],values:[10,10,10,10],detail:{width:2,height:2,bounds:[-5,-5,5,5],values:[20,20,20,20]}};assert.equal(demHeight(wide,0,0),20);assert.equal(demHeight(wide,50,50),10);assert.equal(demHeight(wide,101,0),null);wide.detail.values.fill(null);assert.equal(demHeight(wide,0,0),null);}
