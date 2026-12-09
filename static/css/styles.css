@@ -3320,3 +3320,5 @@ th {
 #fft-popup #freq-status{padding:5px 10px;max-height:72px;overflow:auto}
 #fft-popup .ext-controls{padding:6px 10px;gap:5px 9px}
 #fft-popup .popup-header{min-height:38px;flex-basis:38px}
+
+.chart-insert-indicator{position:fixed;z-index:1500;pointer-events:none;background:#1687d1;border-radius:4px;box-shadow:0 0 0 2px #ffffffc9,0 0 12px #1687d177}.chart-insert-indicator[hidden]{display:none!important}
