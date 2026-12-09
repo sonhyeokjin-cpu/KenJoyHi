@@ -5,7 +5,8 @@ from threading import Lock
 from .replay_terrain import prepare_dem, MAX_UPLOAD
 import secrets
 import numpy as np
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, Response
+from .replay_imagery import OfflineImagery, MAX_IMAGERY_UPLOAD
 from .plot_data import PlotData
 
 FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'gps', 'baro', 'radar', 'speed', 'rpm', 'color', 'aoa', 'aos')
@@ -142,6 +143,7 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
     bp = Blueprint('flight_replay', __name__, url_prefix='/api/flight-replay')
     token = secrets.token_urlsafe(32)
     terrain_lock = Lock()
+    imagery = OfflineImagery()
     @bp.before_request
     def guard():
         try:
@@ -154,7 +156,7 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
             return jsonify(error='Cross-origin request denied'),403
         if request.method == 'POST' and not secrets.compare_digest(request.headers.get('X-WaveLab-Replay-Token',''),token):
             return jsonify(error='Invalid replay session'),403
-        limit = MAX_UPLOAD + 65536 if request.endpoint == 'flight_replay.terrain' else 65536
+        limit = MAX_IMAGERY_UPLOAD + 65536 if request.endpoint == 'flight_replay.load_imagery' else MAX_UPLOAD + 65536 if request.endpoint == 'flight_replay.terrain' else 65536
         if request.content_length and request.content_length > limit:
             return jsonify(error='Request too large'),413
     @bp.after_request
@@ -210,4 +212,32 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
             return jsonify(error='GeoTIFF could not be decoded or reprojected.'),400
         finally:
             terrain_lock.release()
+    @bp.post('/imagery')
+    def load_imagery():
+        file=request.files.get('file')
+        if file is None:
+            return jsonify(error='Choose MBTiles or RGB GeoTIFF.'),400
+        try:
+            return jsonify(imagery.load(file.stream,file.filename or ''))
+        except ImportError:
+            app.logger.exception('Rasterio imagery import failed')
+            return jsonify(error='Rasterio/GDAL dependency missing for RGB GeoTIFF.'),503
+        except Exception as exc:
+            app.logger.exception('Offline imagery import failed')
+            return jsonify(error=str(exc)[:300]),400
+    @bp.post('/imagery/remove')
+    def remove_imagery():
+        imagery.clear()
+        return jsonify(success=True)
+    @bp.get('/imagery/<int:version>/<int:z>/<int:x>/<int:y>')
+    def imagery_tile(version,z,x,y):
+        if not secrets.compare_digest(request.headers.get('X-WaveLab-Replay-Token',''),token):
+            return jsonify(error='Invalid replay session'),403
+        try:
+            tile=imagery.tile(version,z,x,y)
+            if tile is None:return Response(status=404)
+            return Response(tile[0],mimetype=tile[1])
+        except Exception:
+            app.logger.exception('Offline tile read failed')
+            return Response(status=422)
     app.register_blueprint(bp)
