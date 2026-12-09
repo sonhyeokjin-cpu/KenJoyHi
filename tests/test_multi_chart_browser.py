@@ -98,6 +98,15 @@ def main():
                 document.getElementById(b).dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,cancelable:true}));
                 return charts[0].id===b&&charts[1].id===a;
             }""")
+            assert page.evaluate("""() => {
+                const before=charts.map(c=>c.id),source=before[2],target=before[1],dt=new DataTransfer();
+                const el=document.getElementById(target),r=el.getBoundingClientRect();
+                document.getElementById(source).querySelector('.chart-drag-handle').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,cancelable:true}));
+                el.dispatchEvent(new DragEvent('dragover',{bubbles:true,dataTransfer:dt,cancelable:true,clientX:r.left+2,clientY:(r.top+r.bottom)/2}));
+                if(document.querySelector('.chart-insert-indicator')?.hidden!==false)return false;
+                el.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,cancelable:true,clientX:r.left+2,clientY:(r.top+r.bottom)/2}));
+                return charts[0].id===before[0]&&charts[1].id===source&&charts[2].id===target&&document.querySelector('.chart-insert-indicator').hidden;
+            }""")
             page.evaluate("""() => {const area=document.getElementById('plot-area');area.scrollTop=area.scrollHeight;refreshScrollHints();}""")
             page.wait_for_function("!document.querySelector('.chart-scroll-hint.above').hidden && document.querySelector('.chart-scroll-hint.below').hidden")
             assert not errors,errors

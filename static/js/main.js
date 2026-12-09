@@ -124,7 +124,7 @@ function workspaceUndoKey(e){
     e.preventDefault();e.stopImmediatePropagation();void undoLastAction();
 }
 
-let draggedChartId = null;
+let draggedChartId = null, chartInsertIndicator = null;
 let scrollHints=null;
 let selectedChart = null;
 let selectedCharts = [];  // 여러 차트 선택을 위한 배열
@@ -2291,7 +2291,17 @@ function refreshScrollHints(){
     if(!scrollHints){
         scrollHints=['above','below'].map(key=>{const el=document.createElement('div');el.className='chart-scroll-hint '+key;el.hidden=true;document.body.append(el);return el;});
         area.addEventListener('scroll',refreshScrollHints,{passive:true});
-        area.addEventListener('dragover',e=>{if(!draggedChartId||!area.classList.contains('chart-layout-scroll'))return;const r=area.getBoundingClientRect();if(e.clientY<r.top+45)area.scrollTop-=24;else if(e.clientY>r.bottom-45)area.scrollTop+=24;});
+        area.addEventListener('dragover',e=>{
+            if(!draggedChartId||undoBlocked())return;
+            if(area.classList.contains('chart-layout-scroll')){const r=area.getBoundingClientRect();if(e.clientY<r.top+45)area.scrollTop-=24;else if(e.clientY>r.bottom-45)area.scrollTop+=24;}
+            if(!e.target.closest('.chart-container')){const intent=chartDropIntent(e);showChartDropIntent(intent);if(intent&&intent.mode!=='swap'){e.preventDefault();e.dataTransfer.dropEffect='move';}}
+        });
+        area.addEventListener('drop',e=>{
+            if(!draggedChartId||e.target.closest('.chart-container'))return;
+            const from=draggedChartId,intent=chartDropIntent(e);handleDragEnd();
+            if(intent&&intent.mode!=='swap'){e.preventDefault();e.stopPropagation();insertChartPosition(from,intent.id,intent.mode==='after');}
+        });
+        area.addEventListener('dragleave',e=>{if(draggedChartId&&!area.contains(e.relatedTarget))showChartDropIntent(null);});
         window.addEventListener('resize',refreshScrollHints);
     }
     const r=area.getBoundingClientRect(),active=area.classList.contains('chart-layout-scroll')&&r.width>0&&r.height>0;
@@ -4993,6 +5003,42 @@ function swapChartPositions(a,b){
         }
     }
 }
+function insertChartPosition(a,b,after){
+    if(undoBlocked()||a===b||!charts.some(c=>c.id===a)||!charts.some(c=>c.id===b))return;
+    const before=captureUndoCharts(),rects=new Map(charts.map(c=>[c.id,document.getElementById(c.id)?.getBoundingClientRect()]));
+    if(!WaveLabMultiChart.insert(charts,a,b,after))return;
+    rememberChartUndo('Insert chart',before);updateGridLayout();
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        for(const {id} of charts){
+            const el=document.getElementById(id),old=rects.get(id),now=el?.getBoundingClientRect();
+            if(old&&now&&el.animate&&(old.left!==now.left||old.top!==now.top))el.animate([{transform:'translate('+(old.left-now.left)+'px,'+(old.top-now.top)+'px)',opacity:id===a ? .75 : 1},{transform:'translate(0,0)',opacity:1}],{duration:210,easing:'cubic-bezier(.2,.8,.2,1)'});
+        }
+    }
+}
+function chartDropIntent(e,fallback=null){
+    const area=document.getElementById('plot-area');if(!area)return null;
+    const viewport=area.getBoundingClientRect();
+    const rects=charts.map(c=>{const el=document.getElementById(c.id);if(!el||el.classList.contains('wl-chart-suppressed'))return null;const r=el.getBoundingClientRect();return {id:c.id,left:r.left,right:r.right,top:r.top,bottom:r.bottom};}).filter(r=>r&&r.right>r.left&&r.bottom>r.top&&r.bottom>viewport.top&&r.top<viewport.bottom&&r.right>viewport.left&&r.left<viewport.right);
+    const intent=WaveLabMultiChart.dropIntent(rects,e.clientX,e.clientY,draggedChartId);
+    // Synthetic keyboard/test drag events can lack coordinates. Preserve the
+    // established center-swap path rather than guessing an insertion edge.
+    return intent||((e.clientX===0&&e.clientY===0&&fallback&&fallback!==draggedChartId)?{id:fallback,mode:'swap',axis:null}:null);
+}
+function showChartDropIntent(intent){
+    document.querySelectorAll('.chart-container.drag-over').forEach(el=>el.classList.remove('drag-over'));
+    if(chartInsertIndicator)chartInsertIndicator.hidden=true;
+    if(!intent)return;
+    const tile=document.getElementById(intent.id);if(!tile)return;
+    if(intent.mode==='swap'){tile.classList.add('drag-over');return;}
+    if(!chartInsertIndicator){chartInsertIndicator=document.createElement('div');chartInsertIndicator.className='chart-insert-indicator';chartInsertIndicator.setAttribute('aria-hidden','true');document.body.append(chartInsertIndicator);}
+    const r=tile.getBoundingClientRect(),a=document.getElementById('plot-area').getBoundingClientRect(),vertical=intent.axis==='x';
+    const before=intent.mode==='before';
+    const x=vertical?(before?r.left:r.right):Math.max(r.left,a.left);
+    const y=vertical?Math.max(r.top,a.top):(before?r.top:r.bottom);
+    Object.assign(chartInsertIndicator.style,{left:(x-(vertical?2:0))+'px',top:(y-(vertical?0:2))+'px',
+        width:(vertical?4:Math.max(0,Math.min(r.right,a.right)-x))+'px',height:(vertical?Math.max(0,Math.min(r.bottom,a.bottom)-y):4)+'px'});
+    chartInsertIndicator.dataset.mode=intent.mode;chartInsertIndicator.hidden=false;
+}
 function handleDragStart(e){
     if(undoBlocked()){e.preventDefault();return;}
     draggedChartId=this.closest('.chart-container').id;
@@ -5003,19 +5049,21 @@ function handleDragStart(e){
 function handleDragOver(e){
     if(undoBlocked())return;
     if(!draggedChartId){if(Array.from(e.dataTransfer.types||[]).includes('text/plain')){e.preventDefault();e.dataTransfer.dropEffect='copy';}return;}
-    if(draggedChartId===this.id)return;
+    if(draggedChartId===this.id){showChartDropIntent(null);return;}
+    const intent=chartDropIntent(e,this.id);showChartDropIntent(intent);
+    if(!intent)return;
     e.preventDefault();e.dataTransfer.dropEffect='move';
-    document.querySelectorAll('.chart-container.drag-over').forEach(el=>{if(el!==this)el.classList.remove('drag-over');});
-    this.classList.add('drag-over');
 }
 function handleDrop(e){
     if(!draggedChartId){const name=e.dataTransfer.getData('text/plain');if(parameters.includes(name)&&!undoBlocked()){e.preventDefault();e.stopPropagation();updateChart(this.id,name);}return;}
     e.preventDefault();e.stopPropagation();
-    const from=draggedChartId;handleDragEnd();
-    swapChartPositions(from,this.id);
+    const from=draggedChartId,intent=chartDropIntent(e,this.id);handleDragEnd();
+    if(!intent)return;
+    if(intent.mode==='swap')swapChartPositions(from,intent.id);
+    else insertChartPosition(from,intent.id,intent.mode==='after');
 }
 function handleDragEnd(){
-    draggedChartId=null;
+    draggedChartId=null;showChartDropIntent(null);
     document.querySelectorAll('.chart-container.dragging,.chart-container.drag-over').forEach(el=>el.classList.remove('dragging','drag-over'));
 }
 // Configuration dropdown event handling

@@ -29,12 +29,12 @@ assert(rotorColor('rgba(180,212,218,.7)',rpmStyle(120)).endsWith(',.7)'));
 console.log('flight replay RPM tint OK');
 
 const large={center:[10000,5000,500],span:20000,extent:20000},point=[1000,1200,1500];
-const camera=cameraFor('quarter',large,point,800,500,false,1);
+const camera=cameraFor('quarter',large,point,800,500,true,1);
 assert(camera.perspective&&camera.local);
 const center=camera.screen(camera.camera(point));assert(Math.abs(center[0]-400)<1e-8&&Math.abs(center[1]-240)<1e-8);
 assert(camera.horizon>0&&camera.horizon<250);
 assert(Math.max(AIRFRAME_LENGTH,ROTOR_DIAMETER)*camera.scale*modelScaleFor(camera,'quarter',800,500,point)>=150);
-assert(cameraFor('quarter',large,point,800,500,false,16).scale>camera.scale);
+assert(cameraFor('quarter',large,point,800,500,true,16).scale>camera.scale);
 assert(!cameraFor('quarter',large,point,800,500,false,1,true).local);
 assert(!cameraFor('top',large,point,800,500,false,1).perspective);
 assert(cameraFor('side',large,point,800,500,true,1).local);
@@ -97,7 +97,7 @@ assert(Math.abs(Math.max(...jp.map(p=>p[1]))-Math.min(...jp.map(p=>p[1]))-11.2)<
 assert(heli.ghostLines.length>0&&jet.ghostLines.length>0);
 assert(jet!==heli);
 for(const m of [jet,heli])assert(m.faces.every(f=>f.p.every(p=>p.every(Number.isFinite))));
-const orb=cameraFor('quarter',large,point,800,500,false,1,false,jet,{azimuth:120,elevation:20});
+const orb=cameraFor('quarter',large,point,800,500,true,1,false,jet,{azimuth:120,elevation:20});
 assert(Math.abs(orb.forward[0]-camera.forward[0])>.1);
 near(orb.screen(orb.camera(point)).slice(0,2),[400,240]);
 assert.equal(modelScaleFor(orb,'quarter',800,500,point,true,jet),1);
@@ -250,3 +250,36 @@ assert((lowPlan.detail.ix1-lowPlan.detail.ix0+1)*(lowPlan.detail.iy1-lowPlan.det
 assert.deepEqual(terrainCell(groundScene,lowPlan.detail.step,0,0),terrainCell(groundScene,highPlan.detail.step,0,0));
 assert.notDeepEqual(terrainTint(0,0,groundScene.terrain,1024),terrainTint(10000,6000,groundScene.terrain,1024));
 console.log('Fixed near-field detail and broad terrain tones verified');
+
+assert.equal(faceOpacity(false,30,true),1);
+assert.equal(faceOpacity(true,30,true),.045);
+const zoomA=cameraFor('quarter',groundScene,[0,0,300],800,500,true,16,false,jet);
+const zoomB=cameraFor('quarter',groundScene,[0,0,300],800,500,true,32,false,jet);
+assert(zoomB.scale>zoomA.scale);
+assert(cameraFor('top',groundScene,[0,0,300],800,500,true,.01,false,jet).scale<cameraFor('top',groundScene,[0,0,300],800,500,true,.5,false,jet).scale);
+
+const {demHeight,importOBJ}=require('../static/js/flight-replay.js');
+const dem={width:2,height:2,bounds:[-1000,-1000,1000,1000],values:[100,200,300,400],min:100,max:400};
+assert.equal(demHeight(dem,0,0),250);
+assert.equal(demHeight(dem,-500,500),100);
+assert.equal(demHeight(dem,0,0,10),260);
+assert.equal(demHeight(dem,1001,0),null);
+assert.equal(demHeight({...dem,values:[null,200,300,400]},0,0),null);
+const radarDem=makeScene(d,10,0,dem,10);assert.equal(radarDem.points[0][2],360);
+const custom=importOBJ('o Wing\nv 0 0 0\nv 2 0 0\nv 0 1 -3\nf 1 2 3\n',{axis:'obj',unit:'m',kind:'fixed',name:'test.obj'});
+assert.equal(custom.length,3);assert.equal(custom.width,2);assert.equal(custom.faces.length,1);
+assert.equal(custom.ghostComponents.length,1);
+
+const smallDem={width:2,height:2,bounds:[11,21,16,26],values:[120,120,120,120],min:120,max:120,resolution:[2.5,2.5]};
+const demoScene={center:[13,23,300],extent:300,span:5,terrainDatum:120,maxWorldAltitude:300,dem:smallDem,demOffset:0,terrain:(x,y)=>demHeight(smallDem,x,y),terrainCache:new Map()};
+const demoCam=cameraFor('quarter',demoScene,[13,23,300],800,500,true,1,false,jet);
+const plan=terrainViewPlan(demoScene,demoCam,800,500);
+assert(plan.step<=1);assert(plan.ix0>=0&&plan.iy0>=0);
+const cell=terrainCell(demoScene,plan.step,0,0);assert(cell&&cell.world[0][0]===11&&cell.world[0][1]===21);
+const edge=terrainCell(demoScene,plan.step,Math.ceil(5/plan.step)-1,Math.ceil(5/plan.step)-1);
+assert(edge&&edge.world[2][0]<=16&&edge.world[2][1]<=26);
+
+const highFlight={valid:[true,true],time:[0,1],altitude_source:'gps',values:{lat:[35,35.001],lon:[128,128],gps:[1200,1210]}};
+const highScene=makeScene(highFlight,0,0);
+assert.equal(highScene.pathCenter[2],1205);
+assert(highScene.pathExtent<200&&highScene.extent>1000);

@@ -163,3 +163,50 @@ def test_optional_aerodynamic_angles_units_and_missing():
     assert r['values']['aos'][150] is None
     assert r['values']['aos'][0]==-5
     assert r['coverage']==1
+
+
+def test_auto_altitude_preference_and_no_datum_splicing():
+    class GPS(Source):
+        def channels(self): return super().channels()+['gps']
+        def channel(self,n,start,end):
+            if n=='gps':
+                return np.array([start, (start+end)/2, end]),np.array([450.,np.nan,460.])
+            return super().channel(n,start,end)
+    p=payload();p['altitude_source']='auto';p['channels']['gps']=dict(name='gps',unit='m')
+    r=replay_payload(GPS(),p)
+    assert r['altitude_source']=='gps'
+    assert not r['valid'][150] and r['values']['gps'][150] is None
+    assert r['values']['baro'][150] is not None
+    class MissingGPS(GPS):
+        def channel(self,n,start,end):
+            if n=='gps':raise ValueError('No data in requested range: gps')
+            return super().channel(n,start,end)
+    assert replay_payload(MissingGPS(),p)['altitude_source']=='baro'
+    del p['channels']['baro']
+    assert replay_payload(MissingGPS(),p)['altitude_source']=='radar'
+    p['altitude_source']='radar'
+    assert replay_payload(GPS(),p)['altitude_source']=='radar'
+
+
+def test_geotiff_projection_nodata_and_validation():
+    rasterio=pytest.importorskip('rasterio')
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_bounds
+    from backend.replay_terrain import prepare_dem
+    with MemoryFile() as mem:
+        with mem.open(driver='GTiff',width=32,height=32,count=1,dtype='float32',
+                      crs='EPSG:4326',transform=from_bounds(127.99,34.99,128.01,35.01,32,32),nodata=-9999) as out:
+            a=np.full((32,32),120.,dtype='float32');a[:8,:8]=-9999
+            out.write(a,1)
+        raw=mem.read()
+    meta=dict(lat=35.,lon=128.,bounds=[-2000,-2000,2000,2000],unit='m')
+    r=prepare_dem(raw,meta)
+    assert r['width']<=768 and r['height']<=768
+    assert 0<r['coverage']<1 and r['min']==pytest.approx(120.)
+    assert any(v is None for v in r['values'])
+    assert r['values'][(r['height']//2)*r['width']+r['width']//2]==pytest.approx(120.)
+    meta['unit']='ft'
+    assert prepare_dem(raw,meta)['max']==pytest.approx(36.576,rel=1e-6)
+    with pytest.raises(ValueError):prepare_dem(b'not a tiff',meta)
+    meta['bounds']=[100000,100000,102000,102000]
+    with pytest.raises(ValueError):prepare_dem(raw,meta)

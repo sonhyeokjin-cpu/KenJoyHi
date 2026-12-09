@@ -34,6 +34,17 @@ function runMultiChartTests(source,helper){
  check(first(a,{min:4,max:4},cache)===first(a,{min:4,max:4},cache),'idle range lookup cached');
  const records=[{id:'a'},{id:'b'},{id:'c'},{id:'d'}];check(M.swap(records,'a','d')&&records.map(x=>x.id).join('')==='dbca','true swap, not insertion');
  check(!M.swap(records,'a','a')&&!M.swap(records,'a','z'),'invalid swaps ignored');
+ const ordered=[{id:'a'},{id:'b'},{id:'c'},{id:'d'}];
+ check(M.insert(ordered,'d','b',false)&&ordered.map(c=>c.id).join('')==='adbc','insert before preserves neighbors');
+ check(M.insert(ordered,'a','c',true)&&ordered.map(c=>c.id).join('')==='dbca','insert after forward shift');
+ check(!M.insert(ordered,'b','c',false)&&!M.insert(ordered,'a','x',false),'no-op/invalid insertion');
+ const rects=[{id:'a',left:0,right:100,top:0,bottom:100},{id:'b',left:106,right:206,top:0,bottom:100},{id:'c',left:0,right:100,top:106,bottom:206}];
+ check(M.dropIntent(rects,155,50,'a').mode==='swap','center swaps');
+ check(M.dropIntent(rects,107,50,'c').mode==='before','near edge inserts');
+ check(M.dropIntent(rects,103,50,'c').mode==='after','horizontal gap inserts after A');
+ check(M.dropIntent(rects,50,103,'b').axis==='y','vertical gap inserts');
+ check(M.dropIntent(rects,300,300,'b')===null,'outside no drop');
+ check(source.includes("rememberChartUndo('Insert chart',before)")&&source.includes("WaveLabMultiChart.insert(charts,a,b,after)"),'insertion tracked by undo');
  const counts=M.hiddenCounts([{top:-100,bottom:-1},{top:-40,bottom:30},{top:30,bottom:130},{top:130,bottom:200}],{top:0,bottom:120});
  check(counts.above===1&&counts.below===1,'only completely hidden tiles counted');
  const timestamps=Float64Array.from({length:1000},(_,i)=>i),values=Float64Array.from(timestamps,()=>1);values[19]=-900;values[670]=800;values[671]=NaN;

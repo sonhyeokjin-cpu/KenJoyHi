@@ -9,6 +9,7 @@ on:
       - 'static/css/styles.css'
       - 'templates/index.html'
       - 'tests/test_multi_chart_browser.py'
+      - 'tests/test_chart_insert_browser.py'
       - 'tests/test_frequency_fit_browser.py'
       - 'static/js/extended-analysis.js'
       - 'tests/test_flight_review_browser.py'
@@ -38,6 +39,7 @@ on:
       - 'static/css/styles.css'
       - 'templates/index.html'
       - 'tests/test_multi_chart_browser.py'
+      - 'tests/test_chart_insert_browser.py'
       - 'tests/test_frequency_fit_browser.py'
       - 'static/js/extended-analysis.js'
       - 'tests/test_flight_review_browser.py'
@@ -81,4 +83,5 @@ jobs:
       - run: python tests/test_flight_review_browser.py
       - run: python tests/test_flight_replay_browser.py
       - run: python tests/test_frequency_fit_browser.py
+      - run: python tests/test_chart_insert_browser.py
       - run: python tests/test_multi_chart_browser.py

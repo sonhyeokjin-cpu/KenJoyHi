@@ -28,6 +28,40 @@ function swap(items,a,b){
  if(x<0||y<0||x===y)return false;
  [items[x],items[y]]=[items[y],items[x]];return true;
 }
+// Insert in logical row-major order while keeping all other charts in order.
+function insert(items,source,target,after=false){
+ const from=items.findIndex(c=>c.id===source),to=items.findIndex(c=>c.id===target);
+ if(from<0||to<0||from===to)return false;
+ const destination=to+(after?1:0)-(from<to?1:0);
+ if(destination===from)return false;
+ const [item]=items.splice(from,1);items.splice(destination,0,item);return true;
+}
+// Chart center swaps; edge bands and actual inter-tile gaps insert.
+// Rectangles are passed in current logical order and clipped to the viewport.
+function dropIntent(rects,x,y,source){
+ if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+ const inside=r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+ const target=rects.find(inside);
+ if(target&&target.id===source)return null;
+ const band=r=>Math.max(8,Math.min(24,(r.right-r.left)*.12,(r.bottom-r.top)*.12));
+ if(target){
+  const distances=[['before','x',x-target.left],['after','x',target.right-x],
+                   ['before','y',y-target.top],['after','y',target.bottom-y]];
+  distances.sort((a,b)=>a[2]-b[2]);
+  const [mode,axis,d]=distances[0];
+  return d<=band(target)?{id:target.id,mode,axis}:{id:target.id,mode:'swap',axis:null};
+ }
+ let best=null;
+ for(const r of rects){
+  if(r.id===source)continue;
+  const dx=x<r.left?r.left-x:x>r.right?x-r.right:0,dy=y<r.top?r.top-y:y>r.bottom?y-r.bottom:0;
+  // A gap must overlap a side; reject empty corners and distant whitespace.
+  if((dx>0&&dy>0)||Math.max(dx,dy)>Math.max(24,band(r)))continue;
+  const axis=dx>0?'x':'y',mode=axis==='x'?(x<r.left?'before':'after'):(y<r.top?'before':'after'),dist=dx+dy;
+  if(!best||dist<best.distance)best={id:r.id,mode,axis,distance:dist};
+ }
+ return best?{id:best.id,mode:best.mode,axis:best.axis}:null;
+}
 function hiddenCounts(rects,viewport){
  return {above:rects.filter(r=>r.bottom<=viewport.top+1).length,below:rects.filter(r=>r.top>=viewport.bottom-1).length};
 }
@@ -46,5 +80,5 @@ function envelopeTimes(time,values,limit){
  }
  return new Float64Array(out);
 }
-return {MAX,colors,sanitize,bounds,normalized,swap,hiddenCounts,envelopeTimes};
+return {MAX,colors,sanitize,bounds,normalized,swap,insert,dropIntent,hiddenCounts,envelopeTimes};
 });

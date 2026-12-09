@@ -45,3 +45,6 @@ dist/WaveLab 폴더 전체(WaveLab.exe 및 _internal 포함)를 대상 PC의 쓰
 
 ## 고해상도 시작 화면
 사용자가 제공한 구름 배경(1376×768)을 16:9로 미세 크롭하고 Lanczos 및 약한 선명도 보정을 적용한 3840×2160 WebP(quality 96)를 저장소에 직접 포함합니다. 실행 시 배경 리샘플링이 없고 원본에 없는 실제 디테일을 복원하는 AI 초해상도는 아닙니다. 기존 필기체와 정지 로고는 1209×243 무손실 WebP로 사전 생성하며 필기체 재생시간을 1.2초로 조정합니다. 로고 완성 후 Flight Data Workspace 문구가 나타나고 정상 로딩 기준 1.6초부터 0.2초 페이드아웃하여 1.8초에 종료됩니다. 실제 초기화가 지연되면 화면 준비까지 대기합니다. 비행운, reduced-motion, 클릭 건너뛰기 유지. 배경은 직접 번들링하며 로고 생성 캐시는 기존 방식대로 관리합니다. 빌드 시 4K 및 HD 로고 리소스의 픽셀 크기를 확인합니다. 신규 의존성 없음.
+
+## GeoTIFF support
+New requirements include Rasterio 1.4.3 (GDAL/PROJ wheel) and its dependencies. Reinstall requirements or prepare the updated wheelhouse before building. Verify actual GeoTIFF import in a network-isolated Windows target; the automated frozen smoke now includes a small real GeoTIFF projection through the bundled API, but does not certify GIS/vertical-datum correctness.
