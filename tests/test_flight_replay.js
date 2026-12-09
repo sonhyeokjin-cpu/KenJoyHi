@@ -283,3 +283,6 @@ const highFlight={valid:[true,true],time:[0,1],altitude_source:'gps',values:{lat
 const highScene=makeScene(highFlight,0,0);
 assert.equal(highScene.pathCenter[2],1205);
 assert(highScene.pathExtent<200&&highScene.extent>1000);
+
+// MAH exact source counts and FRD signs; origin is illustrative, not measured CG.
+{const mah=aircraftFor('mah');assert.equal(mah.source,'MAH OBJ');assert.equal(mah.kind,'rotary');assert.equal(mah.sourceVertexCount,3614);assert.equal(mah.sourceFaceCount,6804);assert.equal(mah.partCount,17);assert.equal(mah.length,19);assert.equal(mah.width,15.8);const pts=mah.faces.flatMap(f=>f.p);assert(Math.abs(Math.max(...pts.map(p=>p[0]))-7.9)<1e-8);assert(Math.abs(Math.min(...pts.map(p=>p[0]))+11.1)<1e-8);assert(Math.abs(Math.min(...pts.map(p=>p[2]))+3)<1e-8);assert.equal(aircraftFor().source,'MAH OBJ');}
