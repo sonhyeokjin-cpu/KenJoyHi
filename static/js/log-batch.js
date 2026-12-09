@@ -38,25 +38,18 @@ function parseClipboard(raw){
  const result=[];
  for(const [i,cols] of lines.entries()){
   if(cols.every(x=>!x.trim()))continue;
-  if(i===0&&/^description\s*(?:\t|$)/i.test(cols[0].trim())&&cols.length>=2&&/^start\s*time/i.test(cols[1].trim()))continue;
-  if(i===0&&cols.length===1&&/^description\s+start\s*time(?:\s+duration(?:\s*\(s\))?)?\s*$/i.test(cols[0].trim()))continue;
-  let description,start_time,d='10';
-  if(cols.length>=2&&cols.length<=3){[description,start_time,d='10']=cols;}
-  else if(cols.length===1){
-   const m=/^(.+?)\s+(\d{3}[: ]\d{2}:\d{2}:\d{2}\.\d{3})(?:\s+(\S+))?\s*$/.exec(cols[0].trim());
-   if(!m)throw Error((i+1)+'행: Description / Start time / Duration 형식을 확인하세요.');
-   [,description,start_time,d='10']=m;
-  }else throw Error((i+1)+'행: 2~3개 열만 복사하세요.');
-  description=description.trim();start_time=start_time.trim().replace(/^(\d{3}) /,'$1:');
-  if(!description||description.length>2048)throw Error((i+1)+'행: Description을 확인하세요.');
-  try{ticks(start_time);d=String(duration(d));}catch(e){throw Error((i+1)+'행: '+e.message);}
-  result.push({description,start_time,duration:d});
+  if(i===0&&/^IRIG\s*Time$/i.test(cols[0].trim()))continue;
+  let row;
+  if(cols.length===4){const [irig_time,log_id,description,test_condition]=cols;row={irig_time:irig_time.trim(),log_id:log_id.trim(),description:description.trim(),test_condition:test_condition.trim(),duration:'10'};}
+  else throw Error((i+1)+'행: IRIG Time / Log ID / Description / Test Condition 4개 열을 붙여넣으세요.');
+  try{ticks(row.irig_time);if(!row.log_id||row.log_id.length>2048)throw Error('Log ID를 확인하세요.');}catch(e){throw Error((i+1)+'행: '+e.message);}
+  result.push(row);
   if(result.length>MAX)throw Error('최대 2000행');
  }
  return result;
 }
 function endTime(row,clock){
- const start=ticks(row.start_time),extra=Math.round(duration(row.duration)*1000);
+ const start=ticks(row.irig_time??row.start_time),extra=Math.round(duration(row.duration)*1000);
  let total=start+extra;
  if(clock&&clock.basis!=='day_of_year_seconds'){
   const base=Math.round(clock.start*1000),stop=Math.round(clock.end*1000),y=new Date(base).getUTCFullYear();
@@ -82,7 +75,7 @@ function render(){
  for(const [i,row] of rows.entries()){
   const tr=document.createElement('tr'),end=document.createElement('td');
   function update(){try{end.textContent=endTime(row,clock);end.className='';}catch(e){end.textContent=e.message;end.className='batch-error';}}
-  for(const key of ['description','start_time','duration']){
+  for(const key of ['irig_time','log_id','description','test_condition']){
    const td=document.createElement('td'),input=document.createElement('input');
    input.type='text';input.value=row[key];input.setAttribute('aria-label',key+' '+(i+1));
    input.oninput=()=>{row[key]=input.value;update();};
@@ -120,14 +113,14 @@ dialog.addEventListener('paste',e=>{
  try{append(raw);$('log-batch-paste').value='';}catch(error){$('log-batch-paste').value=raw;status(error.message);}
 });
 $('log-batch-parse').onclick=()=>{try{append($('log-batch-paste').value);$('log-batch-paste').value='';}catch(e){status(e.message);}};
-$('log-batch-add').onclick=()=>{if(rows.length>=MAX)return;rows.push({description:'',start_time:'',duration:'10'});render();};
+$('log-batch-add').onclick=()=>{if(rows.length>=MAX)return;rows.push({irig_time:'',log_id:'',description:'',test_condition:'',duration:'10'});render();};
 $('log-batch-clear').onclick=()=>{rows=[];render();status('입력 목록 삭제');};
 $('log-batch-save').onclick=async()=>{
  if(busy||!clock||undoBlocked())return;
  let payload;
  try{
   if(!rows.length)throw Error('등록할 Log가 없습니다.');
-  const clean=rows.map((r,i)=>{try{if(!r.description.trim()||r.description.length>2048)throw Error('Description을 확인하세요.');ticks(r.start_time);return {description:r.description.trim(),start_time:r.start_time.trim(),duration:duration(r.duration)};}catch(e){throw Error((i+1)+'행: '+e.message);}});
+  const clean=rows.map((r,i)=>{try{if(!r.log_id.trim()||r.log_id.length>2048)throw Error('Log ID를 확인하세요.');ticks(r.irig_time);return {log_id:r.log_id.trim(),irig_time:r.irig_time.trim(),description:r.description.trim(),test_condition:r.test_condition.trim(),duration:10};}catch(e){throw Error((i+1)+'행: '+e.message);}});
   const scope=$('segment-all-charts').checked?null:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id);
   if(scope&&!scope.length)throw Error('차트를 선택하거나 Show on all charts를 사용하세요.');
   payload={rows:clean,color:$('segment-color').value,chart_ids:scope,epoch:clock.epoch};
