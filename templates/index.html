@@ -1148,7 +1148,7 @@
                                     <input type="checkbox" id="hide-all-logs-toggle" aria-label="Hide all logs">
                                     <span class="toggle-slider"></span>
                                 </label>
-                                <label class="toggle-label" for="hide-all-logs-toggle" title="Hide all Time Log shading, markers and labels without deleting records">Hide all logs</label>
+                                <select id="log-label-mode" aria-label="Log label"><option value="id">Log ID</option><option value="description">Description</option></select><label class="toggle-label" for="hide-all-logs-toggle" title="Hide all Time Log shading, markers and labels without deleting records">Hide all logs</label>
                             </div>
                         </div>
                         <div class="time-toggle-row">
@@ -2414,8 +2414,10 @@
             <div class="time-log-body">
             <form id="time-segment-form">
                 <div class="form-group">
-                    <label for="segment-name">Log Name:</label>
+                    <label for="segment-name">Log ID:</label>
                     <input type="text" id="segment-name" name="segment-name" required>
+<label for="segment-description">Description</label><input type="text" id="segment-description">
+<label for="segment-condition">Test Condition</label><textarea id="segment-condition" rows="2"></textarea>
                 </div>
                 <div class="time-log-time-grid">
                     <div class="form-group">
@@ -2462,10 +2464,10 @@
     </style>
     <dialog id="log-batch-dialog" aria-labelledby="log-batch-title">
       <div class="batch-bar"><h2 id="log-batch-title">IADS Log · 일괄 입력</h2><span style="flex:1"></span><button type="button" class="btn" id="log-batch-close">닫기</button></div>
-      <p>Excel의 2~3개 열 또는 공백 구분 텍스트를 복사한 뒤 아래 입력 영역이나 테이블에서 Ctrl+V 하세요. Description에 공백이 있어도 인식합니다. Duration 생략 시 10초.</p>
-      <textarea id="log-batch-paste" rows="2" placeholder="예: Hover check    123:10:20:30.125    10" aria-label="IADS Log 붙여넣기"></textarea>
+      <p>Excel의 4개 열(IRIG Time, Log ID, Description, Test Condition)을 복사하여 Ctrl+V 하세요. 기본 로그 구간은 10초입니다.</p>
+      <textarea id="log-batch-paste" rows="2" placeholder="123:10:20:30.125    TP-001    Hover check    50 ft" aria-label="IADS Log 붙여넣기"></textarea>
       <div class="batch-bar"><button type="button" class="btn" id="log-batch-parse">텍스트 반영</button><button type="button" class="btn" id="log-batch-add">행 추가</button><button type="button" class="btn" id="log-batch-clear">전체 삭제</button></div>
-      <div class="batch-scroll"><table><thead><tr><th style="width:36%">Description</th><th>Start time (DDD:HH:MM:SS.mmm)</th><th>Duration (s)</th><th>End time (자동)</th><th>삭제</th></tr></thead><tbody id="log-batch-rows"></tbody></table></div>
+      <div class="batch-scroll"><table><thead><tr><th>IRIG Time (DDD:HH:MM:SS.mmm)</th><th>Log ID</th><th>Description</th><th>Test Condition</th><th>End time (자동)</th><th>삭제</th></tr></thead><tbody id="log-batch-rows"></tbody></table></div>
       <p>Set Log에서 선택한 색상과 차트 적용 범위를 공통 사용합니다. 기존 Log는 유지됩니다.</p>
       <div id="log-batch-status" role="status" aria-live="polite"></div>
       <div class="batch-bar" style="justify-content:flex-end"><button type="button" class="btn primary" id="log-batch-save">일괄 등록</button></div>
@@ -2796,7 +2798,7 @@
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
     <script src="{{ url_for('static', filename='js/mrl.js', v='8') }}"></script>
-    <script src="{{ url_for('static', filename='js/log-batch.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/log-batch.js', v='2') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-replay.css', v='15') }}">
     <script src="{{ url_for('static', filename='js/flight-replay-rotary-model.js', v='5') }}"></script>
     <script src="{{ url_for('static', filename='js/flight-replay-fixed-model.js', v='3') }}"></script>
