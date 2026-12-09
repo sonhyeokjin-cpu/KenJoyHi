@@ -200,7 +200,7 @@ def main():
             page.locator('#wr-ghost-duration').fill('4')
             page.locator('#wr-seek').evaluate("(e)=>{e.value='4';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             assert int(quarter.get_attribute('data-ghost-count'))==3
-            assert quarter.get_attribute('data-ghost-mode')=='wire'
+            assert quarter.get_attribute('data-ghost-mode')=='silhouette'
             page.locator('#wr-aircraft').select_option('fixed')
             for view in ['quarter','top','side']:
                 canvas=page.locator('[data-camera='+view+'] canvas')
@@ -208,7 +208,7 @@ def main():
                 assert int(canvas.get_attribute('data-ghost-count'))==3
                 assert int(canvas.get_attribute('data-ghost-shape-count'))>=30
             page.locator('#wr-aircraft').select_option('rotary')
-            assert quarter.get_attribute('data-ghost-mode')=='wire'
+            assert quarter.get_attribute('data-ghost-mode')=='silhouette'
             page.locator('#wr-ghost').uncheck()
             assert quarter.get_attribute('data-ghost-count')=='0'
             page.locator('#wr-options-close').click()
