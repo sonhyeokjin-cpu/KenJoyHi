@@ -391,10 +391,14 @@ function imageryInverse(e,n,origin){
  for(let i=0;i<4;i++){const p=localPosition(lat,lon,...origin),a=localPosition(lat+.0001,lon,...origin),b=localPosition(lat,lon+.0001,...origin),A=(a[0]-p[0])*1e4,B=(b[0]-p[0])*1e4,C=(a[1]-p[1])*1e4,E=(b[1]-p[1])*1e4,det=A*E-B*C;if(Math.abs(det)<1)break;const u=e-p[0],v=n-p[1];lat+=(E*u-B*v)/det;lon+=(-C*u+A*v)/det;}
  return [lat,lon];
 }
-function imageryPlan(info,scene,cam,w,h,ground,view){
+function imageryPlan(info,scene,cam,w,h,ground,view,localOnly=false){
  if(!info||view==='side')return [];
  let xy=[];
- if(!cam.perspective){const dx=w/(2*cam.scale),dy=h/(2*cam.scale);xy=[[cam.center[0]-dx,cam.center[1]-dy],[cam.center[0]+dx,cam.center[1]+dy]];}
+ if(localOnly&&cam.perspective){
+  const t=(ground-cam.eye[2])/cam.forward[2];if(!(t>0))return [];
+  const focus=add(cam.eye,mul(cam.forward,t)),radius=clamp(Math.max(250,t*Math.max(w,h)/cam.focal*.65),250,15000);
+  xy=[[focus[0]-radius,focus[1]-radius],[focus[0]+radius,focus[1]+radius]];
+ }else if(!cam.perspective){const dx=w/(2*cam.scale),dy=h/(2*cam.scale);xy=[[cam.center[0]-dx,cam.center[1]-dy],[cam.center[0]+dx,cam.center[1]+dy]];}
  else{
   const right=norm(cross(cam.forward,[0,0,1])),up=norm(cross(right,cam.forward));
   for(const x of [0,w/2,w])for(const y of [0,h/2,h]){
@@ -431,7 +435,10 @@ function imageryTriangle(ctx,img,a,b,c){
  ctx.save();ctx.beginPath();ctx.moveTo(a.p[0],a.p[1]);ctx.lineTo(b.p[0],b.p[1]);ctx.lineTo(c.p[0],c.p[1]);ctx.closePath();ctx.clip();ctx.transform(A,B,C,E,a.p[0]-A*a.u-C*a.v,a.p[1]-B*a.u-E*a.v);ctx.drawImage(img,0,0);ctx.restore();
 }
 function paintImagery(ctx,info,scene,cam,w,h,ground,view,source,opacity){
- const tiles=imageryPlan(info,scene,cam,w,h,ground,view);let count=0;
+ const tiles=imageryPlan(info,scene,cam,w,h,ground,view);
+ const detail=cam.perspective&&opacity===1?imageryPlan(info,scene,cam,w,h,ground,view,true):[];
+ if(detail[0]?.z>tiles[0]?.z)tiles.push(...detail.slice(0,36));
+ let count=0;
  ctx.save();ctx.globalAlpha=opacity;
  for(const t of tiles){const img=source(t);if(!img)continue;count++;
   const size=cam.perspective?4:1,W=img.width,H=img.height;
@@ -462,7 +469,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   ctx.strokeStyle='#d2e4e6';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,hy);ctx.lineTo(w,hy);ctx.stroke();
  }else if(view==='top'){ctx.fillStyle=scene.dem?'#26363e':'#304c44';ctx.fillRect(0,0,w,h);}
  else{const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#25445a');sky.addColorStop(1,'#182f40');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);}
- const plan=terrainViewPlan(scene,cam,w,h),showGrid=settings.terrainStyle==='grid';
+ const plan=settings.terrainStyle==='satellite'?{step:0}:terrainViewPlan(scene,cam,w,h),showGrid=settings.terrainStyle==='grid';
  function drawTerrainLayer(layer,detail=false){
   if(detail&&layer.opacity<=0)return 0;
   const patches=[];
@@ -513,7 +520,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  const satellite=settings.terrainStyle==='satellite';
  const coarseCount=satellite?(settings.imagery?paintImagery(ctx,settings.imagery,scene,cam,w,h,scene.terrainDatum,view,settings.tileSource,settings.mapOpacity):0):drawTerrainLayer(plan),detailCount=!satellite&&plan.detail?drawTerrainLayer(plan.detail,true):0;
  if(satellite)text(settings.imagery?'Offline imagery · flat reference plane':'Select an offline imagery file',w-10,49,'#e1e6e8','right');
- canvas.dataset.terrainStep=String(plan.step);canvas.dataset.terrainStyle=showGrid?'grid':'natural';
+ canvas.dataset.terrainStep=String(plan.step);canvas.dataset.terrainStyle=satellite?'satellite':showGrid?'grid':'natural';
  canvas.dataset.terrainCells=String(coarseCount+detailCount);canvas.dataset.terrainSource=satellite?'imagery':scene.dem?'dem':'synthetic';if(scene.dem)text('DEM · outside coverage shown dark',w-10,49,'#e1e6e8','right');canvas.dataset.terrainDetailStep=String(plan.detail?.step??'');
  canvas.dataset.terrainDetailCells=String(detailCount);
 
@@ -526,7 +533,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
     if(ring.every(Boolean))poly(projected(ring),'rgba(13,26,32,.38)','rgba(180,215,203,.65)');text('GROUND*',p[0]+7,p[1]-5,'#e1efdb');
    }
   }
-  text(!g?'DEM: outside / NoData':scene.dem?'DEM · 수직기준 미검증':((satellite?'Reference plane ΔZ (not AGL): ':'Synthetic ground ΔZ: ')+(pt[2]-g[2]).toFixed(1)+' m'),w-10,h-12,'#d6e6dd','right');
+  text(!g?'DEM: outside / NoData':satellite&&d.altitude_source==='radar'?'RALT relative to assumed flat plane · not absolute altitude':scene.dem?'DEM · 수직기준 미검증':((satellite?'Reference plane ΔZ (not AGL): ':'Synthetic ground ΔZ: ')+(pt[2]-g[2]).toFixed(1)+' m'),w-10,h-12,'#d6e6dd','right');
  }
  const recent=d.time[i]-10;
  function trail(points,raw=false,from=0,to=i,future=false){
