@@ -14,7 +14,7 @@ class MetadataTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as c,c:
             c.execute('CREATE TABLE global_time(id INTEGER,start_time REAL,end_time REAL,time_basis TEXT)')
             c.execute('INSERT INTO global_time VALUES (1,?,?,?)',(122*86400+3600,123*86400,'day_of_year_seconds'))
-            c.execute('CREATE TABLE time_segments(id INTEGER PRIMARY KEY,name TEXT,start REAL,end REAL,color TEXT,chart_ids TEXT)')
+            c.execute('CREATE TABLE time_segments(id INTEGER PRIMARY KEY,name TEXT,start REAL,end REAL,color TEXT,chart_ids TEXT,description TEXT NOT NULL DEFAULT \'\',test_condition TEXT NOT NULL DEFAULT \'\',irig_time TEXT NOT NULL DEFAULT \'\')')
             c.execute('CREATE TABLE parameters(name TEXT PRIMARY KEY)')
             c.executemany('INSERT INTO parameters VALUES (?)',[('A_G',),('B_DEG_C',)])
             c.execute('CREATE TABLE parameter_config(id INTEGER PRIMARY KEY,parameter_name TEXT,description TEXT,type TEXT,formula TEXT,lo REAL)')
