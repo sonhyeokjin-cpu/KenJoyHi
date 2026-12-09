@@ -250,3 +250,10 @@ assert((lowPlan.detail.ix1-lowPlan.detail.ix0+1)*(lowPlan.detail.iy1-lowPlan.det
 assert.deepEqual(terrainCell(groundScene,lowPlan.detail.step,0,0),terrainCell(groundScene,highPlan.detail.step,0,0));
 assert.notDeepEqual(terrainTint(0,0,groundScene.terrain,1024),terrainTint(10000,6000,groundScene.terrain,1024));
 console.log('Fixed near-field detail and broad terrain tones verified');
+
+assert.equal(faceOpacity(false,30,true),1);
+assert.equal(faceOpacity(true,30,true),.045);
+const zoomA=cameraFor('quarter',groundScene,[0,0,300],800,500,true,16,false,jet);
+const zoomB=cameraFor('quarter',groundScene,[0,0,300],800,500,true,32,false,jet);
+assert(zoomB.scale>zoomA.scale);
+assert(cameraFor('top',groundScene,[0,0,300],800,500,true,.01,false,jet).scale<cameraFor('top',groundScene,[0,0,300],800,500,true,.5,false,jet).scale);

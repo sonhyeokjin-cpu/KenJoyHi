@@ -5,13 +5,13 @@ import numpy as np
 from flask import Blueprint, jsonify, request
 from .plot_data import PlotData
 
-FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'baro', 'radar', 'speed', 'rpm', 'color', 'aoa', 'aos')
+FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'gps', 'baro', 'radar', 'speed', 'rpm', 'color', 'aoa', 'aos')
 REQUIRED = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'speed')
 MAX_FRAMES = 18001
 UNIT_FACTORS = {'deg': 1., 'rad': 180/np.pi, 'm': 1., 'ft': .3048,
                 'm/s': 1., 'kt': .5144444444444445, 'km/h': 1/3.6, '%': 1., 'raw': 1.}
 UNITS = {k: ('deg', 'rad') for k in FIELDS[:5]}
-UNITS.update(baro=('m', 'ft'), radar=('m', 'ft'), speed=('m/s', 'kt', 'km/h'), rpm=('%',), color=('raw',), aoa=('deg','rad'), aos=('deg','rad'))
+UNITS.update(gps=('m', 'ft'), baro=('m', 'ft'), radar=('m', 'ft'), speed=('m/s', 'kt', 'km/h'), rpm=('%',), color=('raw',), aoa=('deg','rad'), aos=('deg','rad'))
 
 def interpolate(t, y, grid, circular=False, max_gap=None):
     """No extrapolation; do not bridge nonfinite samples or long gaps."""
@@ -74,16 +74,19 @@ def replay_payload(source, body):
     channels = body.get('channels')
     if not isinstance(channels, dict) or any(k not in FIELDS for k in channels):
         raise ValueError('Invalid channel mapping.')
-    if any(not channels.get(k) for k in REQUIRED) or not (channels.get('baro') or channels.get('radar')):
+    altitude_order = ('gps','baro','radar')
+    if any(not channels.get(k) for k in REQUIRED) or not any(channels.get(k) for k in altitude_order):
         raise ValueError('Select latitude, longitude, roll, pitch, yaw, speed and at least one altitude.')
-    mode = body.get('altitude_source')
-    if mode not in ('baro','radar') or not channels.get(mode):
+    requested = body.get('altitude_source','auto')
+    if requested not in ('auto', *altitude_order) or (requested != 'auto' and not channels.get(requested)):
         raise ValueError('Select a mapped altitude source.')
+    mode = requested
     available = set(source.channels())
     count = min(MAX_FRAMES, max(2, int(min(MAX_FRAMES-1, (end-start)*30))+1))
     grid = np.linspace(start, end, count)
     data, cache = {}, {}
     breaks = np.zeros(len(grid), dtype=bool)
+    altitude_breaks = {}
     # Read only the selected interval (no silent extrapolation at boundaries).
     for key in FIELDS:
         spec = channels.get(key)
@@ -97,7 +100,7 @@ def replay_payload(source, body):
                 cache[name] = source.channel(name, start, end)
             except ValueError as exc:
                 # Optional channel with no samples; do not suppress budget/corruption errors.
-                if key not in REQUIRED and key != mode and str(exc) == 'No data in requested range: '+name:
+                if key not in REQUIRED and key != requested and str(exc) == 'No data in requested range: '+name:
                     data[key] = np.full(len(grid), np.nan)
                     continue
                 raise
@@ -114,9 +117,18 @@ def replay_payload(source, body):
         if key == 'aos':
             y = np.where(np.abs(y)<=90,y,np.nan)
         data[key] = interpolate(t,y,grid,key in ('lon','roll','yaw','aoa'),gap)
-        if key in ('lat','lon','roll','pitch','yaw',mode):
+        if key in ('lat','lon','roll','pitch','yaw'):
             breaks |= discontinuity_edges(t,y,grid,gap)
-    valid = np.logical_and.reduce([np.isfinite(data[k]) for k in ('lat','lon','roll','pitch','yaw',mode)])
+        if key in altitude_order:
+            altitude_breaks[key] = discontinuity_edges(t,y,grid,gap)
+    pose_valid = np.logical_and.reduce([np.isfinite(data[k]) for k in ('lat','lon','roll','pitch','yaw')])
+    if requested == 'auto':
+        # One source per interval; do not mix incompatible vertical datums.
+        mode = next((k for k in altitude_order if k in data and np.any(pose_valid & np.isfinite(data[k]))), None)
+        if mode is None:
+            raise ValueError('No synchronized altitude samples from any mapped source.')
+    valid = pose_valid & np.isfinite(data[mode])
+    breaks |= altitude_breaks.get(mode, np.zeros(len(grid), dtype=bool))
     if not np.any(valid):
         raise ValueError('No synchronized position/attitude/altitude samples. Check units, time range and gap.')
     return dict(time=grid.tolist(), values={k:[float(v) if np.isfinite(v) else None for v in y] for k,y in data.items()},

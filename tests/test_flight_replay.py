@@ -163,3 +163,26 @@ def test_optional_aerodynamic_angles_units_and_missing():
     assert r['values']['aos'][150] is None
     assert r['values']['aos'][0]==-5
     assert r['coverage']==1
+
+
+def test_auto_altitude_preference_and_no_datum_splicing():
+    class GPS(Source):
+        def channels(self): return super().channels()+['gps']
+        def channel(self,n,start,end):
+            if n=='gps':
+                return np.array([start, (start+end)/2, end]),np.array([450.,np.nan,460.])
+            return super().channel(n,start,end)
+    p=payload();p['altitude_source']='auto';p['channels']['gps']=dict(name='gps',unit='m')
+    r=replay_payload(GPS(),p)
+    assert r['altitude_source']=='gps'
+    assert not r['valid'][150] and r['values']['gps'][150] is None
+    assert r['values']['baro'][150] is not None
+    class MissingGPS(GPS):
+        def channel(self,n,start,end):
+            if n=='gps':raise ValueError('No data in requested range: gps')
+            return super().channel(n,start,end)
+    assert replay_payload(MissingGPS(),p)['altitude_source']=='baro'
+    del p['channels']['baro']
+    assert replay_payload(MissingGPS(),p)['altitude_source']=='radar'
+    p['altitude_source']='radar'
+    assert replay_payload(GPS(),p)['altitude_source']=='radar'

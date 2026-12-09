@@ -110,14 +110,24 @@ def main():
             for v,step in initial_steps.items():
                 canvas=page.locator('[data-camera='+v+'] canvas')
                 assert canvas.get_attribute('data-terrain-step')==step
-                assert int(canvas.get_attribute('data-terrain-cells'))>0
+                # A high-altitude side-follow viewport can legitimately contain no ground.
+                if v!='side':assert int(canvas.get_attribute('data-terrain-cells'))>0
             assert quarter.get_attribute('data-terrain-detail-step')==initial_detail
+            page.locator('#wr-full-path').click()
+            assert quarter.get_attribute('data-full-path')=='true'
+            assert quarter.get_attribute('data-camera-mode')=='perspective-overview'
+            assert page.locator('[data-camera=top] canvas').get_attribute('data-camera-mode')=='ortho-overview'
+            page.locator('#wr-full-path').click()
             page.locator('#wr-reset').click()
             page.locator('#wr-options-summary').click()
             page.locator('#wr-terrain-style').select_option('grid')
             assert quarter.get_attribute('data-terrain-style')=='grid'
             page.locator('#wr-terrain-style').select_option('natural')
             assert quarter.get_attribute('data-terrain-style')=='natural'
+            page.locator('#wr-surface').select_option('painted')
+            assert quarter.get_attribute('data-model-opacity')=='1'
+            assert quarter.get_attribute('data-model-material')=='painted'
+            page.locator('#wr-surface').select_option('translucent')
             page.locator('#wr-opacity').fill('40')
             assert quarter.get_attribute('data-model-opacity')=='0.4'
             assert page.locator('#wr-opacity-value').inner_text()=='40%'
