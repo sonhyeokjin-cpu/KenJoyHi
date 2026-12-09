@@ -24,7 +24,7 @@ def configure_frozen_gis():
 import numpy as np
 
 MAX_UPLOAD = 128 * 1024 * 1024
-MAX_SOURCE_PIXELS = 16_000_000
+MAX_SOURCE_PIXELS = 250_000_000
 MAX_GRID = 768
 
 def prepare_dem(raw, metadata):
@@ -34,7 +34,8 @@ def prepare_dem(raw, metadata):
     from rasterio.io import MemoryFile
     from rasterio.crs import CRS
     from rasterio.transform import from_bounds
-    from rasterio.warp import reproject, Resampling, transform_bounds
+    from rasterio.warp import Resampling, transform_bounds
+    from rasterio.vrt import WarpedVRT
     if len(raw) > MAX_UPLOAD or len(raw) < 8:
         raise ValueError('GeoTIFF file is empty, invalid, or exceeds 128 MiB.')
     if raw[:4] not in (b'II*\x00', b'MM\x00*', b'II+\x00', b'MM\x00+'):
@@ -67,7 +68,7 @@ def prepare_dem(raw, metadata):
                 if src.driver!='GTiff' or not src.crs or src.count!=1:
                     raise ValueError('Use a georeferenced single-band elevation GeoTIFF, not RGB imagery.')
                 if src.width*src.height>MAX_SOURCE_PIXELS:
-                    raise ValueError('DEM exceeds 16 million source pixels. Crop in GIS first.')
+                    raise ValueError('DEM exceeds 250 million source pixels. Crop in GIS first.')
                 if src.transform.is_identity:
                     raise ValueError('DEM has no usable affine georeferencing.')
                 # Crop target to raster coverage when a finite projected bound is available.
@@ -79,27 +80,44 @@ def prepare_dem(raw, metadata):
                     pass
                 if not left<right or not bottom<top:
                     raise ValueError('GeoTIFF does not overlap the selected flight area.')
-                span=max(right-left,top-bottom)
-                # Avoid claiming more raster samples than the source's longest dimension.
-                grid_limit=min(MAX_GRID,max(2,src.width,src.height))
-                width=max(2,math.ceil((right-left)/span*grid_limit))
-                height=max(2,math.ceil((top-bottom)/span*grid_limit))
-                transform=from_bounds(left,bottom,right,top,width,height)
-                src_values=src.read(1,masked=True).astype('float32').filled(np.nan)
                 scale=float(src.scales[0]);offset=float(src.offsets[0])
                 if not math.isfinite(scale) or not math.isfinite(offset):
                     raise ValueError('Invalid raster scale/offset.')
-                src_values=(src_values*scale+offset)*(1. if unit=='m' else .3048)
-                src_values[~np.isfinite(src_values)|(np.abs(src_values)>30000)]=np.nan
-                dst=np.full((height,width),np.nan,dtype='float32')
-                reproject(src_values,dst,src_transform=src.transform,src_crs=src.crs,
-                          src_nodata=np.nan,dst_transform=transform,dst_crs=crs,
-                          dst_nodata=np.nan,resampling=Resampling.bilinear,num_threads=1,warp_mem_limit=64)
-                valid=np.isfinite(dst)
-                if not np.any(valid):
+                factor=1. if unit=='m' else .3048
+                def grid(bounds, limit):
+                    l,b,r,t=bounds
+                    span=max(r-l,t-b)
+                    n=min(limit,max(2,src.width,src.height))
+                    width=max(2,math.ceil((r-l)/span*n))
+                    height=max(2,math.ceil((t-b)/span*n))
+                    transform=from_bounds(l,b,r,t,width,height)
+                    # GDAL warps directly from the dataset in bounded chunks.
+                    # No full-size source ndarray or full-size float conversion.
+                    with WarpedVRT(src,crs=crs,transform=transform,width=width,height=height,
+                                   dtype='float32',nodata=np.nan,resampling=Resampling.bilinear,
+                                   warp_mem_limit=64) as vrt:
+                        dst=vrt.read(1,masked=True).filled(np.nan)
+                    dst=(dst*scale+offset)*factor
+                    dst[~np.isfinite(dst)|(np.abs(dst)>30000)]=np.nan
+                    valid=np.isfinite(dst)
+                    if not np.any(valid):
+                        return None
+                    return dict(width=width,height=height,bounds=list(bounds),
+                                values=[round(float(v),3) if np.isfinite(v) else None for v in dst.ravel()],
+                                min=float(np.nanmin(dst)),max=float(np.nanmax(dst)),coverage=float(valid.mean()),
+                                resolution=[(r-l)/width,(t-b)/height])
+                result=grid((left,bottom,right,top),MAX_GRID)
+                if result is None:
                     raise ValueError('No valid DEM elevation in the selected flight area.')
-                return dict(width=width,height=height,bounds=[left,bottom,right,top],
-                            values=[round(float(v),3) if np.isfinite(v) else None for v in dst.ravel()],
-                            min=float(np.nanmin(dst)),max=float(np.nanmax(dst)),coverage=float(valid.mean()),
-                            origin=[lat,lon],source_crs=src.crs.to_string(),source_shape=[src.height,src.width],
-                            resolution=[(right-left)/width,(top-bottom)/height],unit='m')
+                # A second grid around the flight path retains local relief and RALT support.
+                detail=metadata.get('detail_bounds')
+                if detail is not None:
+                    if not isinstance(detail,list) or len(detail)!=4:
+                        raise ValueError('Invalid detail bounds.')
+                    a,b,c,d=map(number,detail)
+                    a,b,c,d=max(left,a),max(bottom,b),min(right,c),min(top,d)
+                    if a<c and b<d:
+                        result['detail']=grid((a,b,c,d),MAX_GRID)
+                result.update(origin=[lat,lon],source_crs=src.crs.to_string(),
+                              source_shape=[src.height,src.width],unit='m')
+                return result
