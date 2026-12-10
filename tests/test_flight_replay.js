@@ -307,3 +307,10 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
  assert.equal(clip.length,4);assert(clip.every(v=>v.p[2]>=1));
  const flat=makeScene({valid:[true,true],time:[0,1],altitude_source:'gps',values:{lat:[35,35.001],lon:[128,128],gps:[100,101]}},15,0,null,0,true);assert.equal(flat.terrain(123,456),15);assert.equal(flat.points[0][2],100);
 }
+
+{const {replayLogAnchors,replayLogState}=require('../static/js/flight-replay.js');
+ const records=[{start:10,log_id:'A',description:'desc',test_condition:'condition'},{start:10.5,name:'B'},{start:11.5,name:'Gap'},{start:13,name:'Outside'}];
+ const d={range:[10,12],time:[10,11,12],break_before:[false,false,true]},scene={points:[[0,0,2],[10,20,4],[30,40,8]]};
+ const logs=replayLogAnchors(records,d,scene);assert.equal(logs.length,3);assert.deepEqual(logs[1].point,[5,10,3]);assert.equal(logs[2].point,null);assert.equal(logs[0].description,'desc');assert.equal(logs[0].condition,'condition');
+ assert.equal(replayLogState(logs,10.49).signs.length,0);assert.equal(replayLogState(logs,10.5).signs.length,1);assert.equal(replayLogState(logs,13).cards.length,2);assert.equal(replayLogState(logs,11,2).signs.length,1);assert.equal(replayLogState(logs,10,1,true).signs.length,2);assert.equal(replayLogState(logs,10,1,true).cards.length,3);
+}
