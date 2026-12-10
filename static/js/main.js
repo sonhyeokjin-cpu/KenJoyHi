@@ -1545,6 +1545,7 @@ async function loadParameters() {
             utilityAppsBtn.disabled = false;
             utilityAppsBtn.classList.remove('disabled');
         }
+        updateButtonStates();
     } catch (error) {
         console.error('Error loading parameters:', error);
             parametersList.innerHTML = '<div class="error-message">Failed to load parameters</div>';
@@ -3560,14 +3561,14 @@ async function fetchChartData(parameter, start, end) {
     });
  }
  function analysisChannelNames(){return [...new Set(parameters.map(p=>typeof p==='string'?p:p?.name??p?.parameter).filter(x=>typeof x==='string'&&x))];}
- function analysisSelected(){return charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length&&c.plot);}
+ function analysisSelected(){return selectedCharts.map(id=>charts.find(c=>c.id===id)).filter(c=>c?.parameters.length&&c.plot);}
  function analysisRange(selected=analysisSelected()){const relevant=selected.length?selected:charts.filter(c=>c.parameters.length&&c.plot);const ranges=relevant.map(c=>validTimeRange(c.plot.scales.x.min,c.plot.scales.x.max)).filter(Boolean);if(!ranges.length)return null;return validTimeRange(Math.max(...ranges.map(r=>r.min)),Math.min(...ranges.map(r=>r.max)));}
  async function performFFTAnalysis(chartId) {
     const selected=analysisSelected();if(!selected.length)return;
     const names=[...new Set(selected.flatMap(c=>c.parameters))],range=analysisRange(selected);
     if(!range){showNotification('No common visible time range','error');return;}
-    const picked=names.length===1?names:await chooseAnalysisParameters('FFT · Select parameter',1,names);
-    if(!picked||!analysisChannelNames().includes(picked[0]))return;
+    const generation=configGeneration,picked=names.length===1?names:await chooseAnalysisParameters('FFT · Select parameter',1,names);
+    if(generation!==configGeneration||!picked||!analysisChannelNames().includes(picked[0]))return;
     window.WaveLabExtendedAnalysis?.openFrequency({parameter:picked[0],start:range.min,end:range.max});
  }
 
@@ -3852,7 +3853,7 @@ async function createScatterChart(param1, param2, start, end, requestVersion = s
         }
 
         const alignedY = alignSeries(new Float64Array(data1.time), data2.time, data2.value);
-        const paired = data1.value.map((x, i) => [Number(x), alignedY[i]])
+        const paired = data1.value.map((x, i) => [x==null?NaN:Number(x), alignedY[i]])
             .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
         if (paired.length < 2) throw new Error('Not enough overlapping finite samples');
         const xValues = paired.map(p => p[0]);
@@ -4041,11 +4042,12 @@ async function createScatterChart(param1, param2, start, end, requestVersion = s
 
 // Scatter 버튼 클릭 이벤트 수정
 scatterBtn.addEventListener('click', async () => {
-    const selected=analysisSelected(),names=analysisChannelNames();
+    const generation=configGeneration,selected=analysisSelected(),names=analysisChannelNames();
     const direct=selected.length===2&&selected.every(c=>c.parameters.length===1)&&selected[0].parameters[0]!==selected[1].parameters[0];
     const chosen=direct?selected.map(c=>c.parameters[0]):await chooseAnalysisParameters('Scatter · X / Y',2,names,[...new Set(selected.flatMap(c=>c.parameters))]);
-    if(!chosen||!chosen.every(x=>analysisChannelNames().includes(x)))return;
-    const range=analysisRange(selected)||await getGlobalChartRange();
+    if(generation!==configGeneration||!chosen||!chosen.every(x=>analysisChannelNames().includes(x)))return;
+    const range=analysisRange(selected)||(!selected.length?await getGlobalChartRange():null);
+    if(generation!==configGeneration)return;
     if(!range){showNotification('No available time range','error');return;}
     closeScatterPopup();
     const requestVersion=++scatterRequestVersion;
