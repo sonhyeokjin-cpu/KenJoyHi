@@ -100,9 +100,6 @@ def filter_channel(payload):
     elif filter_type == 'ma':
         filtered = apply_moving_average(values, params['window_size'], sampling_freq)
         name = f"{parameter}_MA_{params['window_size']}window"
-    elif filter_type == 'rms':
-        filtered = apply_rms(values, params['window_size'], sampling_freq)
-        name = f"{parameter}_RMS_{params['window_size']}window"
     else:
         raise ValueError(f'Unknown filter type: {filter_type}')
     info = get_filter_info(filter_type, {**params, 'time_data': time.tolist()})

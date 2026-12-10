@@ -9,6 +9,11 @@ async function runWorkspaceTests(source){
  charts:[{parameters:['ACC-X','ACC_X'],manualYScale:{min:-5,max:5},fixedY:{min:-9,max:9},referenceLines:[{name:'Limit',value:3,color:'#aabbcc',type:'solid'}]},{parameters:[]},{parameters:['MISSING']}],
  options:{layout:'scroll',alignment:'nearest',fixed:true,statistics:true,alpha:25,frequency:{mode:'psd',window:'hamming',nperseg:4096,remove_dc:false,orders:12,rpm:300},ai:{instructions:'Review data',prompt:'Compare',agent:false,api_key:'SECRET'}},
  recipes:[{kind:'filter',output:'ACC-X_LPF_10Hz_2order',parameter:'ACC-X',filter_type:'lpf',params:{cutoff_freq:10,order:2}},{kind:'derived',output:'ACC-DERIVED',code:'result = ch("ACC-X")*2',alignment:'linear'}],samples:[1,2,3],api_key:'SECRET'};
+ const rms={kind:'filter',parameter:'ACC-X',output:'ACC-X_ACRMS_500000us_CENTER_FULL_1000000_5000000us',filter_type:'rms',params:{rms_version:2,window_unit:'seconds',window_us:500000,rms_mode:'ac',alignment:'centered',require_full:true,range_us:[1000000,5000000]}};
+ check(JSON.stringify(pure.sanitizeRecipe(rms).params.range_us)==='[1000000,5000000]','RMS recipe range retained');
+ check(pure.recipePayload(pure.sanitizeRecipe(rms)).params.window_us===500000,'RMS recipe replay seconds retained');
+ rejects(()=>pure.sanitizeRecipe({...rms,output:'incorrect'}),'RMS output identity checked');
+ check(pure.sanitizeRecipe({kind:'filter',parameter:'ACC-X',output:'ACC-X_RMS_5window',filter_type:'rms',params:{window_size:5}}).params.window_size===5,'Legacy RMS recipe retained');
  const t=pure.sanitizeTemplate(raw);
  check(t.charts[0].parameters.join(',')==='ACC-X,ACC_X','exact labels retained');
  check(t.options.layout==='scroll'&&t.options.frequency.nperseg===4096&&t.options.frequency.mode==='psd','options retained');

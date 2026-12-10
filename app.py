@@ -648,8 +648,7 @@ def apply_filter():
             
         if filter_type == 'rms':
             # Use the identical validated calculation as the GUI/background route.
-            with _dataset_workflow_lock:
-                return jsonify(filter_channel(data))
+            return jsonify(filter_channel(data))
         # Get numpy first
         np = get_numpy()
             
