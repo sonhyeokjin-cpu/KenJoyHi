@@ -5,7 +5,7 @@ from .db import DB_PATH, get_timeseries_data, save_timeseries_data, get_paramete
 from .derived import execute_derived_parameter
 from .storage import channel_writer, iter_chunks
 from .filters import (apply_bandpass_filter, apply_lowpass_filter,
-                      apply_moving_average, apply_rms, get_filter_info)
+                      apply_moving_average, apply_rms, get_filter_info, rms_settings, moving_rms)
 
 
 def _raw_channel(name, start=-np.inf, end=np.inf):
@@ -74,6 +74,16 @@ def filter_channel(payload):
     params = payload.get('params') or {}
     if not parameter or not filter_type:
         raise ValueError('parameter and filter_type are required')
+    if filter_type == 'rms':
+        normalized,_ = rms_settings(params)
+        bounds = normalized.get('range_us')
+        start,end = (bounds[0]/1e6,bounds[1]/1e6) if bounds else (-np.inf,np.inf)
+        time,values = _raw_channel(parameter,start,end)
+        filtered,normalized,suffix,info = moving_rms(time,values,normalized)
+        name = parameter+'_'+suffix
+        recipe = dict(kind='filter',output=name,parameter=parameter,filter_type='rms',params=normalized)
+        receipt = save_analysis_channel(payload,name,time,filtered,recipe)
+        return {**receipt,'parameter':name,'filter_info':{'type':'rms','parameters':normalized,**info},'refresh_parameters':True}
     time, values = _raw_channel(parameter)
     finite = np.isfinite(time) & np.isfinite(values)
     time, values = time[finite], values[finite]
@@ -90,9 +100,6 @@ def filter_channel(payload):
     elif filter_type == 'ma':
         filtered = apply_moving_average(values, params['window_size'], sampling_freq)
         name = f"{parameter}_MA_{params['window_size']}window"
-    elif filter_type == 'rms':
-        filtered = apply_rms(values, params['window_size'], sampling_freq)
-        name = f"{parameter}_RMS_{params['window_size']}window"
     else:
         raise ValueError(f'Unknown filter type: {filter_type}')
     info = get_filter_info(filter_type, {**params, 'time_data': time.tolist()})

@@ -1432,7 +1432,15 @@
                             <div class="form-group"><label for="ma-window">Window size (samples)</label><input type="number" id="ma-window" min="1" value="5"></div>
                         </div>
                         <div id="rms-form" class="filter-form-content" style="display:none;">
-                            <div class="form-group"><label for="rms-window">Window size (samples)</label><input type="number" id="rms-window" min="1" value="5"></div>
+                            <div class="inspector-note" id="rms-rate">Sampling rate: —</div>
+                            <div class="form-group"><label for="rms-mode">RMS type</label><select id="rms-mode"><option value="total">Total RMS (DC included)</option><option value="ac">AC RMS (local mean removed)</option></select></div>
+                            <div class="form-group"><label for="rms-window-unit">Window definition</label><select id="rms-window-unit"><option value="seconds">Seconds (s)</option><option value="samples">Samples</option></select></div>
+                            <div class="form-group"><label for="rms-window">Window size</label><input type="number" id="rms-window" min="0.000001" step="any" value="1"></div>
+                            <div class="inspector-note" id="rms-window-preview">Actual window: —</div>
+                            <div class="form-group"><label for="rms-alignment">Window alignment</label><select id="rms-alignment"><option value="centered">Centered · post-flight</option><option value="trailing">Trailing · past samples</option></select></div>
+                            <div class="form-group"><label for="rms-scope">Analysis range</label><select id="rms-scope"><option value="full">Full dataset</option><option value="visible">Current chart range</option></select></div>
+                            <label class="inspector-note"><input type="checkbox" id="rms-complete" checked> Require full window (recommended)</label>
+                            <div class="inspector-note">NaN / time gaps split windows; irregular sampling is rejected. No interpolation or zero filling.</div>
                         </div>
                         <button id="apply-filter" class="btn primary" type="button">Apply Filter</button>
                     </div>
@@ -1601,7 +1609,7 @@
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261210-analysis-picker') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261210-rms-v2') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='6') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2630,7 +2638,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='10') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='20261210-rms-v2') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}

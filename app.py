@@ -646,6 +646,9 @@ def apply_filter():
         if not parameter or not filter_type:
             return jsonify({'error': 'Missing required parameters'}), 400
             
+        if filter_type == 'rms':
+            # Use the identical validated calculation as the GUI/background route.
+            return jsonify(filter_channel(data))
         # Get numpy first
         np = get_numpy()
             

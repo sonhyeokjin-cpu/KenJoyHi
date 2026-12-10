@@ -60,6 +60,16 @@ function sanitizeRecipe(r){
   if(!integer(p.order,20))throw Error('Invalid filter order.');
   if(type==='lpf'){if(!positive(p.cutoff_freq))throw Error('Invalid cutoff frequency.');params={cutoff_freq:p.cutoff_freq,order:p.order};}
   else{if(!positive(p.low_freq)||!positive(p.high_freq)||p.low_freq>=p.high_freq)throw Error('Invalid passband.');params={low_freq:p.low_freq,high_freq:p.high_freq,order:p.order};}
+ }else if(type==='rms'&&p.rms_version!==undefined){
+  if(p.rms_version!==2||!['seconds','samples'].includes(p.window_unit)||!['total','ac'].includes(p.rms_mode)||!['centered','trailing'].includes(p.alignment)||typeof p.require_full!=='boolean')throw Error('Invalid RMS recipe.');
+  params={rms_version:2,window_unit:p.window_unit,rms_mode:p.rms_mode,alignment:p.alignment,require_full:p.require_full};
+  let label;
+  if(p.window_unit==='seconds'){if(!integer(p.window_us,86400000000))throw Error('Invalid RMS seconds.');params.window_us=p.window_us;label=p.window_us+'us';}
+  else{if(!integer(p.window_size,1000000))throw Error('Invalid RMS samples.');params.window_size=p.window_size;label=p.window_size+'samples';}
+  let expected=parameter+'_'+(p.rms_mode==='ac'?'ACRMS':'RMS')+'_'+label+'_'+(p.alignment==='centered'?'CENTER':'TRAIL')+'_'+(p.require_full?'FULL':'PARTIAL');
+  if(p.range_us!==undefined){if(!Array.isArray(p.range_us)||p.range_us.length!==2||!p.range_us.every(Number.isSafeInteger)||p.range_us[0]>=p.range_us[1])throw Error('Invalid RMS range.');params.range_us=p.range_us.slice();expected+='_'+p.range_us.join('_')+'us';}
+  if(output!==expected)throw Error('RMS output label does not match its parameters.');
+  return {kind:'filter',output,parameter,filter_type:type,params};
  }else{
   if(!integer(p.window_size,1000000))throw Error('Invalid filter window.');
   params={window_size:p.window_size};
