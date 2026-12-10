@@ -575,7 +575,7 @@ function syncLogLabels(chart,plot,segments,min,max){
    b.onpointerdown=e=>{e.stopPropagation();moved=false;drag={y:e.clientY,top:parseFloat(b.style.top)||0};b.setPointerCapture(e.pointerId);};
    b.onpointermove=e=>{if(!drag)return;e.stopPropagation();const delta=e.clientY-drag.y;if(Math.abs(delta)>3)moved=true;if(moved){const y=Math.max(0,Math.min(over.clientHeight-b.offsetHeight,drag.top+delta));chart.logLabelOffsets.set(key,y);b.style.top=y+'px';}};
    b.onpointerup=e=>{e.stopPropagation();drag=null;};b.onpointercancel=()=>{drag=null;};
-   b.onclick=e=>{e.stopPropagation();if(moved)return;clearTimeout(timer);timer=setTimeout(()=>{const record=b._record;document.querySelector('.wl-log-detail')?.remove();const pop=document.createElement('div');pop.className='wl-log-detail';Object.assign(pop.style,{position:'absolute',left:Math.max(0,Math.min(over.clientWidth-230,parseFloat(b.style.left)-100))+'px',top:Math.min(Math.max(0,over.clientHeight-120),parseFloat(b.style.top)+24)+'px',width:'min(230px,95%)',maxHeight:'90%',overflow:'auto',background:'rgba(22,38,53,.9)',color:'white',padding:'10px',borderRadius:'8px',pointerEvents:'auto',zIndex:'6',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});const close=document.createElement('button');close.textContent='×';close.style.float='right';close.onclick=()=>pop.remove();pop.append(close,document.createTextNode('Log ID: '+(record.log_id||record.name)+'\nIRIG: '+(record.irig_time||formatLogTime(record.start,true,sourceClockStart))+'\nDescription: '+(record.description||'—')+'\nTest Condition: '+(record.test_condition||'—')));const actions=document.createElement('div');actions.className='wl-log-detail-actions';const modify=document.createElement('button');modify.type='button';modify.className='wl-log-modify';modify.textContent='Modify Log';modify.onclick=e=>{e.stopPropagation();if(undoBlocked())return;const current=timeSegments.find(s=>String(s.id)===String(record.id));if(!current){showNotification('Time Log no longer exists','error');pop.remove();return;}pop.remove();openTimeLogEditor(current);};actions.append(modify);pop.append(actions);pop.addEventListener('pointerdown',e=>e.stopPropagation());pop.addEventListener('dblclick',e=>e.stopPropagation());layer.append(pop);},220);};
+   b.onclick=e=>{e.stopPropagation();if(moved)return;clearTimeout(timer);timer=setTimeout(()=>{const record=b._record;document.querySelector('.wl-log-detail')?.remove();const pop=document.createElement('div');pop.className='wl-log-detail';Object.assign(pop.style,{position:'absolute',left:Math.max(0,Math.min(over.clientWidth-230,parseFloat(b.style.left)-100))+'px',top:Math.min(Math.max(0,over.clientHeight-120),parseFloat(b.style.top)+24)+'px',width:'min(230px,95%)',maxHeight:'90%',overflow:'auto',background:'rgba(22,38,53,.9)',color:'white',padding:'10px',borderRadius:'8px',pointerEvents:'auto',zIndex:'6',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});const close=document.createElement('button');close.textContent='×';close.style.float='right';close.onclick=()=>pop.remove();pop.append(close,document.createTextNode('Log ID: '+(record.log_id||record.name)+'\nIRIG: '+(record.irig_time||formatLogTime(record.start,true,sourceClockStart))+'\nDescription: '+(record.description||'—')+'\nTest Condition: '+(record.test_condition||'—')));const actions=document.createElement('div');actions.className='wl-log-detail-actions';const modify=document.createElement('button');modify.type='button';modify.className='wl-log-modify';modify.textContent='Modify Log';modify.onclick=e=>{e.stopPropagation();if(undoBlocked())return;const current=timeSegments.find(s=>String(s.id)===String(record.id));if(!current){showNotification('Time Log no longer exists','error');pop.remove();return;}pop.remove();openTimeLogEditor(current);};const del=document.createElement('button');del.type='button';del.className='wl-log-modify';del.textContent='Delete Log';del.style.color='#ffb4aa';del.onclick=async e=>{e.stopPropagation();if(undoBlocked()||!timeSegments.some(s=>String(s.id)===String(record.id)))return;if(!confirm('Delete Log: '+(record.log_id||record.name)+'?'))return;const epoch=beginUndoWork();del.disabled=true;try{const res=await fetch('/api/time_segment/'+encodeURIComponent(record.id)+'?track_undo=1',{method:'DELETE'});const result=await res.json();if(!res.ok||!result.success)throw Error(result.error||'Delete failed');rememberDatabaseUndo('Delete Time Log',result,null,epoch);await refreshTimeSegments();pop.remove();showNotification('Time Log deleted');}catch(err){showNotification(err.message,'error');}finally{del.disabled=false;endUndoWork();}};actions.append(modify,del);pop.append(actions);pop.addEventListener('pointerdown',e=>e.stopPropagation());pop.addEventListener('dblclick',e=>e.stopPropagation());layer.append(pop);},220);};
    b.ondblclick=e=>{e.stopPropagation();clearTimeout(timer);if(moved||undoBlocked())return;const r=b._record,next=validTimeRange(Number(r.start),Number(r.end));if(next){rememberRangeUndo('Move to Log',currentUndoRange(),next);synchronizeChartRange(next).catch(error=>showNotification(error.message,'error'));}};
   }
   b._record=seg;b.textContent=logLabel(seg);b.style.left=Math.max(0,Math.min(over.clientWidth,x))+'px';b.style.top=Math.max(0,Math.min(over.clientHeight-20,chart.logLabelOffsets.get(key)??(3+i*20)))+'px';
@@ -3542,12 +3542,34 @@ async function fetchChartData(parameter, start, end) {
 }
 
 // FFT 분석 함수
-async function performFFTAnalysis(chartId) {
-    const chart = charts.find(c => c.id === chartId);
-    if (!chart || chart.parameters.length !== 1 || !chart.plot) return;
-    const {min:start,max:end} = chart.plot.scales.x;
-    window.WaveLabExtendedAnalysis?.openFrequency({parameter:chart.parameters[0],start,end});
-}
+
+ // Shared native dialog: exact DB labels, no chart creation or selection side effects.
+ function chooseAnalysisParameters(title,n,names,initial=[]){
+    return new Promise(resolve=>{
+        const dlg=document.createElement('dialog');dlg.className='wl-analysis-picker';
+        Object.assign(dlg.style,{width:'min(540px,92vw)',maxHeight:'85vh',padding:'20px',border:'1px solid #a8becd',borderRadius:'10px',background:'#fff',color:'#203448',boxShadow:'0 12px 48px #0005'});
+        const chosen=new Set(initial.filter(x=>names.includes(x)).slice(0,n));
+        const make=(tag,text)=>{const el=document.createElement(tag);if(text)el.textContent=text;return el;};
+        const heading=make('h3',title),info=make('p'),search=make('input'),list=make('div'),actions=make('div'),cancel=make('button','Cancel'),apply=make('button','Analyze');
+        search.type='search';search.placeholder='Search parameter name';search.setAttribute('aria-label','Search parameter');Object.assign(search.style,{width:'100%',padding:'8px',marginBottom:'8px'});
+        Object.assign(list.style,{height:'min(340px,45vh)',overflow:'auto',border:'1px solid #d7e0e8',borderRadius:'5px',padding:'5px'});
+        Object.assign(actions.style,{display:'flex',gap:'8px',justifyContent:'flex-end',marginTop:'12px'});cancel.className='btn';apply.className='btn primary';
+        function status(){info.textContent=(n===2?'Select exactly two · first X, second Y: ':'Select one: ')+[...chosen].join(' / ');apply.disabled=chosen.size!==n;}
+        function render(){list.replaceChildren();const q=search.value.toLowerCase();for(const name of names.filter(x=>x.toLowerCase().includes(q))){const label=make('label'),box=make('input');box.type='checkbox';box.checked=chosen.has(name);Object.assign(label.style,{display:'flex',gap:'8px',padding:'5px',alignItems:'center',overflowWrap:'anywhere'});label.append(box,make('span',name));box.onchange=()=>{if(box.checked){if(n===1)chosen.clear();else if(chosen.size>=n){box.checked=false;return;}chosen.add(name);}else chosen.delete(name);status();if(n===1)render();};list.append(label);}status();}
+        let result=null;cancel.onclick=()=>dlg.close();apply.onclick=()=>{if(chosen.size===n){result=[...chosen];dlg.close();}};dlg.addEventListener('close',()=>{dlg.remove();resolve(result);},{once:true});dlg.addEventListener('keydown',e=>e.stopPropagation());search.oninput=render;actions.append(cancel,apply);dlg.append(heading,info,search,list,actions);document.body.append(dlg);render();dlg.showModal();search.focus();
+    });
+ }
+ function analysisChannelNames(){return [...new Set(parameters.map(p=>typeof p==='string'?p:p?.name??p?.parameter).filter(x=>typeof x==='string'&&x))];}
+ function analysisSelected(){return charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length&&c.plot);}
+ function analysisRange(selected=analysisSelected()){const relevant=selected.length?selected:charts.filter(c=>c.parameters.length&&c.plot);const ranges=relevant.map(c=>validTimeRange(c.plot.scales.x.min,c.plot.scales.x.max)).filter(Boolean);if(!ranges.length)return null;return validTimeRange(Math.max(...ranges.map(r=>r.min)),Math.min(...ranges.map(r=>r.max)));}
+ async function performFFTAnalysis(chartId) {
+    const selected=analysisSelected();if(!selected.length)return;
+    const names=[...new Set(selected.flatMap(c=>c.parameters))],range=analysisRange(selected);
+    if(!range){showNotification('No common visible time range','error');return;}
+    const picked=names.length===1?names:await chooseAnalysisParameters('FFT · Select parameter',1,names);
+    if(!picked||!analysisChannelNames().includes(picked[0]))return;
+    window.WaveLabExtendedAnalysis?.openFrequency({parameter:picked[0],start:range.min,end:range.max});
+ }
 
 function simpleFFT(real, imag) {
     const n = real.length;
@@ -3744,30 +3766,10 @@ function updateButtonStates() {
     updateStatisticsToggle();
     const chart=selectedCharts.length===1 ? charts.find(c=>c.id===selectedCharts[0]) : null;
     const single=Boolean(chart && chart.parameters.length===1);
-    for(const btn of [fftBtn,filterBtn]){
-        btn.disabled=!single;
-        btn.classList.toggle('disabled',!single);
-        btn.classList.toggle('primary',single);
-    }
-    // Scatter 버튼 상태 업데이트
-    if (selectedCharts.length === 2) {
-        const chart1 = charts.find(c => c.id === selectedCharts[0]);
-        const chart2 = charts.find(c => c.id === selectedCharts[1]);
-        const bothHaveSingleParameter = chart1 && chart2 && 
-                                      chart1.parameters.length === 1 && 
-                                      chart2.parameters.length === 1;
-        scatterBtn.disabled = !bothHaveSingleParameter;
-        if (bothHaveSingleParameter) {
-            scatterBtn.classList.remove('disabled');
-            scatterBtn.classList.add('primary');
-        } else {
-            scatterBtn.classList.add('disabled');
-            scatterBtn.classList.remove('primary');
-        }
-    } else {
-        scatterBtn.disabled = true;
-        scatterBtn.classList.add('disabled');
-        scatterBtn.classList.remove('primary');
+    const fftAvailable=analysisSelected().length>0;
+    const scatterAvailable=analysisChannelNames().length>=2;
+    for(const [btn,enabled] of [[fftBtn,fftAvailable],[filterBtn,single],[scatterBtn,scatterAvailable]]){
+        btn.disabled=!enabled;btn.classList.toggle('disabled',!enabled);btn.classList.toggle('primary',enabled);
     }
     // Filter/Time Segment/Derived Para는 별도 처리
     // New Derived, Time Segment는 파일 업로드 시 활성화(업로드 콜백에서 처리)
@@ -3788,11 +3790,7 @@ function updateButtonStates() {
 }
 
 // FFT 버튼 클릭 이벤트
-fftBtn.addEventListener('click', () => {
-    if (selectedChart) {
-        performFFTAnalysis(selectedChart);
-    }
-});
+fftBtn.addEventListener('click', () => { performFFTAnalysis(selectedChart); });
 
 // FFT 팝업 닫기 버튼 이벤트
 document.querySelector('#fft-popup .close-btn').addEventListener('click', () => {
@@ -3839,27 +3837,9 @@ function tooltipPlugin() {
 }
 
 // Scatter 차트 생성 함수 수정
-async function createScatterChart(chartId1, chartId2, requestVersion = scatterRequestVersion) {
+async function createScatterChart(param1, param2, start, end, requestVersion = scatterRequestVersion) {
     try {
-        const chart1 = charts.find(c => c.id === chartId1);
-        const chart2 = charts.find(c => c.id === chartId2);
-        
-        if (!chart1 || !chart2 || 
-            chart1.parameters.length === 0 || 
-            chart2.parameters.length === 0) {
-            throw new Error('Invalid chart selection');
-        }
-
-        // 각 차트의 첫 번째 파라미터만 사용
-        const param1 = chart1.parameters[0];
-        const param2 = chart2.parameters[0];
-
-        // 현재 보여지는 시간 영역대 가져오기
-        const scale1 = chart1.plot.scales.x;
-        const scale2 = chart2.plot.scales.x;
-        const start = Math.max(scale1.min, scale2.min);
-        const end = Math.min(scale1.max, scale2.max);
-
+        if(!param1||!param2||param1===param2||!validTimeRange(start,end))throw Error('Invalid parameter pair or range');
         // 데이터 요청
         const [data1, data2] = await Promise.all([
             fetchChartData(param1, start, end, 2000),
@@ -3978,6 +3958,7 @@ async function createScatterChart(chartId1, chartId2, requestVersion = scatterRe
                     label: param2,
                     stroke: '#2196F3',
                     width: 1,
+                    paths: () => null,
                     points: {
                         show: true,
                         size: 3,
@@ -4060,33 +4041,17 @@ async function createScatterChart(chartId1, chartId2, requestVersion = scatterRe
 
 // Scatter 버튼 클릭 이벤트 수정
 scatterBtn.addEventListener('click', async () => {
-    if (selectedCharts.length !== 2) {
-        alert('Please select exactly two charts for scatter plot');
-        return;
-    }
-
-    const chart1 = charts.find(c => c.id === selectedCharts[0]);
-    const chart2 = charts.find(c => c.id === selectedCharts[1]);
-
-    if (!chart1 || !chart2 || 
-        chart1.parameters.length === 0 || 
-        chart2.parameters.length === 0) {
-        alert('Both charts must have at least one parameter');
-        return;
-    }
-
+    const selected=analysisSelected(),names=analysisChannelNames();
+    const direct=selected.length===2&&selected.every(c=>c.parameters.length===1)&&selected[0].parameters[0]!==selected[1].parameters[0];
+    const chosen=direct?selected.map(c=>c.parameters[0]):await chooseAnalysisParameters('Scatter · X / Y',2,names,[...new Set(selected.flatMap(c=>c.parameters))]);
+    if(!chosen||!chosen.every(x=>analysisChannelNames().includes(x)))return;
+    const range=analysisRange(selected)||await getGlobalChartRange();
+    if(!range){showNotification('No available time range','error');return;}
     closeScatterPopup();
-    const requestVersion = ++scatterRequestVersion;
-    scatterPopup.style.display = 'flex';
-    document.getElementById('scatterStats').textContent = 'Loading…';
-    try {
-        await createScatterChart(selectedCharts[0], selectedCharts[1], requestVersion);
-    } catch (error) {
-        if (requestVersion !== scatterRequestVersion) return;
-        console.error('Error in scatter button click:', error);
-        alert('Error creating scatter chart: ' + error.message);
-        closeScatterPopup();
-    }
+    const requestVersion=++scatterRequestVersion;
+    scatterPopup.style.display='flex';document.getElementById('scatterStats').textContent='Loading…';
+    try{await createScatterChart(chosen[0],chosen[1],range.min,range.max,requestVersion);}
+    catch(error){if(requestVersion!==scatterRequestVersion)return;showNotification(error.message,'error');closeScatterPopup();}
 });
 
 function closeScatterPopup() {
