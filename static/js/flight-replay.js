@@ -484,8 +484,8 @@ function drawReplayLogs(ctx,view,w,h,project,settings){
   const bw=Math.min(330,w*.63),x=w-bw-11;let y=31;
   for(const log of cards.slice().reverse()){
    const lines=[['LOG ID',log.id],['DESCRIPTION',log.description||'—'],['TEST CONDITION',log.condition||'—']];const rows=[];
-   for(const [label,value] of lines){rows.push({label:true,text:label});const parts=String(value).replace(/\s+/g,' ').split(' ');let line='';for(const word of parts){if(line&&ctx.measureText(line+' '+word).width>bw-20){rows.push({text:fit(line,bw-20)});line=word;}else line+=(line?' ':'')+word;}rows.push({text:fit(line,bw-20)});}
-   const bh=rows.length*15+12;if(y+bh>h-18){ctx.fillStyle='#dceef8';ctx.fillText('+'+(cards.length-cards.slice().reverse().indexOf(log))+' logs',x,y);break;}
+   for(const [label,value] of lines){rows.push({label:true,text:label});const chars=Array.from(String(value).replace(/\s+/g,' '));let line='',count=0;for(const ch of chars){if(line&&ctx.measureText(line+ch).width>bw-20){if(++count>=2){line=fit(line+'…',bw-20);break;}rows.push({text:line});line=ch;}else line+=ch;}rows.push({text:fit(line,bw-20)});}
+   const bh=rows.length*15+12;if(y+bh>h-18){if(y===31&&h>=125){const compact=lines.map(([label,value])=>label+': '+value);ctx.fillStyle='rgba(10,23,37,.94)';ctx.fillRect(x,y,bw,75);ctx.fillStyle=log.color;ctx.fillRect(x,y,3,75);ctx.fillStyle='#f5fbff';compact.forEach((line,j)=>ctx.fillText(fit(line,bw-20),x+10,y+14+j*18));}else{ctx.fillStyle='#dceef8';ctx.fillText('+'+(cards.length-cards.slice().reverse().indexOf(log))+' logs',x,y);}break;}
    ctx.fillStyle='rgba(10,23,37,.94)';ctx.fillRect(x,y,bw,bh);ctx.fillStyle=log.color;ctx.fillRect(x,y,3,bh);rows.forEach((r,j)=>{ctx.fillStyle=r.label?'#9db8c9':'#f5fbff';ctx.font=r.label?'600 9px Segoe UI':'600 11px Segoe UI';ctx.fillText(r.text,x+10,y+12+j*15);});y+=bh+6;
   }
  }
@@ -665,7 +665,7 @@ const gpsStorageKey='wavelab-flight-replay-gps-v1';
 const visualKey='wavelab-flight-replay-visual-v2';
 const colorKey='wavelab-flight-replay-color-v1',stopIds=['low','mid','high'];
 let loadedColorName='',mappingLocked=false,activeDEM=null,demRequest=0,demLoading=false;
-let replayLogs=[],recording=null;
+let replayLogs=[],recording=null,logDrawKey='';
 let imagery=null,imageryRequest=0,imageryBusy=false,tileCache=new Map(),tilePending=new Set(),tileGeneration=0,tileRedraw=0;
 try{
  const saved=JSON.parse(root.localStorage.getItem(colorKey)||'null');
@@ -908,9 +908,10 @@ function draw(){
  gpsNote.textContent=!gpsEnabled?'OFF · 원본 위치':!gpsValid?'0.5–10 s 입력 · 원본 위치 표시':!sm?'수평 위치만 · 원본 시간 기준':!sm.radius?'재생 샘플 간격보다 창이 짧음 · 원본 위치':'Δ '+(Number.isFinite(offset)?offset.toFixed(2)+' m':'—')+' · RMS '+sm.rms.toFixed(2)+' m · Max '+sm.max.toFixed(2)+' m · 유효 창 ≤ '+sm.window.toFixed(2)+' s';
  gpsNote.classList.toggle('wr-warn',gpsEnabled&&(!gpsValid||!!(sm&&!sm.radius)));
  const fullPath=$('wr-full-path').getAttribute('aria-pressed')==='true',logs=$('wr-show-logs').checked&&data?replayLogState(replayLogs,data.range[0]+elapsed,rate,fullPath):null;
+ logDrawKey=logs?logs.signs.length+':'+logs.cards.map(l=>l.time+':'+l.id).join('|'):'';
  for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,fullPath:$('wr-full-path').getAttribute('aria-pressed')==='true',ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:$('wr-aircraft').value,orbit,wireOnly:$('wr-wire').checked,painted:$('wr-surface').value==='painted',opacity:$('wr-opacity').valueAsNumber,terrainStyle:$('wr-terrain-style').value,imagery,tileSource,mapOpacity:Number($('wr-imagery-opacity').value)/100,logs,singleView:viewMode!=='all',colorStyle:style,colorMode:color.mode,estimate,sideMode:$('wr-full-path').getAttribute('aria-pressed')==='true'?'world':sideMode,airVector});
 }
-function tick(now){if(!playing||!data||!dialog.open)return;const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0]||$('wr-show-logs').checked)draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=replayClock(data.range[0]+elapsed);}if(recording){composeVideo(recording);if(now-recording.start>30*60*1000){finishRecording();setStatus('30분 영상 저장 한도 · 현재까지 저장');}}if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}
+function tick(now){if(!playing||!data||!dialog.open)return;const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;const state=$('wr-show-logs').checked?replayLogState(replayLogs,data.range[0]+elapsed,rate,$('wr-full-path').getAttribute('aria-pressed')==='true'):null,key=state?state.signs.length+':'+state.cards.map(l=>l.time+':'+l.id).join('|'):'';if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0]||key!==logDrawKey)draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=replayClock(data.range[0]+elapsed);}if(recording){try{if(!recording.lastFrame||now-recording.lastFrame>=1000/24){composeVideo(recording);recording.lastFrame=now;}}catch(e){recording.error=true;finishRecording();setStatus(e.message);}if(recording&&now-recording.start>30*60*1000){finishRecording();setStatus('30분 영상 저장 한도 · 현재까지 저장');}}if(elapsed>=data.range[1]-data.range[0])stop();else raf=requestAnimationFrame(tick);}
 function clear(){stop();++demRequest;activeDEM=null;demLoading=false;delete $('wr-dem-note').dataset.error;loadedColorName='';data=null;scene=null;replayLogs=[];elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
 function currentRange(){if(typeof currentTimeLogRange==='function'&&typeof charts!=='undefined')return currentTimeLogRange(charts,(typeof selectedCharts!=='undefined'&&selectedCharts.length===1)?selectedCharts[0]:typeof selectedChart!=='undefined'?(selectedChart?.id??selectedChart):null,null);return null;}
 function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간: '+replayClock(range.min)+' ~ '+replayClock(range.max):'차트에 파라미터를 표시한 후 구간을 선택하세요.';}
