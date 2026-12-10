@@ -134,6 +134,144 @@ def apply_rms(data, window_size, sampling_freq):
     sums = cumulative[1:] - cumulative[np.maximum(0, np.arange(data.size) + 1 - window_size)]
     return np.sqrt(sums / counts)
 
+def rms_settings(params):
+    """Canonical versioned settings; old sample-only recipes retain their names."""
+    if not isinstance(params, dict):
+        raise ValueError('Invalid RMS parameters')
+    def integer(value, lo, hi):
+        if type(value) is not int or not lo <= value <= hi:
+            raise ValueError('Invalid RMS integer setting')
+        return value
+    if 'rms_version' not in params:
+        n = integer(params.get('window_size'), 1, 1000000)
+        return dict(window_size=n), 'RMS_'+str(n)+'window'
+    if type(params['rms_version']) is not int or params['rms_version'] != 2:
+        raise ValueError('Unsupported RMS recipe version')
+    unit, mode, align = (params.get(k) for k in ('window_unit','rms_mode','alignment'))
+    full = params.get('require_full')
+    if unit not in ('seconds','samples') or mode not in ('total','ac') or align not in ('centered','trailing') or type(full) is not bool:
+        raise ValueError('Invalid RMS settings')
+    p = dict(rms_version=2, window_unit=unit, rms_mode=mode, alignment=align, require_full=full)
+    if unit == 'seconds':
+        p['window_us'] = integer(params.get('window_us'), 1, 86400000000)
+        label = str(p['window_us'])+'us'
+    else:
+        p['window_size'] = integer(params.get('window_size'), 1, 1000000)
+        label = str(p['window_size'])+'samples'
+    suffix = ('ACRMS' if mode == 'ac' else 'RMS')+'_'+label+'_'+('CENTER' if align == 'centered' else 'TRAIL')+'_'+('FULL' if full else 'PARTIAL')
+    if 'range_us' in params:
+        bounds = params['range_us']
+        if not isinstance(bounds, list) or len(bounds) != 2:
+            raise ValueError('Invalid RMS range')
+        a,b = [integer(x,-9007199254740991,9007199254740991) for x in bounds]
+        if a >= b:
+            raise ValueError('Invalid RMS range')
+        p['range_us'] = [a,b]
+        suffix += '_'+str(a)+'_'+str(b)+'us'
+    return p,suffix
+
+
+def moving_rms(time, data, params):
+    """Gap-aware sample RMS. Nonuniform sampling is not silently resampled."""
+    p,suffix = rms_settings(params)
+    time = np.asarray(time, dtype=np.float64)
+    data = np.asarray(data, dtype=np.float64)
+    if time.ndim != 1 or data.shape != time.shape or time.size < 2 or not np.isfinite(time).all():
+        raise ValueError('RMS requires at least two finite, ordered timestamps')
+    dt = np.diff(time)
+    if np.any(dt <= 0):
+        raise ValueError('RMS timestamps must be strictly increasing')
+    nominal = float(np.median(dt))
+    fs = 1.0 / nominal
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError('Invalid RMS sample rate')
+    gaps = dt > 1.5*nominal
+    if np.any((~gaps) & (np.abs(dt-nominal) > .01*nominal + 1e-12)):
+        raise ValueError('RMS requires uniform sampling (1% interval tolerance); inspect or explicitly resample this channel')
+    n = int(np.floor(p['window_us']*1e-6*fs+.5)) if p.get('window_unit') == 'seconds' else p['window_size']
+    if not 1 <= n <= 1000000:
+        raise ValueError('RMS window must resolve to 1–1,000,000 samples')
+    ac = p.get('rms_mode') == 'ac'
+    centered = p.get('alignment') == 'centered'
+    full = p.get('require_full',False)
+    if ac and n < 2:
+        raise ValueError('AC RMS requires at least two samples per window')
+    left = (n-1)//2 if centered else n-1
+    right = n-1-left
+    finite = np.isfinite(data)
+    # Split at missing values and timestamp discontinuities, retaining original timestamps.
+    starts = np.flatnonzero(finite & np.r_[True, (~finite[:-1]) | gaps])
+    ends = np.flatnonzero(finite & np.r_[(~finite[1:]) | gaps, True])+1
+    out = np.full(data.shape,np.nan)
+    # Bounded overlapping blocks reduce cancellation and avoid a recording-length prefix.
+    for a,b in zip(starts,ends):
+        if full and b-a < n:
+            continue
+        step = max(65536,n)
+        for i in range(int(a),int(b),step):
+            j = min(i+step,b)
+            idx = np.arange(i,j)
+            lo = np.maximum(a,idx-left)
+            hi = np.minimum(b,idx+right+1)
+            count = hi-lo
+            ok = (count==n) if full else (count >= (2 if ac else 1))
+            if not ok.any():
+                continue
+            start,stop = int(lo.min()),int(hi.max())
+            raw = data[start:stop]
+            # Scale before squaring to avoid overflow; center AC around a local reference.
+            scale = float(np.max(np.abs(raw)))
+            if scale == 0:
+                out[idx[ok]] = 0
+                continue
+            # Subtract before scaling when safe to retain tiny ripple on large DC.
+            if ac:
+                ref = float(raw[0])
+                with np.errstate(over='ignore',invalid='ignore'):
+                    shifted = raw-ref
+                z = shifted/scale if np.isfinite(shifted).all() else raw/scale-ref/scale
+            else:
+                z = raw/scale
+            l,h = lo-start,hi-start
+            sq = np.r_[0.,np.cumsum(z*z,dtype=np.float64)]
+            mean2 = (sq[h]-sq[l])/count
+            var = mean2
+            if ac:
+                sums = np.r_[0.,np.cumsum(z,dtype=np.float64)]
+                mean = (sums[h]-sums[l])/count
+                var = mean2-mean*mean
+            # Prefix cancellation in low-energy windows: recompute affected windows directly.
+            tol = 32*np.finfo(float).eps*(np.abs(sq[h])+np.abs(sq[l]))/count
+            suspect = ok & (var <= tol) & ((sq[h]!=0) | (sq[l]!=0))
+            for k in np.flatnonzero(suspect):
+                w = z[l[k]:h[k]]
+                if ac:
+                    w = w-w[0]
+                    w = w-np.mean(w)
+                var[k] = np.mean(w*w)
+            result = np.sqrt(np.maximum(var,0))*scale
+            out[idx[ok]] = result[ok]
+    if not np.isfinite(out).any():
+        raise ValueError('No valid RMS window; reduce window size or inspect data gaps')
+    info = dict(sampling_rate=fs,window_samples=n,window_seconds=n/fs,
+                sample_span_seconds=(n-1)/fs,valid_count=int(np.isfinite(out).sum()),
+                invalid_count=int(np.isnan(out).sum()),gap_count=int(gaps.sum()),
+                missing_input_count=int((~finite).sum()))
+    mode = 'AC RMS (local mean removed)' if ac else 'Total RMS (DC included)'
+    alignment = 'Centered' if centered else 'Trailing'
+    center_note = ('; even N: center is +0.5 sample from output timestamp' if centered and n%2==0 else '')
+    formula = 'sqrt(mean((x - mean(x))^2))' if ac else 'sqrt(mean(x^2))'
+    description = (f'{mode}\nSampling rate (median dt): {fs:.6g} Hz\nWindow: {n} samples / {n/fs:.6g} s (sample span {(n-1)/fs:.6g} s)\n'
+                   f'Alignment: {alignment}{center_note}\n'
+                   f'Full windows required: {full}\n'
+                   f'Range: {time[0]:.6f} – {time[-1]:.6f} s\n'
+                   f'Gaps: {info["gap_count"]}; missing input: {info["missing_input_count"]}; invalid output: {info["invalid_count"]}\n'
+                   'Nonlinear operation: no single linear frequency response. Gap threshold 1.5 × median interval; other interval deviations >1% rejected.')
+    if not centered:
+        description += f'\nWindow-center offset: {(n-1)/(2*fs)*1000:.6g} ms (not a universal RMS delay)'
+    return out,p,suffix,dict(formula=formula,description=description,frequency_response=None,**info)
+
+
 def get_filter_info(filter_type, params):
     """
     Generate filter information dictionary

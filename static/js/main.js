@@ -4071,6 +4071,25 @@ function closeScatterPopup() {
 }
 scatterPopup.querySelector('.close-btn').addEventListener('click', closeScatterPopup);
 
+// RMS preview uses stored sample-rate metadata; exact rate is recalculated by backend.
+let rmsPreviewKey='',rmsPreviewRate=null,rmsPreviewVersion=0;
+function updateRmsPreview(){
+    const el=id=>document.getElementById(id),rate=rmsPreviewRate,unit=el('rms-window-unit').value,v=Number(el('rms-window').value);
+    const n=unit==='samples'?v:Math.round(v*rate);
+    el('rms-rate').textContent='Sampling rate: '+(Number.isFinite(rate)&&rate>0?rate.toPrecision(6)+' Hz (estimated)':'—');
+    el('rms-window-preview').textContent=Number.isFinite(rate)&&rate>0&&Number.isInteger(n)&&n>=1?'Estimated actual window: '+n.toLocaleString()+' samples · '+(n/rate).toPrecision(6)+' s':'Actual window calculated from selected raw timestamps';
+}
+async function refreshRmsPreview(){
+    if(currentFilterType!=='rms')return;
+    const chart=charts.find(c=>c.id===selectedChart&&c.parameters.length===1),name=chart?.parameters[0],key=configGeneration+':'+(name||'');
+    if(key===rmsPreviewKey){updateRmsPreview();return;}
+    rmsPreviewKey=key;rmsPreviewRate=null;const version=++rmsPreviewVersion;updateRmsPreview();
+    if(!name)return;
+    try{const r=await fetch('/api/channel_quality',{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(version!==rmsPreviewVersion)return;rmsPreviewRate=d.channels?.find(c=>c.parameter===name)?.sampling_rate??null;updateRmsPreview();}catch{}
+}
+document.getElementById('rms-window-unit').addEventListener('change',()=>{const u=document.getElementById('rms-window-unit').value,w=document.getElementById('rms-window');w.min=u==='samples'?'1':'0.000001';w.step=u==='samples'?'1':'any';w.value=u==='samples'?String(Math.max(1,Math.round(rmsPreviewRate||1))):'1';updateRmsPreview();});
+document.getElementById('rms-window').addEventListener('input',updateRmsPreview);
+document.addEventListener('wavelab-selection-changed',refreshRmsPreview);
 // Show filter form based on selected filter type
 document.querySelectorAll('.dropdown-content a').forEach(link => {
     link.addEventListener('click', (e) => {
@@ -4091,6 +4110,7 @@ document.querySelectorAll('.dropdown-content a').forEach(link => {
         if (filterInfoPanel) filterInfoPanel.hidden = true;
         
         openInspector('filter');
+        if(currentFilterType==='rms')refreshRmsPreview();
     });
 });
 
@@ -4140,12 +4160,13 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
             params.window_size = windowSize;
             filterTitle = `_MA_${windowSize}window`;
         } else if (currentFilterType === 'rms') {
-            const windowSize = parseInt(document.getElementById('rms-window').value);
-            if (isNaN(windowSize) || windowSize <= 0) {
-                throw new Error('Invalid window size');
-            }
-            params.window_size = windowSize;
-            filterTitle = `_RMS_${windowSize}window`;
+            const el=id=>document.getElementById(id),v=Number(el('rms-window').value),unit=el('rms-window-unit').value;
+            if(!Number.isFinite(v)||v<=0)throw Error('Enter a positive RMS window');
+            Object.assign(params,{rms_version:2,window_unit:unit,rms_mode:el('rms-mode').value,alignment:el('rms-alignment').value,require_full:el('rms-complete').checked});
+            if(unit==='seconds'){const us=Math.round(v*1e6);if(!Number.isSafeInteger(us)||us<1||us>86400000000||Math.abs(v-us/1e6)>1e-10)throw Error('Window must be 1 µs–86400 s, up to 6 decimal places');params.window_us=us;}
+            else{if(!Number.isInteger(v)||v>1000000)throw Error('Enter 1–1,000,000 whole samples');params.window_size=v;}
+            if(el('rms-scope').value==='visible'){const range=validTimeRange(chart.plot?.scales.x.min,chart.plot?.scales.x.max);if(!range)throw Error('Select a valid chart range');const a=Math.round(range.min*1e6),b=Math.round(range.max*1e6);if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a>=b)throw Error('Invalid chart range');params.range_us=[a,b];}
+            filterTitle='_RMS';
         }
         
         const result = await runBackgroundJob('filter', {
@@ -4178,7 +4199,9 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
                 </div>`;
             
             // Create frequency response charts
-            if (filterInfo.frequency_response) {
+            if(window.filterCharts){window.filterCharts.forEach(c=>c.destroy());window.filterCharts=[];}
+            document.getElementById('magnitude-chart').hidden=!filterInfo.frequency_response?.freq?.length;
+            if (filterInfo.frequency_response?.freq?.length) {
                 const { freq, magnitude } = filterInfo.frequency_response;
                 
                 // Magnitude response chart
