@@ -203,7 +203,7 @@ async function runFrequency(){
   for(const channel of sources){
    const data=await api('spectrum',{parameter:channel.parameter,start:freqSource.start,end:freqSource.end,mode:$('freq-mode').value,window:$('freq-window').value,remove_dc:$('freq-dc').checked,nperseg:Number($('freq-segment').value)});
    if(v!==freqVersion)return;
-   if(sources.length>1&&data.truncated)throw Error(channel.parameter+': interval exceeds 262,144 samples; choose a shorter interval for complete comparison');
+   if(data.truncated)throw Error(channel.parameter+': interval exceeds 262,144 samples; choose a shorter interval for complete comparison');
    results.push({...data,parameter:channel.parameter,color:channel.color});
   }
   freqResults=results;freqResult=results[0];freqBounds=[0,frequencyMax()];$('freq-min').value='0';$('freq-max').value=String(freqBounds[1]);

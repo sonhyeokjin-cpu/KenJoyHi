@@ -49,6 +49,7 @@ def main():
             assert page.locator('#parameters-list .parameter-item:visible').count()==1
             assert page.locator('#parameters-list .parameter-item:visible').get_attribute('data-parameter')=='A-B'
             page.locator('#parameter-search-input').fill('')
+            page.locator('[data-tab=file]').click()
             page.locator('#mrl-open').click()
             page.locator('#mrl-file').set_input_files({'name':'mrl.json','mimeType':'application/json','buffer':json.dumps([{'Param Code':'A-B','Description':'first'},{'Param Code':'A-B','Description':'second'}]).encode()})
             page.wait_for_function("document.querySelectorAll('#mrl-rows tr').length===2")
@@ -61,6 +62,7 @@ def main():
             page.locator('#mrl-tab').click()
             assert page.locator('#mrl-rows textarea').first.input_value()=='edited'
             page.locator('#mrl-close').click()
+            page.locator('[data-tab=plot]').click()
             page.evaluate("if(charts.length<2){createChart();createChart();}")
             page.locator('.wl-chart-expand').first.click()
             assert page.locator('.chart-container:visible').count()==1

@@ -524,44 +524,7 @@ function logLabel(seg){return String((document.getElementById('log-label-mode')?
 document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawRelativeXAxis();});
 // DOM labels receive pointer events without moving the chart time coordinate.
 // Both chart detail and Move to Log use the same edit form and undo path.
-function openTimeLogEditor(seg, listDiv=null){
-    return openUnifiedTestLog(seg);
-    /* Legacy editor kept for compatibility with old source anchors. */
-    if(undoBlocked()||!seg)return;
-    const popup=document.getElementById('time-segment-popup'),form=document.getElementById('time-segment-form');
-    if(!listDiv)popup.querySelector('.segment-list')?.remove();
-    if(listDiv)listDiv.hidden=true;
-    form.style.display='';popup.style.display='flex';
-    popup.querySelector('.popup-header h3').textContent='Modify Log';
-    const name=document.getElementById('segment-name'),start=document.getElementById('segment-start'),end=document.getElementById('segment-end'),all=document.getElementById('segment-all-charts');
-    name.value=seg.name;document.getElementById('segment-description').value=seg.description||'';document.getElementById('segment-condition').value=seg.test_condition||'';start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
-    setSegmentColor(seg.color);updateTimeLogPopupTime();
-    document.getElementById('log-batch-open').hidden=true;
-    document.getElementById('log-save-action').textContent='Save Changes';
-    let busy=false;
-    function close(returnToList){
-        document.getElementById('log-batch-open').hidden=false;
-        document.getElementById('log-save-action').textContent='Save Log';
-        if(returnToList&&listDiv){form.style.display='none';listDiv.hidden=false;popup.querySelector('.popup-header h3').textContent='Move to Log / Modify / Delete';popup.querySelector('.close-btn').onclick=()=>{popup.style.display='none';listDiv.remove();form.style.display='';};}
-        else{popup.style.display='none';listDiv?.remove();form.style.display='';popup.querySelector('.popup-header h3').textContent='Set Log';}
-    }
-    popup.querySelector('.close-btn').onclick=()=>{if(!busy)close(true);};
-    form.onsubmit=async ev=>{
-        ev.preventDefault();if(busy||undoBlocked())return;
-        if(!form.reportValidity()||start.value===''||end.value===''||!validTimeRange(start.value,end.value)){alert('Enter a valid time range.');return;}
-        const scope=all.checked?null:(Array.isArray(seg.chart_ids)?seg.chart_ids:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id));
-        if(scope&&!scope.length){alert('Select populated charts or Show on all charts.');return;}
-        const epoch=beginUndoWork();busy=true;
-        try{
-            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:Number(start.value)===Number(seg.start)?(seg.irig_time||document.getElementById('log-irig-start').value):document.getElementById('log-irig-start').value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
-            const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Modify failed');
-            rememberDatabaseUndo('Modify Time Log',data,null,epoch);await refreshTimeSegments();close(false);
-            showNotification('Time Log updated');
-        }catch(e){showNotification(e.message,'error');}
-        finally{busy=false;endUndoWork();}
-    };
-    name.focus();
-}
+function openTimeLogEditor(seg, listDiv=null){return openUnifiedTestLog(seg);}
 
 function syncLogLabels(chart,plot,segments,min,max){
  const over=plot.over;if(!over)return;
@@ -1599,7 +1562,6 @@ function updateGridLayout() {
     plotArea.dataset.chartLayout=chartLayoutMode;
     const adaptive=!expandedChartId&&chartLayoutMode==='scroll';
     plotArea.classList.toggle('chart-layout-scroll',scroll||adaptive);
-    if(!adaptive)plotArea.scrollTop=0;
     if(chartCount===0||getComputedStyle(plotArea).display==='none'){refreshScrollHints();return;}
 
     const areaStyle = getComputedStyle(plotArea);
@@ -1626,7 +1588,7 @@ function updateGridLayout() {
             container.classList.toggle('chart-tiny',chartWidth<245||chartHeight<145);
         });
         const heights=Array(rows).fill(chartHeight);
-        if(adaptive){
+        {
             tiles.forEach((container,idx)=>{
                 if(!container)return;
                 const header=container.querySelector('.chart-header')?.getBoundingClientRect().height||0;
@@ -1634,9 +1596,12 @@ function updateGridLayout() {
                 const baseline=container.classList.contains('chart-tiny')?19:container.classList.contains('chart-compact')?21:24;
                 const extra=Math.max(0,header-31)+Math.max(0,footer-baseline);
                 const row=Math.floor(idx/cols);
-                heights[row]=Math.max(heights[row],chartHeight+Math.ceil(extra),Math.ceil(header+footer+112));
+                heights[row]=Math.max(heights[row],adaptive?chartHeight+Math.ceil(extra):chartHeight,Math.ceil(header+footer+100));
             });
         }
+        const overflow=heights.reduce((a,b)=>a+b,0)+gap*(rows-1)>contentHeight+2;
+        plotArea.classList.toggle('chart-layout-scroll',adaptive||overflow);
+        if(!adaptive&&!overflow)plotArea.scrollTop=0;
         plotArea.style.gridTemplateRows=heights.map(h=>`${h}px`).join(' ');
         tiles.forEach((container,idx)=>{if(container)container.style.height=`${heights[Math.floor(idx/cols)]}px`;});
         layoutCharts.forEach((chart, idx) => {
@@ -1828,167 +1793,9 @@ window.addEventListener('DOMContentLoaded', () => {
             timeSegmentDropdown.appendChild(timeSegmentBtn);
             timeSegmentDropdown.appendChild(dropdownContent);
             dataToolbarGroup.insertBefore(timeSegmentDropdown, dataToolbarGroup.children[1] || null);
-            timeSegmentBtn.onclick=()=>openUnifiedTestLog();
+            timeSegmentBtn.onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};
             dropdownContent.hidden=true;dropdownContent.style.setProperty('display','none','important');
-            // 드롭다운 토글: 마우스 오버 시 열림
-            timeSegmentDropdown.addEventListener('mouseenter', function() {
-                dropdownContent.style.display = 'block';
-            });
-            timeSegmentDropdown.addEventListener('mouseleave', function() {
-                dropdownContent.style.display = 'none';
-            });
-            // 기존 클릭 토글 제거
-            // 외부 클릭 시 닫기
-            document.addEventListener('click', function(e) {
-                if (!timeSegmentDropdown.contains(e.target)) {
-                    dropdownContent.style.display = 'none';
-                }
-            });
-            // 메뉴 클릭 핸들러(추후 구현)
-            dropdownContent.querySelectorAll('a').forEach(link => {
-                link.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    // Set time segment 클릭 시 팝업 표시 및 값 자동 입력
-                    if (link.dataset.segment === 'set') {
-                        const popup = document.getElementById('time-segment-popup');
-                        const form = document.getElementById('time-segment-form');
-                        const nameInput = document.getElementById('segment-name');
-                        const startInput = document.getElementById('segment-start');
-                        const endInput = document.getElementById('segment-end');
-                        // Prefer the selected chart; otherwise use a populated chart's current viewport.
-                        const range = currentTimeLogRange(charts, selectedChart, globalChartRange);
-                        const min = Number.isFinite(range?.min) ? range.min : '';
-                        const max = Number.isFinite(range?.max) ? range.max : '';
-                        popup.querySelector('.segment-list')?.remove();
-                        popup.querySelector('.popup-header h3').textContent='Set Log';
-                        form.style.display='';
-                        document.getElementById('log-batch-open').hidden=false;
-                        document.getElementById('log-save-action').textContent='Save Log';
-                        const allChartsInput=document.getElementById('segment-all-charts');
-                        allChartsInput.checked=true;
-                        nameInput.value = '';
-                        document.getElementById('segment-description').value='';document.getElementById('segment-condition').value='';
-                        setSegmentColor('#808080');
-                        startInput.value = min;
-                        endInput.value = max;
-                        updateTimeLogPopupTime();
-                        popup.style.display = 'flex';
-                        // 닫기 버튼 핸들러
-                        popup.querySelector('.close-btn').onclick = () => { popup.style.display = 'none'; };
-                        // 폼 제출 시 팝업 닫기(실제 저장 로직은 추후 구현)
-                        form.onsubmit = (ev) => {
-                            ev.preventDefault();
-                            if(undoBlocked())return;
-                            if (!form.reportValidity() || startInput.value === '' || endInput.value === '' ||
-                                !validTimeRange(startInput.value, endInput.value)) {
-                                alert('Enter a valid time range: start must be earlier than end.');
-                                return;
-                            }
-                            const scope=allChartsInput.checked?null:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id);
-                            if(scope && !scope.length){alert('Select at least one populated chart, or enable All charts.');return;}
-                            // 저장 API 호출
-                            const epoch=beginUndoWork();
-                            fetch('/api/time_segment', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    name: nameInput.value, description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:document.getElementById('log-irig-start').value,
-                                    start: Number(startInput.value),
-                                    end: Number(endInput.value),
-                                    color: document.getElementById('segment-color').value,
-                                    chart_ids: scope,
-                                    track_undo:true
-                                })
-                            }).then(res => res.json()).then(data => {
-                                if (data.success) {
-                                    rememberDatabaseUndo('Add Time Log',data,null,epoch);
-                                    // Saving a log must not override the user's global hide switch.
-                                    refreshTimeSegments();
-                                    popup.style.display = 'none';
-                                } else {
-                                    alert('Time Log 저장 실패: ' + (data.error || 'Unknown error'));
-                                }
-                            }).catch(err => {
-                                alert('Time Log 저장 실패: ' + err);
-                            }).finally(endUndoWork);
-                        };
-                    }
-                    // Select time segment 클릭 시 목록 팝업
-                    if (link.dataset.segment === 'select') {
-                        fetch('/api/time_segment').then(res => res.json()).then(segments => {
-                            if (!Array.isArray(segments) || segments.length === 0) {
-                                alert('저장된 Time Log가 없습니다.');
-                                return;
-                            }
-                            // 팝업 생성
-                            let popup = document.getElementById('time-segment-popup');
-                            if (!popup) return;
-                            popup.style.display = 'flex';
-                            // 팝업 타이틀 변경
-                            popup.querySelector('.popup-header h3').textContent = 'Move to Log / Modify / Delete';
-                            const form = document.getElementById('time-segment-form');
-                            form.style.display = 'none';
-                            // 기존 목록 제거
-                            let listDiv = popup.querySelector('.segment-list');
-                            if (listDiv) listDiv.remove();
-                            listDiv = document.createElement('div');
-                            listDiv.className = 'segment-list';
-                            listDiv.innerHTML = segments.map(seg =>
-                                `<div class="segment-item">
-                                    <button type="button" class="btn segment-select-btn" data-start="${Number(seg.start)}" data-end="${Number(seg.end)}"><span class="segment-log-name">${escapeHtml(seg.name)}</span><span class="segment-log-range segment-log-irig"></span><span class="segment-log-range"></span></button>
-                                    <button type="button" class="btn segment-modify-btn" data-id="${Number(seg.id)}">Modify</button>
-                                    <button type="button" class="btn segment-delete-btn" data-id="${Number(seg.id)}" data-name="${escapeHtml(seg.name)}" aria-label="Delete log">Delete</button>
-                                </div>`
-                            ).join('');
-                            popup.querySelector('.time-log-body').appendChild(listDiv);
-                            updateTimeLogPopupTime();
-                            // 닫기 버튼
-                            popup.querySelector('.close-btn').onclick = () => {
-                                popup.style.display = 'none';
-                                form.style.display = '';
-                                // 팝업 타이틀 원복
-                                popup.querySelector('.popup-header h3').textContent = 'Set Log';
-                                listDiv.remove();
-                            };
-                            // 선택 버튼 핸들러
-                            listDiv.querySelectorAll('.segment-select-btn').forEach(btn => {
-                                btn.onclick = () => {
-                                    if(undoBlocked())return;
-                                    const start = Number(btn.dataset.start);
-                                    const end = Number(btn.dataset.end);
-                                    const next=validTimeRange(start,end);
-                                    if(!next)return;
-                                    rememberRangeUndo('Move to Log',currentUndoRange(),next);
-                                    synchronizeChartRange(next).catch(error=>showNotification(error.message,'error'));
-                                    popup.style.display = 'none';
-                                    form.style.display = '';
-                                    // 팝업 타이틀 원복
-                                    popup.querySelector('.popup-header h3').textContent = 'Set Log';
-                                    listDiv.remove();
-                                };
-                            });
-                            listDiv.querySelectorAll('.segment-modify-btn').forEach(btn=>{
-                                btn.onclick=()=>openTimeLogEditor(segments.find(s=>Number(s.id)===Number(btn.dataset.id)),listDiv);
-                            });
-                            listDiv.querySelectorAll('.segment-delete-btn').forEach(btn=>{
-                                btn.onclick=async()=>{
-                                    if(undoBlocked())return;
-                                    const epoch=beginUndoWork();
-                                    try{
-                                        const res=await fetch('/api/time_segment/'+Number(btn.dataset.id)+'?track_undo=1',{method:'DELETE'});
-                                        const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Delete failed');
-                                        rememberDatabaseUndo('Delete Time Log',data,null,epoch);
-                                        await refreshTimeSegments();btn.closest('.segment-item').remove();
-                                        if(!listDiv.querySelector('.segment-item')){popup.style.display='none';form.style.display='';listDiv.remove();}
-                                    }catch(e){showNotification(e.message,'error');}
-                                    finally{endUndoWork();}
-                                };
-                            });
-                        });
-                    }
-                    dropdownContent.style.display = 'none';
-                });
-            });
+            dropdownContent.querySelectorAll('a').forEach(link=>link.onclick=e=>{e.preventDefault();openUnifiedTestLog();});
         }
     } else {
         // 이미 존재하는 경우에도 참조
@@ -2465,7 +2272,7 @@ function createChart(restoredId=null) {
     chartTitle.className = 'chart-title';
     chartTitle.textContent = 'Click to select, then choose a parameter';
 
-    chartTitle.title='Double-click to edit chart title and Y-axis labels';chartTitle.addEventListener('dblclick',e=>{e.stopPropagation();editChartLabels(chartId);});
+    chartTitle.title='Double-click to edit chart title and Y-axis labels';chartTitle.tabIndex=0;chartTitle.addEventListener('dblclick',e=>{e.stopPropagation();editChartLabels(chartId);});chartTitle.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();editChartLabels(chartId);}});
     const chartHeader = document.createElement('div');
     chartHeader.className = 'chart-header';
     const dragHandle = document.createElement('span');
@@ -2617,6 +2424,7 @@ function showContextMenu(event, chartId) {
     };
 
     const hasParams = chart.parameters.length > 0;
+    menu.appendChild(createMenuItem('Chart title / Y-axis labels',()=>editChartLabels(chartId)));
     menu.appendChild(createMenuItem('Delete All Param', () => deleteParameter(chartId, 'all'), hasParams));
     
     const divider = document.createElement('div');
@@ -3853,6 +3661,9 @@ function tooltipPlugin() {
 async function createScatterChart(param1, param2, start, end, requestVersion = scatterRequestVersion) {
     try {
         if(!param1||!param2||param1===param2||!validTimeRange(start,end))throw Error('Invalid parameter pair or range');
+        // Bound raw reads rather than silently clipping the requested interval.
+        const counts=await Promise.all([param1,param2].map(async p=>{const r=await fetch('/api/data_count?parameter='+encodeURIComponent(p)+'&start='+start+'&end='+end);if(!r.ok)throw Error('Sample count unavailable');return (await r.json()).count;}));
+        if(counts.some(n=>!Number.isFinite(n)||n>1000000))throw Error('Scatter supports up to 1,000,000 raw samples per channel; select a shorter interval');
         // 데이터 요청
         const [data1, data2] = await Promise.all([
             fetchChartData(param1, start, end, 2000),
@@ -4025,6 +3836,7 @@ async function createScatterChart(param1, param2, start, end, requestVersion = s
         const equation = `y = ${slope.toFixed(6)}x + ${intercept.toFixed(6)}`;
         statsDiv.innerHTML = `
             <h4>Statistics</h4>
+            <p>Interval (DB s): ${start.toFixed(6)} – ${end.toFixed(6)}</p>
             <p>Number of points: ${paired.length}</p>
             <p>Regression equation: ${equation}</p>
             <p>R²: ${r2.toFixed(6)}</p>
@@ -6773,7 +6585,7 @@ function editChartLabels(id){
 }
 function updateCursorValueBox(chart,u,valid,timestamp,footer){
  if(!u.over)return;let tip=u.over.querySelector('.wl-cursor-values');if(!tip){tip=document.createElement('div');tip.className='wl-cursor-values';tip.style.cssText='position:absolute;pointer-events:none;z-index:4;background:#13283aeb;color:white;border-radius:5px;padding:6px 9px;font:11px sans-serif;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere';u.over.append(tip);}
- tip.hidden=!valid;if(!valid)return;
+ tip.hidden=!valid||!u.over.matches(':hover');if(tip.hidden)return;
  const rows=[formatCursorTime(u,timestamp)];for(const [i,n] of chart.parameters.entries()){if(chart.display?.series[i]?.hidden)continue;rows.push((isShowDescription?((window.configData||[]).find(r=>r.parameter_name===n)?.description||n):n)+': '+(footer.querySelector('.readout-value[data-index="'+i+'"]')?.textContent||'—'));}
  tip.textContent=rows.join('\n');tip.style.left=Math.max(0,Math.min(u.over.clientWidth-tip.offsetWidth,(u.cursor.left||0)+14))+'px';tip.style.top=Math.max(0,Math.min(u.over.clientHeight-tip.offsetHeight,(u.cursor.top||0)+12))+'px';
 }
@@ -6784,15 +6596,16 @@ function openUnifiedTestLog(record=null){
  popup.dataset.unified='true';popup.querySelector('.segment-list')?.remove();popup.querySelector('.popup-header h3').textContent='Test Log';popup.style.display='flex';form.style.display='';
  let list=body.querySelector('.wl-testlog-list');if(!list){
   list=document.createElement('aside');list.className='wl-testlog-list';list.innerHTML='<div class="wl-testlog-top"><strong>Saved logs</strong><button type="button" class="btn" data-log-new>+ New</button></div><input type="search" placeholder="Search ID / description / condition" aria-label="Search logs"><div class="wl-testlog-rows"></div>';body.prepend(list);
-  list.querySelector('[data-log-new]').onclick=()=>openUnifiedTestLog();list.querySelector('input').oninput=renderUnifiedTestLogs;
+  list.querySelector('[data-log-new]').onclick=()=>{if(!undoBlocked())openUnifiedTestLog();};list.querySelector('input').oninput=renderUnifiedTestLogs;
   const tools=document.createElement('div');tools.className='time-log-actions wl-testlog-tools';tools.innerHTML='<button type="button" class="btn" id="testlog-move">Move to Log</button><button type="button" class="btn" id="testlog-delete">Delete Log</button>';form.append(tools);
  }
+ const batch=$('log-batch-dialog');if(batch?.open)batch.close();
  const r=record&&timeSegments.find(x=>String(x.id)===String(record.id))||null;unifiedLogId=r?.id??null;
  const range=currentTimeLogRange(charts,selectedChart,globalChartRange);
  $('segment-name').value=r?.log_id||r?.name||'';$('segment-description').value=r?.description||'';$('segment-condition').value=r?.test_condition||'';
  $('segment-start').value=r?.start??range?.min??'';$('segment-end').value=r?.end??range?.max??'';$('segment-all-charts').checked=!Array.isArray(r?.chart_ids);setSegmentColor(r?.color||'#808080');updateTimeLogPopupTime();
  $('log-batch-open').hidden=false;$('log-save-action').textContent=r?'Save Changes':'Save Log';$('testlog-move').disabled=!r;$('testlog-delete').disabled=!r;
- popup.querySelector('.close-btn').onclick=()=>{popup.style.display='none';unifiedLogId=null;};
+ popup.querySelector('.close-btn').onclick=()=>{if(undoBlocked())return;if(batch?.open)batch.close();popup.style.display='none';unifiedLogId=null;};
  form.onsubmit=async e=>{
   e.preventDefault();if(undoBlocked()||!form.reportValidity())return;
   const start=$('segment-start').value,end=$('segment-end').value;if(!start||!end||!validTimeRange(start,end)){showNotification('Enter a valid time range','error');return;}
@@ -6807,7 +6620,7 @@ function renderUnifiedTestLogs(){
  const list=document.querySelector('.wl-testlog-list');if(!list)return;
  const q=list.querySelector('input').value.toLowerCase(),rows=list.querySelector('.wl-testlog-rows');rows.replaceChildren();
  const matches=timeSegments.filter(r=>[r.log_id,r.name,r.description,r.test_condition].join(' ').toLowerCase().includes(q));
- for(const r of matches.slice(0,1000)){const b=document.createElement('button');b.type='button';b.className='wl-testlog-row';b.classList.toggle('active',String(r.id)===String(unifiedLogId));const title=document.createElement('strong'),sub=document.createElement('small');title.textContent=r.log_id||r.name;sub.textContent=(r.description||'')+' · '+formatLogTime(r.start,true,sourceClockStart)+' · '+Number(r.start).toFixed(3)+' s';b.append(title,sub);b.onclick=()=>openUnifiedTestLog(r);rows.append(b);}
+ for(const r of matches.slice(0,1000)){const b=document.createElement('button');b.type='button';b.className='wl-testlog-row';b.classList.toggle('active',String(r.id)===String(unifiedLogId));const title=document.createElement('strong'),sub=document.createElement('small');title.textContent=r.log_id||r.name;sub.textContent=(r.description||'')+' · '+formatLogTime(r.start,true,sourceClockStart)+' · '+Number(r.start).toFixed(3)+' s';b.append(title,sub);b.onclick=()=>{if(!undoBlocked())openUnifiedTestLog(r);};rows.append(b);}
  if(!matches.length)rows.textContent='No matching logs';else if(matches.length>1000)rows.append(document.createTextNode('First 1,000 matches — refine search'));
 }
 
@@ -6822,7 +6635,7 @@ function drawAnalysisInterval(u){
  const a=analysisPickedRange?.min??analysisFirst,b=analysisPickedRange?.max;if(!Number.isFinite(a))return;const {left,top,width,height}=u.bbox,ctx=u.ctx;ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();const x=u.valToPos(a,'x',true),y=Number.isFinite(b)?u.valToPos(b,'x',true):null;if(y!==null){ctx.fillStyle='rgba(36,139,176,.12)';ctx.fillRect(x,top,y-x,height);}ctx.strokeStyle='#087e9c';ctx.lineWidth=2;ctx.setLineDash([5,3]);for(const v of [x,y])if(v!==null){ctx.beginPath();ctx.moveTo(v,top);ctx.lineTo(v,top+height);ctx.stroke();}ctx.restore();
 }
 document.addEventListener('DOMContentLoaded',()=>{
- const $=id=>document.getElementById(id);$('db-test-log').onclick=()=>openUnifiedTestLog();$('db-new-derived').onclick=()=>{if(!parameters.length){showNotification('Open data first','error');return;}document.querySelector('[data-tab=plot]').click();$('new-derived-action')?.click();};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
+ const $=id=>document.getElementById(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=async()=>{if(undoBlocked())return;document.querySelector('[data-tab=plot]').click();await loadParameters();if(!parameters.length){showNotification('Open data first','error');return;}$('new-derived-action')?.click();};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
  $('plot-code-open').onclick=()=>document.querySelector('[data-tab=code]').click();$('cp-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();
  $('analysis-interval-btn').onclick=startInterval;$('plot-export-open').onclick=openChartExport;
  const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
@@ -6860,7 +6673,7 @@ function buildChartExportModel(){
   }
   const left=validTimeRange(u.scales.y.min,u.scales.y.max)||{min:0,max:1},right=validTimeRange(u.scales.yRight?.min,u.scales.yRight?.max)||left;
   const logs=visibleTimeLogs(timeSegments,c,x.min,x.max,hideAllLogs).map(r=>({start:Number(r.start),end:Number(r.end),name:logLabel(r),color:safeSegmentColor(r.color)}));
-  const refs=c.display?.mode==='normalized'?[]:profileLinesForAxis(c,'left').map(r=>({value:r.value,name:r.name,color:r.color}));
+  const refs=c.display?.mode==='normalized'?[]:[...(c.referenceLines||[]),...profileLinesForAxis(c,'left'),...(c.display?.mode==='dual'?profileLinesForAxis(c,'right'):[])].map(r=>({value:r.value,name:r.showLabel?r.name||'':'',color:r.color,axis:r.axis==='yRight'?'right':'left'}));
   panels.push({title:labels.title||'Chart '+(ordered.indexOf(c)+1),y:labels.y||(c.display?.mode==='normalized'?'Normalized (%)':''),rightLabel:labels.right,x,left,right,series,logs,refs,interval:analysisPickedRange,origin:relativeXOrigin(u),irig:isIrigTime&&Number.isFinite(sourceClockStart)?sourceClockStart:null});
  }
  const grid=chartGridSpec(ordered.length,chartLayoutMode);
@@ -6882,7 +6695,7 @@ function chartExportSvg(panel,range=panel.x,id='p'){
  svg+='<g clip-path="url(#'+id+')">';
  for(const log of panel.logs){const a=px(log.start),b=px(log.end);if(b<L||a>W-R)continue;svg+='<rect x="'+n(a)+'" y="'+T+'" width="'+n(Math.max(1,b-a))+'" height="'+(B-T)+'" fill="'+col(log.color)+'" opacity=".15"/>'+text(n(Math.max(L+2,a+2)),T+13,log.name,'font-size="10"');}
  if(panel.interval){const a=px(panel.interval.min),b=px(panel.interval.max);svg+='<rect x="'+n(a)+'" y="'+T+'" width="'+n(b-a)+'" height="'+(B-T)+'" fill="#1689a7" opacity=".09"/>';}
- for(const ref of panel.refs){if(!Number.isFinite(ref.value))continue;const y=py(ref.value,panel.left);svg+='<path d="M'+L+' '+n(y)+'H'+(W-R)+'" fill="none" stroke="'+col(ref.color)+'" stroke-dasharray="5 3"/>'+text(W-R-4,n(y-4),ref.name,'text-anchor="end" font-size="10"');}
+ for(const ref of panel.refs){if(!Number.isFinite(ref.value))continue;const y=py(ref.value,ref.axis==='right'?panel.right:panel.left);svg+='<path d="M'+L+' '+n(y)+'H'+(W-R)+'" fill="none" stroke="'+col(ref.color)+'" stroke-dasharray="5 3"/>'+text(W-R-4,n(y-4),ref.name,'text-anchor="end" font-size="10"');}
  for(const s of panel.series){let d='',pen=false,prev=null;const axis=s.axis==='right'?panel.right:panel.left;
   for(const p of s.points){if(!Number.isFinite(p[1])){pen=false;prev=null;continue;}if(p[0]<range.min){prev=p;pen=false;continue;}if(p[0]>range.max){if(pen)d+='L'+n(px(p[0]))+' '+n(py(p[1],axis));break;}if(!pen&&prev&&prev[0]<range.min){d+='M'+n(px(prev[0]))+' '+n(py(prev[1],axis));pen=true;}d+=(pen?'L':'M')+n(px(p[0]))+' '+n(py(p[1],axis));pen=true;prev=p;}
   svg+='<path d="'+d+'" fill="none" stroke="'+col(s.color)+'" stroke-width="1.4" vector-effect="non-scaling-stroke"/>';
@@ -6906,10 +6719,13 @@ function downloadChartFile(content,type,extension){
 }
 async function captureFullPlotPng(){
  const area=document.getElementById('plot-area');if(!area||!charts.some(c=>c.parameters.length))throw Error('No chart data');
+ const expanded=expandedChartId;if(expanded){toggleExpandedChart(expanded);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}
+ try{
  const w=area.scrollWidth,h=area.scrollHeight,scale=Math.min(2,Math.sqrt(40000000/Math.max(1,w*h)));
  if(scale<.5)throw Error('Chart area is too large; use SVG or HTML');
  const canvas=await html2canvas(area,{scale,width:w,height:h,logging:false,useCORS:false,backgroundColor:'#ffffff',onclone:doc=>{const el=doc.getElementById('plot-area');el.style.height=h+'px';el.style.maxHeight='none';el.style.overflow='visible';el.scrollTop=0;el.querySelectorAll('.wl-cursor-values,.wl-log-detail').forEach(n=>n.style.display='none');el.querySelectorAll('.selected,.multi-selected').forEach(n=>n.classList.remove('selected','multi-selected'));}});
  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed')),'image/png'));downloadChartFile(blob,'image/png','png');
+ }finally{if(expanded&&charts.some(c=>c.id===expanded))toggleExpandedChart(expanded);}
 }
 function openChartExport(){
  if(!charts.some(c=>c.parameters.length)){showNotification('Plot channels before exporting','error');return;}
