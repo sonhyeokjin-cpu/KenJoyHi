@@ -58,7 +58,7 @@ def main():
                 const u=charts[0].plot,r=u.over.getBoundingClientRect();
                 u.over.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:r.left+u.valToPos(4,'x'),clientY:r.top+10}));
             }""")
-            page.wait_for_function("!charts[1].plot.over.querySelector('.wl-cursor-values').hidden && charts[1].plot.over.querySelector('.wl-cursor-values').textContent.includes('SYNC_TEST: 8')")
+            page.wait_for_function("!charts[1].plot.over.querySelector('.wl-cursor-values').hidden && Math.abs(Number(charts[1].plot.over.querySelector('.wl-cursor-values').textContent.split('SYNC_TEST: ')[1])-8)<0.05")
             page.locator('label[for=sync-values-toggle]').click()
             page.wait_for_function("charts[1].plot.over.querySelector('.wl-cursor-values').hidden")
             page.evaluate("deleteParameter(charts[1].id,'all',false)")
@@ -103,6 +103,13 @@ def main():
             page.evaluate("setChartXRange(charts[0],{min:2,max:6})")
             page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6")
             page.wait_for_function("document.querySelector('.chart-container .readout-value').textContent===Number(charts[0].data.values[0][20]).toLocaleString('en-US',{maximumSignificantDigits:7})")
+            page.evaluate("""async () => {
+                const original=fetchBinaryChartData;const c=charts[1];
+                try{fetchBinaryChartData=async(name,start,end)=>{if(start!==2||end!==6)throw Error('Wrong requested viewport');return {time:Float64Array.from([2,4,6]),value:Float64Array.from([2,4,6])};};await updateChart(c.id,'NEW-VIEW',false);}
+                finally{fetchBinaryChartData=original;}
+            }""")
+            assert page.evaluate("charts[1].plot.scales.x.min===2 && charts[1].plot.scales.x.max===6 && charts[1].parameters.includes('NEW-VIEW')")
+            page.evaluate("deleteParameter(charts[1].id,'all',false)")
             for mode in ['overlay','dual','normalized']:
                 page.evaluate("(mode)=>document.querySelector('.chart-container [data-mode='+mode+']').click()",mode)
                 page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6 && Number.isFinite(charts[0].plot.scales.y.min) && charts[0].plot.series[1].idxs[1]>charts[0].plot.series[1].idxs[0]")

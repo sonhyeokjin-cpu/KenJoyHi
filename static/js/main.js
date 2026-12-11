@@ -3086,7 +3086,7 @@ async function updateChartImpl(chartId, parameter) {
         // Read only the active viewport when other populated charts already exist.
         const generation=channelCacheGeneration;
         if(existingRange){
-            chart.initialScale=await getGlobalChartRange()||existingRange;
+            chart.initialScale=chart.initialScale||await getGlobalChartRange()||existingRange;
             if(generation!==channelCacheGeneration||!charts.includes(chart))return;
             const active=charts.filter(c=>c!==chart&&c.parameters.length).map(c=>undoScale(c.plot?.scales?.x)).find(Boolean)||existingRange;
             await updateChartData(chartId,chart.parameters,active.min,active.max,true);
@@ -3099,7 +3099,7 @@ async function updateChartImpl(chartId, parameter) {
                 const initialScale=await getGlobalChartRange(dataRange)||dataRange;
                 if(generation!==channelCacheGeneration||!charts.includes(chart))return;
                 chart.initialScale=initialScale;chart.lastZoom=initialScale;
-                chart.rawDataByParameter.set(parameter,{data:normalizeTimeSeries(data),loadedRange:initialScale});
+                chart.rawDataByParameter.set(parameter,{data:normalizeTimeSeries(data),loadedRange:dataRange});
                 await updateChartData(chartId,chart.parameters,initialScale.min,initialScale.max,true);
                 setChartXRange(chart,initialScale);
             }
@@ -6807,7 +6807,7 @@ async function buildRawChartExportModel(){
   let data=requests.get(key);
   if(!data){data=await fetchBinaryChartData(series.parameter,panel.x.min,panel.x.max);requests.set(key,data);}
   if(generation!==channelCacheGeneration)throw Error('Dataset changed during export');
-  if(!data?.time)throw Error('Raw samples unavailable for '+series.parameter);
+  if(!data?.time||!data.value||data.time.length!==data.value.length)throw Error('Raw samples unavailable for '+series.parameter);
   const start=sampleTimeBound(data.time,panel.x.min),end=sampleTimeBound(data.time,panel.x.max,true);
   count+=end-start;if(count>MAX_POINTS)throw Error('Raw HTML exceeds 5 million exported samples. Export a shorter interval or choose compact HTML.');
   let lo=Infinity,hi=-Infinity;

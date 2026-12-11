@@ -305,3 +305,17 @@ def test_offline_mbtiles_tms_and_rgb(tmp_path):
     finally:
         maps.clear()
         maps._temp.cleanup()
+
+
+def test_additional_replay_metrics_raw_and_pose_independent():
+    p=payload()
+    p['channels']['metric_1']=dict(name='speed',unit='raw')
+    p['channels']['metric_8']=dict(name='rpm',unit='raw')
+    baseline=replay_payload(Source(),payload())
+    actual=replay_payload(Source(),p)
+    assert actual['values']['metric_1']==[100.]*len(actual['time'])
+    assert actual['values']['metric_8']==[112.]*len(actual['time'])
+    assert actual['valid']==baseline['valid']
+    assert actual['values']['speed']==baseline['values']['speed']
+    p['channels']['metric_9']=dict(name='rpm',unit='raw')
+    with pytest.raises(ValueError):replay_payload(Source(),p)

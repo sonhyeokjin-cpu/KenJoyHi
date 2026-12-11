@@ -900,8 +900,8 @@ function composeVideo(r){
   ctx.fillStyle='#e5eff5';ctx.font='600 '+13*k+'px Segoe UI';ctx.fillText(v.dataset.camera.toUpperCase(),x+8*k,y+18*k);
  }
 }
-function finishRecording(){const r=recording;if(!r)return;recording=null;if(r.rec.state!=='inactive')r.rec.stop();$('wr-record').textContent='● Save video';}
-const qualitySelect=document.createElement('select');qualitySelect.id='wr-record-quality';qualitySelect.setAttribute('aria-label','Video quality');qualitySelect.title='1080p / 12 Mbps or 4K / 32 Mbps, 30 fps target';qualitySelect.innerHTML='<option value="hd">1080p HD</option><option value="4k">4K UHD</option>';$('wr-record').before(qualitySelect);
+function finishRecording(){const r=recording;if(!r)return;recording=null;if(r.rec.state!=='inactive')r.rec.stop();$('wr-record').textContent='● Save video';$('wr-record-quality').disabled=false;}
+const qualitySelect=document.createElement('select');qualitySelect.id='wr-record-quality';qualitySelect.setAttribute('aria-label','Video quality');qualitySelect.title='1080p / 12 Mbps or 4K / 32 Mbps, 30 fps target. Actual frame rate and bitrate depend on browser and hardware.';qualitySelect.innerHTML='<option value="hd">1080p HD</option><option value="4k">4K UHD</option>';$('wr-record').before(qualitySelect);
 $('wr-record').onclick=()=>{
  if(recording){finishRecording();return;}
  if(!data||typeof MediaRecorder==='undefined'||!HTMLCanvasElement.prototype.captureStream){setStatus('이 브라우저는 영상 저장을 지원하지 않습니다. Edge / Chrome을 사용하세요.');return;}
@@ -913,8 +913,8 @@ $('wr-record').onclick=()=>{
  rec.ondataavailable=e=>{if(e.data.size){r.chunks.push(e.data);r.bytes+=e.data.size;}if(r.bytes>=512*1024**2&&recording===r){finishRecording();setStatus('영상 메모리 한도 · 현재까지 저장');}};
  rec.onerror=e=>{r.error=true;if(recording===r)finishRecording();setStatus(e.error?.message||'영상 인코딩 실패');};
  rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(r.error||!r.bytes){if(!r.error)setStatus('저장된 영상 프레임이 없습니다.');return;}const type=rec.mimeType||'video/webm',blob=new Blob(r.chunks,{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='WaveLab_Replay_'+new Date().toISOString().replace(/[:.]/g,'-')+(type.includes('mp4')?'.mp4':'.webm');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);setStatus('영상 다운로드 · '+(blob.size/1048576).toFixed(1)+' MiB · '+type.split(';')[0]);};
- try{composeVideo(r);rec.start(1000);$('wr-record').textContent='■ Stop / Save';if(!playing)$('wr-play').click();}
- catch(e){recording=null;stream.getTracks().forEach(t=>t.stop());$('wr-record').textContent='● Save video';setStatus(e.message);}
+ try{composeVideo(r);rec.start(1000);$('wr-record-quality').disabled=true;$('wr-record').textContent='■ Stop / Save';if(!playing)$('wr-play').click();}
+ catch(e){recording=null;stream.getTracks().forEach(t=>t.stop());$('wr-record').textContent='● Save video';$('wr-record-quality').disabled=false;setStatus(e.message);}
 };
 function replayClock(seconds){const irig=typeof formatLogTime==='function'&&typeof sourceClockStart!=='undefined'?formatLogTime(seconds,true,sourceClockStart):'IRIG unavailable';return seconds.toFixed(3)+' s · '+irig;}
 function draw(){
