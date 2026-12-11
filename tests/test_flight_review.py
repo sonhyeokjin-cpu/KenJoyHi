@@ -118,9 +118,11 @@ class FlightReview(unittest.TestCase):
             archive=get('job/'+job+'/archive').json
             self.assertEqual(archive['total'],2)
             self.assertEqual(len(archive['rows']),2)
-            self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],confirmed=True)).status_code,200)
+            self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],prefix='HOVER',confirmed=True)).status_code,200)
+            self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],prefix='HOVER-',confirmed=True)).status_code,200)
+            self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],prefix=' ',confirmed=True)).status_code,400)
             with closing(sqlite3.connect(path)) as conn:
-                self.assertEqual(conn.execute('SELECT COUNT(*) FROM time_segments').fetchone()[0],1)
+                self.assertEqual(conn.execute('SELECT name FROM time_segments ORDER BY id').fetchall(),[('HOVER-001',),('HOVER-002',)])
             e[0]=2
             self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],confirmed=True)).status_code,400)
 

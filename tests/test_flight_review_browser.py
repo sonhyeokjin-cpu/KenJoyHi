@@ -141,13 +141,15 @@ def main():
             sort.select_option('evidence')
             assert page.locator('#fr-result input[data-fr-evidence]').first.get_attribute('data-fr-evidence')=='P1-2'
             page.locator('#fr-result input[aria-label="P1-1 선택"]').check()
+            page.locator('#fr-log-prefix').fill('HOVER')
+            assert 'HOVER-001' in page.locator('#fr-log-example').inner_text()
             page.locator('#fr-logs').click()
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('Time Log 등록 완료')")
             page.locator('#fr-ai').click()
             page.wait_for_function("document.getElementById('fr-result').textContent.includes('시험점 후보입니다.')")
             assert [b['stage'] for path,b in requests if path=='ai/flight-review']==['extract','plan','report']
             assert any(path.endswith('/tool') and b['action']=='statistics' for path,b in requests)
-            assert any(path.endswith('/logs') and b['ids']==['P1-1'] for path,b in requests)
+            assert any(path.endswith('/logs') and b['ids']==['P1-1'] and b['prefix']=='HOVER' for path,b in requests)
             page.locator('[data-fr-step=builder]').click()
             page.get_by_label('시험점 설명',exact=True).fill('Edited point')
             page.locator('[data-fr-step=results]').click()

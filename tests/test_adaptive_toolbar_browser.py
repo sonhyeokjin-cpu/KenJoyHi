@@ -52,6 +52,24 @@ def main():
             page.get_by_label('Search commands').fill('Flight Timeline')
             page.locator('.wl-palette-list').get_by_role('button',name='Flight Timeline',exact=False).first.click()
             assert page.locator('#wl-timeline').is_visible()
+            # Favorites retain original command state and live immediately after AI.
+            page.locator('#wl-group-flight').click()
+            page.locator('.wl-command-menu [data-wl-favorite=compare]').click()
+            assert page.locator('#wl-favorites [data-wl-command=compare]').count()==1
+            assert page.evaluate("document.querySelector('#wl-favorites').previousElementSibling.querySelector('#ai-analysis-btn')!==null")
+            assert page.evaluate("JSON.parse(localStorage.getItem('wavelab-toolbar-favorites-v1')).includes('compare')")
+            page.locator('.wl-command-menu [data-wl-favorite=compare]').click()
+            assert page.locator('#wl-favorites').is_hidden()
+            page.keyboard.press('Escape')
+            # The timeline uses only stored logs, even with many review candidates.
+            page.evaluate("""() => {
+                timeSegments=[{id:7,name:'FT-001',start:1,end:2,color:'#159b72'}];
+                globalChartRange={min:0,max:10};
+                WaveLabReviewEvidence.rows=()=>[{id:'P1-1',label:'unsaved',start:1,end:2}];
+                WaveLabAdaptive.renderTimeline();
+            }""")
+            assert page.locator('#wl-timeline-items button').count()==1
+            assert page.locator('#wl-timeline-items').inner_text().startswith('FT-001')
             # Move the actual controls to the child, change a toggle, and dock again.
             before=page.locator('.main-content').bounding_box()['width']
             with page.expect_popup() as opened:

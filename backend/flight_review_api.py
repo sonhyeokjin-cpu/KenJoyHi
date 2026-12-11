@@ -299,18 +299,42 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
                 raise ValueError('Select 1–500 valid evidence IDs')
             padding=core.number(p.get('padding_s',0),'padding',0,3600)
             from .undo import log_receipt
+            prefix=p.get('prefix','FT')
+            if not isinstance(prefix,str) or not prefix.strip().rstrip('-') or len(prefix.strip())>80 or any(ord(ch)<32 for ch in prefix):
+                raise ValueError('Enter a Log prefix (1–80 characters).')
+            prefix=prefix.strip().rstrip('-').rstrip()
+            if not prefix:raise ValueError('Enter a Log prefix.')
             rows=[]
             for i in dict.fromkeys(ids):
                 r=index[i];a=max(result['range'][0],r['start']-padding);b=min(result['range'][1],r['end']+padding)
                 if a>=b:raise ValueError('Use positive padding for a single-sample event')
-                rows.append((f"FT {i} {r['label']}",a,b,'#d28b31' if 'kind' in r else '#159b72',None))
+                rows.append((a,b,i,'#d28b31' if 'kind' in r else '#159b72'))
+            rows.sort(key=lambda row:(row[0],row[1],row[2]))
             with closing(sqlite3.connect(db_path)) as conn,conn:
                 conn.execute('BEGIN IMMEDIATE');saved=[]
                 conn.execute("CREATE TABLE IF NOT EXISTS time_segments (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,start REAL NOT NULL,end REAL NOT NULL,color TEXT NOT NULL DEFAULT '#808080',chart_ids TEXT)")
                 cols={r[1] for r in conn.execute('PRAGMA table_info(time_segments)')}
                 if 'color' not in cols:conn.execute("ALTER TABLE time_segments ADD COLUMN color TEXT NOT NULL DEFAULT '#808080'")
                 if 'chart_ids' not in cols:conn.execute('ALTER TABLE time_segments ADD COLUMN chart_ids TEXT')
-                for row in rows:
+                # Allocate sequences inside the write transaction; repeated batches
+                # continue after the largest existing suffix for this prefix.
+                import re
+                pattern=re.compile(re.escape(prefix)+r'-(\d+)
+                    saved.append((ident,*row))
+                receipt=log_receipt(conn,'created_logs',saved)
+            with lock:state['signature']=signature()
+            return jsonify(success=True,count=len(saved),undo_token=receipt)
+        except (ValueError,TypeError,KeyError) as e:return jsonify(error=str(e)),400
+        finally:workflow_lock.release()
+    app.register_blueprint(bp)
+,re.IGNORECASE)
+                seq=0
+                for (name,) in conn.execute('SELECT name FROM time_segments'):
+                    match=pattern.fullmatch(name)
+                    if match and len(match.group(1))<=12:seq=max(seq,int(match.group(1)))
+                for a,b,_,color in rows:
+                    seq+=1
+                    row=(f'{prefix}-{seq:03d}',a,b,color,None)
                     ident=conn.execute('INSERT INTO time_segments(name,start,end,color,chart_ids) VALUES(?,?,?,?,?)',row).lastrowid
                     saved.append((ident,*row))
                 receipt=log_receipt(conn,'created_logs',saved)
