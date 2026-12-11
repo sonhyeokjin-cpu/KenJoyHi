@@ -753,9 +753,13 @@ function refreshReportSnapshot(){
 }
 // Keep an immutable reference to the last validated loaded dataset; no API calls
 // are made by the resulting offline report. Re-export after loading a new range.
-root.WaveLabReplayReport={snapshot(bounds){
+function reportData(bounds){
  const s=data&&scene?{data,scene,generation:replayReportSnapshot?.generation}:replayReportSnapshot;
  if(!s||s.generation!==channelCacheGeneration||!bounds||s.data.range[0]>bounds.min+1e-6||s.data.range[1]<bounds.max-1e-6)return null;
+ return s;
+}
+root.WaveLabReplayReport={available:bounds=>!!reportData(bounds),snapshot(bounds){
+ const s=reportData(bounds);if(!s)return null;
  const d=s.data,sc=s.scene,model=aircraftFor($('wr-aircraft').value),indices=[];
  for(let i=0;i<d.time.length;i++)if(d.time[i]>=bounds.min-1e-6&&d.time[i]<=bounds.max+1e-6)indices.push(i);
  if(indices.length<2||!indices.some(i=>d.valid[i]&&sc.points[i]))return null;

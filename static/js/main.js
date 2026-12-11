@@ -6919,7 +6919,7 @@ function initReportReplay(model,update){
  const d=Math.PI/180,sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],norm=a=>{const l=Math.hypot(...a)||1;return a.map(v=>v/l);};
  const finite=f=>f.p&&f.p.every(Number.isFinite)&&f.att.every(Number.isFinite);
  function draw(){
-  const k=Number(slider.value),f=frames[k];out.textContent=f.t.toFixed(3)+' s';update(f.t);
+  const k=Number(slider.value),f=frames[k];let clock='';if(Number.isFinite(data.irig)){const x=data.irig+f.t,day=Math.floor(x/86400),sec=((x%86400)+86400)%86400;clock=' · '+String(day).padStart(3,'0')+':'+String(Math.floor(sec/3600)).padStart(2,'0')+':'+String(Math.floor(sec%3600/60)).padStart(2,'0')+':'+(sec%60).toFixed(3).padStart(6,'0');}out.textContent=f.t.toFixed(3)+' s'+clock;update(f.t);
   ctx.fillStyle='#223b50';ctx.fillRect(0,0,W,H);
   if(!finite(f)){ctx.fillStyle='#e8c99a';ctx.font='18px sans-serif';ctx.fillText('동기화 유효 데이터 없음',25,40);return;}
   const [roll,pitch,yaw]=f.att.map(x=>x*d),cr=Math.cos(roll),sr=Math.sin(roll),cp=Math.cos(pitch),sp=Math.sin(pitch),ch=Math.cos(yaw),sh=Math.sin(yaw);
@@ -6930,7 +6930,7 @@ function initReportReplay(model,update){
   // Bounded past and future trajectory, with explicit discontinuities.
   const stride=Math.max(1,Math.ceil(frames.length/1800));ctx.lineWidth=2;let prev=null,prevIndex=0;
   for(let i=0;i<frames.length;i++){const a=frames[i];if(a.gap||!a.p)prev=null;if(i%stride&&i!==k&&i!==frames.length-1)continue;const p=a.p?proj(a.p):null;if(prev&&p){ctx.strokeStyle=i<=k?'#f68b76':'#80c3e2';ctx.beginPath();ctx.moveTo(prev[0],prev[1]);ctx.lineTo(p[0],p[1]);ctx.stroke();}prev=p;prevIndex=i;}
-  const faces=[];for(const face of data.faces){const points=face.p.map(world),p=points.map(proj);if(p.some(x=>!x))continue;const n=norm(cross(sub(points[1],points[0]),sub(points[2],points[0]))),light=.6+.4*Math.abs(dot(n,norm([.5,-.4,1])));faces.push({p,z:p.reduce((s,q)=>s+q[2],0)/3,c:'rgb('+face.c.map(x=>Math.round(x*light)).join(',')+')'});}
+  const faces=[];const sun=norm([.5,-.4,1]),worldCache=new Map();const transform=p=>{const key=p.join(',');let q=worldCache.get(key);if(!q){q=world(p);worldCache.set(key,q);}return q;};for(const face of data.faces){const points=face.p.map(transform),p=points.map(proj);if(p.some(x=>!x))continue;const n=norm(cross(sub(points[1],points[0]),sub(points[2],points[0]))),light=.6+.4*Math.abs(dot(n,sun));faces.push({p,z:p.reduce((s,q)=>s+q[2],0)/3,c:'rgb('+face.c.map(x=>Math.round(x*light)).join(',')+')'});}
   faces.sort((a,b)=>b.z-a.z);for(const face of faces){ctx.beginPath();face.p.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=face.c;ctx.fill();}
   const center=proj(f.p);if(center){ctx.fillStyle='#f36d62';ctx.beginPath();ctx.arc(center[0],center[1],3,0,Math.PI*2);ctx.fill();}
   ctx.font='13px Segoe UI,sans-serif';ctx.fillStyle='#e3edf4';ctx.fillText('Roll '+f.att[0].toFixed(1)+'°   Pitch '+f.att[1].toFixed(1)+'°   Yaw '+f.att[2].toFixed(1)+'°',18,25);
@@ -6962,7 +6962,7 @@ function openChartExport(){
  const option=document.createElement('label'),include=document.createElement('input');include.type='checkbox';option.style.cssText='display:flex;align-items:center;gap:8px;margin:10px 0';option.append(include,document.createTextNode('HTML에 3D Flight Replay 포함 (현재 범위의 필수 채널을 Replay에서 먼저 불러오기)'));dlg.append(option);
  const getBounds=model=>({min:Math.max(...model.panels.map(p=>p.x.min)),max:Math.min(...model.panels.map(p=>p.x.max))});
  function attachReplay(model){if(include.checked){const b=getBounds(model);if(!(b.max>b.min))throw Error('공통 시간 구간이 없습니다.');const replay=globalThis.WaveLabReplayReport?.snapshot(b);if(!replay)throw Error('현재 구간의 Flight Replay 필수 채널을 먼저 매핑하고 불러오세요.');model.replay=replay;}return model;}
- try{const b=getBounds(buildChartExportModel());include.disabled=!(b.max>b.min&&globalThis.WaveLabReplayReport?.snapshot(b));}catch{include.disabled=true;}
+ try{const b=getBounds(buildChartExportModel());include.disabled=!(b.max>b.min&&globalThis.WaveLabReplayReport?.available(b));}catch{include.disabled=true;}
  for(const [name,run] of [['PNG · full chart capture',captureFullPlotPng],['SVG · scalable vector',()=>downloadChartFile(exportAllSvg(buildChartExportModel()),'image/svg+xml','svg')],['HTML · offline zoom / pan',()=>downloadChartFile(exportStandaloneHtml(attachReplay(buildChartExportModel())),'text/html','html')],['HTML · raw samples / detailed zoom',async()=>downloadChartFile(exportStandaloneHtml(attachReplay(await buildRawChartExportModel())),'text/html','html')]]){
   const b=document.createElement('button');b.type='button';b.className='btn';b.style.cssText='display:block;width:100%;margin:8px 0;text-align:left;padding:12px';b.textContent=name;b.onclick=async()=>{b.disabled=true;try{await run();showNotification('Chart export requested');}catch(e){showNotification(e.message,'error');}finally{b.disabled=false;}};dlg.append(b);
  }
