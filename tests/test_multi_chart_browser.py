@@ -44,6 +44,32 @@ def main():
             }""")
             page.wait_for_function("charts[0].plot.series.length===11 && charts[0].plot.data[10].length===100")
             assert page.evaluate("charts[0].data.values.length===10")
+            # Copy Chart is scoped to the context-clicked tile. Freeze values before
+            # cursor-out, default to no values, and place an optional list below it.
+            page.wait_for_function("document.querySelector('.chart-container .readout-value').textContent==='100'")
+            page.evaluate("""() => {
+                const c=charts[0],tip=c.plot.over.querySelector('.wl-cursor-values');
+                tip.hidden=false;tip.textContent='Time : 1.25\\nLONG_PARAMETER_NAME_FOR_WRAP_0: 123.5';
+                showContextMenu({clientX:300,clientY:250},c.id);
+                tip.hidden=true;tip.textContent='changed after context click';
+            }""")
+            page.locator('#chart-context-menu').get_by_text('Copy Chart…',exact=True).click()
+            copy_dialog=page.locator('.chart-control-dialog').filter(has_text='Copy Chart')
+            assert copy_dialog.get_by_label('Include data values').is_checked() is False
+            copy_dialog.get_by_label('Include data values').check()
+            copy_dialog.get_by_role('button',name='Cancel').click()
+            assert page.evaluate("""async () => {
+                const c=charts[0],tile=document.getElementById(c.id),before=tile.className;
+                const rows=['Time : 1.25','A & B < 10: 123.5'];
+                const plain=await createImageBitmap(await copyChartPng(c));
+                const values=await createImageBitmap(await copyChartPng(c,rows));
+                const svg=copyChartSvg(c,rows),doc=new DOMParser().parseFromString(svg,'image/svg+xml');
+                const ok=plain.width===values.width && values.height>plain.height && tile.className===before &&
+                    !doc.querySelector('parsererror') && doc.documentElement.textContent.includes('A & B < 10: 123.5') &&
+                    doc.documentElement.textContent.includes('LONG_PARAMETER_NAME_FOR_WRAP_0');
+                plain.close();values.close();return ok;
+            }""")
+
             assert page.locator('.chart-container').first.locator('.readout-chip').count()==10
             page.wait_for_function("document.querySelector('.chart-container .readout-value').textContent==='100'")
             assert page.evaluate("valueAtSyncTime({time:[0,2,4],value:[10,20,null]},1,'linear')===15 && valueAtSyncTime({time:[0,2,4],value:[10,20,null]},3,'linear')===null && valueAtSyncTime({time:[0,2],value:[10,20]},-1,'nearest')===null")
