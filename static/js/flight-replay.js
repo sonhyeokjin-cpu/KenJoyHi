@@ -742,10 +742,33 @@ function syncOpacity(){const wire=$('wr-wire').checked,painted=$('wr-surface').v
 function modelChanged(){syncOpacity();saveVisual();draw();}
 const surionInput=document.createElement('input');surionInput.type='file';surionInput.accept='.json';surionInput.hidden=true;
 const surionLoad=document.createElement('button');surionLoad.type='button';surionLoad.textContent='Load Surion';surionLoad.title='수리온 WaveLab JSON 모델 불러오기';$('wr-aircraft').after(surionLoad,surionInput);
-function activateSurion(asset,select=false){installSurion(asset);$('wr-aircraft').querySelector('[value=surion]').disabled=false;if(select){$('wr-aircraft').value='surion';modelChanged();}else{try{if(JSON.parse(root.localStorage.getItem(visualKey)||'{}').model==='surion')$('wr-aircraft').value='surion';}catch{}}surionLoad.title='수리온 모델 다시 불러오기';}
+const surionOption=$('wr-aircraft').querySelector('[value=surion]');
+const surionAssetURL=new URL('../models/kuh1_surion_wavelab.json',document.currentScript?.src||new URL('static/js/flight-replay.js',document.baseURI));
+surionAssetURL.searchParams.set('v','20261211-bundled');
+function activateSurion(asset,select=false){installSurion(asset);surionOption.disabled=false;surionOption.textContent='회전익(수리온)';surionOption.title='내장 모델 · FRD / 기하학 중심';if(select){$('wr-aircraft').value='surion';modelChanged();}else{try{if(JSON.parse(root.localStorage.getItem(visualKey)||'{}').model==='surion')$('wr-aircraft').value='surion';}catch{}}surionLoad.hidden=true;surionLoad.title='수리온 모델 다시 불러오기';}
 surionLoad.onclick=()=>surionInput.click();
-surionInput.onchange=async()=>{try{const file=surionInput.files[0];if(!file)return;if(file.size>2*1024*1024)throw Error('모델 파일 크기 초과');activateSurion(JSON.parse(await file.text()),true);setStatus('수리온 모델 · FRD / 기하학 중심 / 제공 색상');}catch(e){setStatus(e.message);}finally{surionInput.value='';}};
-fetch('/static/models/kuh1_surion_wavelab.json',{cache:'force-cache'}).then(r=>r.ok?r.json():null).then(a=>{if(a&&!AIRCRAFT.surion){activateSurion(a);if(dialog.open)draw();}}).catch(()=>{});
+surionInput.onchange=async()=>{try{const file=surionInput.files[0];if(!file)return;if(file.size>2*1024*1024)throw Error('모델 파일 크기 초과');activateSurion(JSON.parse((await file.text()).replace(/^\uFEFF/,'')),true);setStatus('수리온 모델 · FRD / 기하학 중심 / 제공 색상');}catch(e){setStatus(e.message);}finally{surionInput.value='';}};
+let surionLoadPromise=null;
+function loadBundledSurion(){
+ if(AIRCRAFT.surion)return Promise.resolve(true);
+ if(surionLoadPromise)return surionLoadPromise;
+ surionLoadPromise=(async()=>{try{
+  const response=await fetch(surionAssetURL.href,{cache:'no-cache'});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const bundled=await response.json();
+  if(!AIRCRAFT.surion)activateSurion(bundled);
+  if(dialog.open)draw();
+  return true;
+ }catch(e){
+  if(AIRCRAFT.surion)return true;
+  surionOption.title='내장 모델 불러오기 실패: '+e.message;
+  surionLoad.hidden=false;surionLoad.title='내장 모델 불러오기 실패: '+e.message+' · JSON 직접 선택';
+  console.warn('WaveLab Surion model:',e.message);
+  return false;
+ }finally{surionLoadPromise=null;}})();
+ return surionLoadPromise;
+}
+void loadBundledSurion();
 let replayReportSnapshot=null,visualRotorPhases=[];
 function refreshReportSnapshot(){
  if(!data||!scene)return;
@@ -1023,6 +1046,7 @@ function clear(){stop();if(typeof setReplayPlayhead==='function')setReplayPlayhe
 function currentRange(){if(typeof currentTimeLogRange==='function'&&typeof charts!=='undefined')return currentTimeLogRange(charts,(typeof selectedCharts!=='undefined'&&selectedCharts.length===1)?selectedCharts[0]:typeof selectedChart!=='undefined'?(selectedChart?.id??selectedChart):null,typeof globalChartRange!=='undefined'?globalChartRange:null);return null;}
 function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간: '+replayClock(range.min)+' ~ '+replayClock(range.max):'차트에 파라미터를 표시한 후 구간을 선택하세요.';}
 launch.onclick=async()=>{
+ void loadBundledSurion();
  if(dialog.open){if(replayWindow){replayWindow.focus();if((globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=replay].active'))(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]').click();}return;}closeDisplayOptions();$('wr-metrics').hidden=false;$('wr-metrics-toggle').setAttribute('aria-pressed','true');follow=true;quarterOverview=false;$('wr-full-path').setAttribute('aria-pressed','false');$('wr-follow').setAttribute('aria-pressed','true');controller?.abort();channelSet=null;descriptions=new Map();closePicker();refreshMatches();lockMapping(false);clear();range=currentRange();describeRange();if((globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=replay].active')){dialog.classList.add('wr-full');$('wr-maximize').setAttribute('aria-pressed','true');$('wr-maximize').textContent='▣ Restore';}dialog.showModal();draw();setStatus('DB 채널 확인 중…');if(typeof refreshTimeSegments==='function')refreshTimeSegments();$('wr-load').disabled=true;
  const version=++loadVersion;controller=new AbortController();
  try{const r=await json('/api/flight-replay/channels',{signal:controller.signal});if(version!==loadVersion)return;channels=r.channels;descriptions=new Map(Object.entries(r.descriptions||{}));channelSet=new Set(channels);epoch=r.epoch;token=r.token;list.replaceChildren();refreshMatches();$('wr-load').disabled=false;refreshColorControls();setStatus(range?'파라미터와 저장 단위를 지정하세요.':'현재 차트 구간을 먼저 선택하세요.');}catch(e){if(version===loadVersion)setStatus(e.message);}

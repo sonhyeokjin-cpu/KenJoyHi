@@ -21,7 +21,8 @@ assert.equal(rotorPhases({time:[0,1,2,3],valid:[true,true,false,true],values:{rp
 assert.equal(rotorPhases({time:[0,1],valid:[true,true],values:{rpm:[0,0]}})[1],0);
 assert.throws(()=>installSurion({format:'wavelab-surion-v1'}));
 const assetPath=require('node:path').join(__dirname,'../static/models/kuh1_surion_wavelab.json');
-if(require('node:fs').existsSync(assetPath)){
+assert(require('node:fs').existsSync(assetPath),'Bundled Surion mesh must exist');
+{
  const asset=JSON.parse(require('node:fs').readFileSync(assetPath,'utf8')),surion=installSurion(asset);
  assert.equal(surion.faces.length,6424);assert.equal(surion.sourceVertexCount,3478);assert(surion.ghostComponents.length>8);assert(surion.materialColors);
 }
