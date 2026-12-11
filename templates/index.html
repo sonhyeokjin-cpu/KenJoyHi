@@ -1258,7 +1258,7 @@
 
             <section id="code-workspace" hidden aria-label="Code Plotting workspace">
                 <div class="cp-toolbar">
-                    <button id="cp-run">▶ Run Plot</button><button id="cp-ai-agent" type="button">✦ AI Agent</button><button id="cp-stop" disabled>■ Stop</button>
+                    <button id="cp-return-2d" type="button">← 2D Plotting</button><button id="cp-run">▶ Run Plot</button><button id="cp-ai-agent" type="button">✦ AI Agent</button><button id="cp-stop" disabled>■ Stop</button>
                     <button id="cp-reset">Reset Example</button><button id="cp-open">Open .py</button>
                     <input id="cp-file" type="file" accept=".py,.txt" hidden style="display:none">
                     <button id="cp-save">Save .py</button>
@@ -1615,7 +1615,7 @@
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/main.js', v='20261211-workspace') }}"></script>
-    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='6') }}"></script>
+    <script src="{{ url_for('static', filename='js/extended-analysis.js', v='20261211-multi') }}"></script>
 
     <!-- Chart Popup Modal -->
     <div id="chart-popup" class="popup" style="display:none;">
@@ -2414,6 +2414,7 @@
     </script>
 
     <!-- Time Log Popup -->
+    <style>#time-segment-popup[data-unified=true] .popup-content{width:min(1050px,95vw);max-width:95vw}#time-segment-popup[data-unified=true] .time-log-body{display:grid;grid-template-columns:minmax(210px,1fr) minmax(340px,1.4fr);gap:16px}.wl-testlog-list{min-width:0;display:flex;flex-direction:column;gap:8px}.wl-testlog-top{display:flex;align-items:center;justify-content:space-between}.wl-testlog-list input{width:100%;box-sizing:border-box;padding:8px}.wl-testlog-rows{max-height:55vh;overflow:auto;display:flex;flex-direction:column;gap:5px}.wl-testlog-row{background:white;border:1px solid #cad6e2;border-radius:5px;text-align:left;padding:8px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}.wl-testlog-row.active{border-color:#1686aa;background:#e9f6fa}.readout-label{font-size:11px;max-width:100%;overflow-wrap:anywhere}.chart-title{cursor:text}.chart-readout .readout-strip{flex-wrap:wrap}@media(max-width:700px){#time-segment-popup[data-unified=true] .time-log-body{grid-template-columns:1fr}.wl-testlog-rows{max-height:22vh}}</style>
     <div id="time-segment-popup" class="popup" style="display: none;">
         <div class="popup-content time-segment-content" role="dialog" aria-modal="true" aria-labelledby="time-log-title">
             <div class="popup-header">

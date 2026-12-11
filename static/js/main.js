@@ -525,6 +525,8 @@ document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawR
 // DOM labels receive pointer events without moving the chart time coordinate.
 // Both chart detail and Move to Log use the same edit form and undo path.
 function openTimeLogEditor(seg, listDiv=null){
+    return openUnifiedTestLog(seg);
+    /* Legacy editor kept for compatibility with old source anchors. */
     if(undoBlocked()||!seg)return;
     const popup=document.getElementById('time-segment-popup'),form=document.getElementById('time-segment-form');
     if(!listDiv)popup.querySelector('.segment-list')?.remove();
@@ -640,6 +642,7 @@ function drawChartAnnotations(plot, chartId, background) {
         }
     }
     if (!background&&chart.display?.mode!=='normalized') drawReferenceLines(plot,chart,labelRows,px);
+    if(!background)drawAnalysisInterval(plot);
     if (!background && chart.statisticsEnabled && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
         chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
         const stats = chart.statistics.results;
@@ -2451,7 +2454,7 @@ function createChart(restoredId=null) {
 
     // Double-click resets every populated chart to the same global range.
     chartContainer.addEventListener('dblclick', e => {
-        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout,.wl-chart-expand'))return;
+        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout,.wl-chart-expand,.chart-title'))return;
         resetAllChartsToGlobalRange().catch(error => {
             console.error('Unable to reset all chart ranges:', error);
             showNotification('전체 차트 시간축 초기화 실패: ' + error.message, 'error');
@@ -3556,15 +3559,15 @@ async function fetchChartData(parameter, start, end) {
     return new Promise(resolve=>{
         const dlg=document.createElement('dialog');dlg.className='wl-analysis-picker';
         Object.assign(dlg.style,{width:'min(540px,92vw)',maxHeight:'85vh',padding:'20px',border:'1px solid #a8becd',borderRadius:'10px',background:'#fff',color:'#203448',boxShadow:'0 12px 48px #0005'});
-        const chosen=new Set(initial.filter(x=>names.includes(x)).slice(0,n));
+        const multiple=n<0,limit=multiple?10:n;const chosen=new Set(initial.filter(x=>names.includes(x)).slice(0,limit));
         const make=(tag,text)=>{const el=document.createElement(tag);if(text)el.textContent=text;return el;};
         const heading=make('h3',title),info=make('p'),search=make('input'),list=make('div'),actions=make('div'),cancel=make('button','Cancel'),apply=make('button','Analyze');
         search.type='search';search.placeholder='Search parameter name';search.setAttribute('aria-label','Search parameter');Object.assign(search.style,{width:'100%',padding:'8px',marginBottom:'8px'});
         Object.assign(list.style,{height:'min(340px,45vh)',overflow:'auto',border:'1px solid #d7e0e8',borderRadius:'5px',padding:'5px'});
         Object.assign(actions.style,{display:'flex',gap:'8px',justifyContent:'flex-end',marginTop:'12px'});cancel.className='btn';apply.className='btn primary';
-        function status(){info.textContent=(n===2?'Select exactly two · first X, second Y: ':'Select one: ')+[...chosen].join(' / ');apply.disabled=chosen.size!==n;}
-        function render(){list.replaceChildren();const q=search.value.toLowerCase();for(const name of names.filter(x=>x.toLowerCase().includes(q))){const label=make('label'),box=make('input');box.type='checkbox';box.checked=chosen.has(name);Object.assign(label.style,{display:'flex',gap:'8px',padding:'5px',alignItems:'center',overflowWrap:'anywhere'});label.append(box,make('span',name));box.onchange=()=>{if(box.checked){if(n===1)chosen.clear();else if(chosen.size>=n){box.checked=false;return;}chosen.add(name);}else chosen.delete(name);status();if(n===1)render();};list.append(label);}status();}
-        let result=null;cancel.onclick=()=>dlg.close();apply.onclick=()=>{if(chosen.size===n){result=[...chosen];dlg.close();}};dlg.addEventListener('close',()=>{dlg.remove();resolve(result);},{once:true});dlg.addEventListener('keydown',e=>e.stopPropagation());search.oninput=render;actions.append(cancel,apply);dlg.append(heading,info,search,list,actions);document.body.append(dlg);render();dlg.showModal();search.focus();
+        function status(){info.textContent=(multiple?'Select 1–10 channels: ':n===2?'Select exactly two · first X, second Y: ':'Select one: ')+[...chosen].join(' / ');apply.disabled=multiple?chosen.size<1:chosen.size!==n;}
+        function render(){list.replaceChildren();const q=search.value.toLowerCase();for(const name of names.filter(x=>x.toLowerCase().includes(q))){const label=make('label'),box=make('input');box.type='checkbox';box.checked=chosen.has(name);Object.assign(label.style,{display:'flex',gap:'8px',padding:'5px',alignItems:'center',overflowWrap:'anywhere'});label.append(box,make('span',name));box.onchange=()=>{if(box.checked){if(n===1)chosen.clear();else if(chosen.size>=limit){box.checked=false;return;}chosen.add(name);}else chosen.delete(name);status();if(n===1)render();};list.append(label);}status();}
+        let result=null;cancel.onclick=()=>dlg.close();apply.onclick=()=>{if(multiple?chosen.size>0:chosen.size===n){result=[...chosen];dlg.close();}};dlg.addEventListener('close',()=>{dlg.remove();resolve(result);},{once:true});dlg.addEventListener('keydown',e=>e.stopPropagation());search.oninput=render;actions.append(cancel,apply);dlg.append(heading,info,search,list,actions);document.body.append(dlg);render();dlg.showModal();search.focus();
     });
  }
  function analysisChannelNames(){return [...new Set(parameters.map(p=>typeof p==='string'?p:p?.name??p?.parameter).filter(x=>typeof x==='string'&&x))];}
@@ -3572,11 +3575,13 @@ async function fetchChartData(parameter, start, end) {
  function analysisRange(selected=analysisSelected()){const relevant=selected.length?selected:charts.filter(c=>c.parameters.length&&c.plot);const ranges=relevant.map(c=>validTimeRange(c.plot.scales.x.min,c.plot.scales.x.max)).filter(Boolean);if(!ranges.length)return null;return validTimeRange(Math.max(...ranges.map(r=>r.min)),Math.min(...ranges.map(r=>r.max)));}
  async function performFFTAnalysis(chartId) {
     const selected=analysisSelected();if(!selected.length)return;
-    const names=[...new Set(selected.flatMap(c=>c.parameters))],range=analysisRange(selected);
-    if(!range){showNotification('No common visible time range','error');return;}
-    const generation=configGeneration,picked=names.length===1?names:await chooseAnalysisParameters('FFT · Select parameter',1,names);
-    if(generation!==configGeneration||!picked||!analysisChannelNames().includes(picked[0]))return;
-    window.WaveLabExtendedAnalysis?.openFrequency({parameter:picked[0],start:range.min,end:range.max});
+    const generation=configGeneration,names=[...new Set(selected.flatMap(c=>c.parameters))];
+    const picked=names.length===1?names:await chooseAnalysisParameters('FFT / PSD · Select channels',-1,names,names);
+    if(generation!==configGeneration||!picked||!picked.every(n=>analysisChannelNames().includes(n)))return;
+    const range=await requireAnalysisInterval();
+    if(!range||generation!==configGeneration)return;
+    const series=picked.map(name=>({parameter:name,color:selected.flatMap(c=>c.display?.series||[]).find(s=>s.name===name)?.color||baseSeriesColors[names.indexOf(name)%baseSeriesColors.length]}));
+    window.WaveLabExtendedAnalysis?.openFrequency({parameter:series[0].parameter,series,start:range.min,end:range.max});
  }
 
 function simpleFFT(real, imag) {
@@ -4053,9 +4058,9 @@ scatterBtn.addEventListener('click', async () => {
     const direct=selected.length===2&&selected.every(c=>c.parameters.length===1)&&selected[0].parameters[0]!==selected[1].parameters[0];
     const chosen=direct?selected.map(c=>c.parameters[0]):await chooseAnalysisParameters('Scatter · X / Y',2,names,[...new Set(selected.flatMap(c=>c.parameters))]);
     if(generation!==configGeneration||!chosen||!chosen.every(x=>analysisChannelNames().includes(x)))return;
-    const range=analysisRange(selected)||(!selected.length?await getGlobalChartRange():null);
+    const range=await requireAnalysisInterval();
     if(generation!==configGeneration)return;
-    if(!range){showNotification('No available time range','error');return;}
+    if(!range)return;
     closeScatterPopup();
     const requestVersion=++scatterRequestVersion;
     scatterPopup.style.display='flex';document.getElementById('scatterStats').textContent='Loading…';
@@ -4813,6 +4818,7 @@ function extractParameterNamesFromCode(code, availableParams) {
 
 // Time segment 캐시 초기화 함수
 function clearTimeSegmentCache() {
+    clearAnalysisInterval();
     ++segmentRequestVersion;
     timeSegments = [];
     sourceClockStart = null;sourceClockBasis=null;
@@ -6753,3 +6759,74 @@ function pasteToSelectedRow() {
     updateConfigTable();
     showNotification('Row pasted!');
 }
+
+
+// Shared chart presentation and Test Log workspace.
+function normalizeChartLabels(v){return Object.fromEntries(['title','y','right'].map(k=>[k,typeof v?.[k]==='string'?v[k].slice(0,200):'']));}
+function editChartLabels(id){
+ const chart=charts.find(c=>c.id===id);if(!chart||undoBlocked())return;
+ const dlg=makeChartDialog('Chart labels'),form=document.createElement('form'),labels=normalizeChartLabels(chart.labels),inputs={};
+ for(const [key,label] of [['title','Chart title'],['y','Left Y axis / unit'],['right','Right Y axis / unit']]){
+  const row=document.createElement('label'),input=document.createElement('input');row.textContent=label;input.value=labels[key];input.maxLength=200;input.style.width='100%';input.style.margin='5px 0 12px';row.append(input);form.append(row);inputs[key]=input;
+ }
+ const save=document.createElement('button');save.className='btn primary';save.textContent='Apply';form.append(save);form.onsubmit=e=>{e.preventDefault();if(undoBlocked()||!charts.includes(chart))return;rememberChartUndo('Chart labels');chart.labels=normalizeChartLabels(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])));rebuildChartDisplay(chart);updateChartTitle(chart);dlg.close();};dlg.append(form);dlg.showModal();
+}
+function updateCursorValueBox(chart,u,valid,timestamp,footer){
+ if(!u.over)return;let tip=u.over.querySelector('.wl-cursor-values');if(!tip){tip=document.createElement('div');tip.className='wl-cursor-values';tip.style.cssText='position:absolute;pointer-events:none;z-index:4;background:#13283aeb;color:white;border-radius:5px;padding:6px 9px;font:11px sans-serif;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere';u.over.append(tip);}
+ tip.hidden=!valid;if(!valid)return;
+ const rows=[formatCursorTime(u,timestamp)];for(const [i,n] of chart.parameters.entries()){if(chart.display?.series[i]?.hidden)continue;rows.push((isShowDescription?((window.configData||[]).find(r=>r.parameter_name===n)?.description||n):n)+': '+(footer.querySelector('.readout-value[data-index="'+i+'"]')?.textContent||'—'));}
+ tip.textContent=rows.join('\n');tip.style.left=Math.max(0,Math.min(u.over.clientWidth-tip.offsetWidth,(u.cursor.left||0)+14))+'px';tip.style.top=Math.max(0,Math.min(u.over.clientHeight-tip.offsetHeight,(u.cursor.top||0)+12))+'px';
+}
+let unifiedLogId=null;
+function openUnifiedTestLog(record=null){
+ const $=id=>document.getElementById(id),popup=$('time-segment-popup'),form=$('time-segment-form'),body=popup.querySelector('.time-log-body');
+ if(!popup||!form)return;
+ popup.dataset.unified='true';popup.querySelector('.segment-list')?.remove();popup.querySelector('.popup-header h3').textContent='Test Log';popup.style.display='flex';form.style.display='';
+ let list=body.querySelector('.wl-testlog-list');if(!list){
+  list=document.createElement('aside');list.className='wl-testlog-list';list.innerHTML='<div class="wl-testlog-top"><strong>Saved logs</strong><button type="button" class="btn" data-log-new>+ New</button></div><input type="search" placeholder="Search ID / description / condition" aria-label="Search logs"><div class="wl-testlog-rows"></div>';body.prepend(list);
+  list.querySelector('[data-log-new]').onclick=()=>openUnifiedTestLog();list.querySelector('input').oninput=renderUnifiedTestLogs;
+  const tools=document.createElement('div');tools.className='time-log-actions wl-testlog-tools';tools.innerHTML='<button type="button" class="btn" id="testlog-move">Move to Log</button><button type="button" class="btn" id="testlog-delete">Delete Log</button>';form.append(tools);
+ }
+ const r=record&&timeSegments.find(x=>String(x.id)===String(record.id))||null;unifiedLogId=r?.id??null;
+ const range=currentTimeLogRange(charts,selectedChart,globalChartRange);
+ $('segment-name').value=r?.log_id||r?.name||'';$('segment-description').value=r?.description||'';$('segment-condition').value=r?.test_condition||'';
+ $('segment-start').value=r?.start??range?.min??'';$('segment-end').value=r?.end??range?.max??'';$('segment-all-charts').checked=!Array.isArray(r?.chart_ids);setSegmentColor(r?.color||'#808080');updateTimeLogPopupTime();
+ $('log-batch-open').hidden=false;$('log-save-action').textContent=r?'Save Changes':'Save Log';$('testlog-move').disabled=!r;$('testlog-delete').disabled=!r;
+ popup.querySelector('.close-btn').onclick=()=>{popup.style.display='none';unifiedLogId=null;};
+ form.onsubmit=async e=>{
+  e.preventDefault();if(undoBlocked()||!form.reportValidity())return;
+  const start=$('segment-start').value,end=$('segment-end').value;if(!start||!end||!validTimeRange(start,end)){showNotification('Enter a valid time range','error');return;}
+  const scope=$('segment-all-charts').checked?null:(Array.isArray(r?.chart_ids)?r.chart_ids:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id));if(scope&&!scope.length){showNotification('Select chart(s) or all charts','error');return;}
+  const epoch=beginUndoWork();try{const response=await fetch('/api/time_segment'+(r?'/'+encodeURIComponent(r.id):''),{method:r?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('segment-name').value,description:$('segment-description').value,test_condition:$('segment-condition').value,irig_time:r&&Number(start)===Number(r.start)?r.irig_time||$('log-irig-start').value:$('log-irig-start').value,start:Number(start),end:Number(end),color:$('segment-color').value,chart_ids:scope,track_undo:true})});const data=await response.json();if(!response.ok||!data.success)throw Error(data.error||'Save failed');rememberDatabaseUndo(r?'Modify Test Log':'Add Test Log',data,null,epoch);await refreshTimeSegments();openUnifiedTestLog(r||timeSegments.find(x=>String(x.id)===String(data.id)));showNotification('Test Log saved');}catch(error){showNotification(error.message,'error');}finally{endUndoWork();}
+ };
+ $('testlog-delete').onclick=async()=>{if(!r||undoBlocked()||!confirm('Delete '+(r.log_id||r.name)+'?'))return;const epoch=beginUndoWork();try{const response=await fetch('/api/time_segment/'+encodeURIComponent(r.id)+'?track_undo=1',{method:'DELETE'}),data=await response.json();if(!response.ok||!data.success)throw Error(data.error||'Delete failed');rememberDatabaseUndo('Delete Test Log',data,null,epoch);await refreshTimeSegments();openUnifiedTestLog();}catch(e){showNotification(e.message,'error');}finally{endUndoWork();}};
+ $('testlog-move').onclick=async()=>{if(!r||undoBlocked())return;const next=validTimeRange(Number(r.start),Number(r.end));if(!next)return;if(!charts.some(c=>c.parameters.length)){showNotification('Plot a channel before moving to a log','error');return;}popup.style.display='none';if(!document.querySelector('[data-tab=plot].active'))document.querySelector('[data-tab=plot]').click();rememberRangeUndo('Move to Test Log',currentUndoRange(),next);try{await synchronizeChartRange(next);}catch(e){showNotification(e.message,'error');}};
+ renderUnifiedTestLogs();
+}
+function renderUnifiedTestLogs(){
+ const list=document.querySelector('.wl-testlog-list');if(!list)return;
+ const q=list.querySelector('input').value.toLowerCase(),rows=list.querySelector('.wl-testlog-rows');rows.replaceChildren();
+ const matches=timeSegments.filter(r=>[r.log_id,r.name,r.description,r.test_condition].join(' ').toLowerCase().includes(q));
+ for(const r of matches.slice(0,1000)){const b=document.createElement('button');b.type='button';b.className='wl-testlog-row';b.classList.toggle('active',String(r.id)===String(unifiedLogId));const title=document.createElement('strong'),sub=document.createElement('small');title.textContent=r.log_id||r.name;sub.textContent=(r.description||'')+' · '+formatLogTime(r.start,true,sourceClockStart)+' · '+Number(r.start).toFixed(3)+' s';b.append(title,sub);b.onclick=()=>openUnifiedTestLog(r);rows.append(b);}
+ if(!matches.length)rows.textContent='No matching logs';else if(matches.length>1000)rows.append(document.createTextNode('First 1,000 matches — refine search'));
+}
+
+// Two explicit chart clicks define the analysis interval; zoom never changes it.
+let analysisPickedRange=null,analysisFirst=null,analysisPicking=false,analysisRangeResolver=null;
+function updateIntervalButton(){const b=document.getElementById('analysis-interval-btn');if(!b)return;b.textContent=analysisPicking?(analysisFirst===null?'Pick start':'Pick end'):analysisPickedRange?'Interval ✓':'Select Interval';b.setAttribute('aria-pressed',String(analysisPicking));b.title=analysisPickedRange?analysisPickedRange.min.toFixed(6)+' – '+analysisPickedRange.max.toFixed(6)+' s; click to reselect':'Select two chart times';}
+function clearAnalysisInterval(){analysisPickedRange=null;analysisFirst=null;analysisPicking=false;const resolve=analysisRangeResolver;analysisRangeResolver=null;resolve?.(null);updateIntervalButton();}
+function finishInterval(range){analysisPickedRange=range;analysisPicking=false;analysisFirst=null;const resolve=analysisRangeResolver;analysisRangeResolver=null;updateIntervalButton();for(const c of charts)c.plot?.redraw(false,true);resolve?.(range);}
+function startInterval(){if(analysisPicking){finishInterval(null);return false;}if(!charts.some(c=>c.parameters.length&&c.plot)){showNotification('Plot a channel to select two times','error');return false;}analysisPickedRange=null;analysisFirst=null;analysisPicking=true;updateIntervalButton();for(const c of charts)c.plot?.redraw(false,true);showNotification('Click two points on a chart · Esc cancels');return true;}
+function requireAnalysisInterval(){if(analysisPickedRange)return Promise.resolve({...analysisPickedRange});if(analysisPicking)return Promise.resolve(null);if(!startInterval())return Promise.resolve(null);return new Promise(resolve=>analysisRangeResolver=resolve);}
+function drawAnalysisInterval(u){
+ const a=analysisPickedRange?.min??analysisFirst,b=analysisPickedRange?.max;if(!Number.isFinite(a))return;const {left,top,width,height}=u.bbox,ctx=u.ctx;ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();const x=u.valToPos(a,'x',true),y=Number.isFinite(b)?u.valToPos(b,'x',true):null;if(y!==null){ctx.fillStyle='rgba(36,139,176,.12)';ctx.fillRect(x,top,y-x,height);}ctx.strokeStyle='#087e9c';ctx.lineWidth=2;ctx.setLineDash([5,3]);for(const v of [x,y])if(v!==null){ctx.beginPath();ctx.moveTo(v,top);ctx.lineTo(v,top+height);ctx.stroke();}ctx.restore();
+}
+document.addEventListener('DOMContentLoaded',()=>{
+ const $=id=>document.getElementById(id);$('db-test-log').onclick=()=>openUnifiedTestLog();$('db-new-derived').onclick=()=>{if(!parameters.length){showNotification('Open data first','error');return;}document.querySelector('[data-tab=plot]').click();$('new-derived-action')?.click();};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
+ $('plot-code-open').onclick=()=>document.querySelector('[data-tab=code]').click();$('cp-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();
+ $('analysis-interval-btn').onclick=startInterval;$('plot-export-open').onclick=openChartExport;
+ const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
+ area.addEventListener('click',e=>{if(!analysisPicking)return;const over=e.target.closest('.u-over'),chart=charts.find(c=>c.plot?.over===over);if(!chart||!chart.parameters.length)return;e.preventDefault();e.stopImmediatePropagation();const r=over.getBoundingClientRect(),t=chart.plot.posToVal(e.clientX-r.left,'x');if(!Number.isFinite(t))return;if(analysisFirst===null){analysisFirst=t;updateIntervalButton();charts.forEach(c=>c.plot?.redraw(false,true));}else{const range=validTimeRange(Math.min(t,analysisFirst),Math.max(t,analysisFirst));if(range)finishInterval(range);}},true);
+ document.addEventListener('keydown',e=>{if(analysisPicking&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finishInterval(null);}},true);
+ document.addEventListener('wavelab-logs-changed',renderUnifiedTestLogs);
+});

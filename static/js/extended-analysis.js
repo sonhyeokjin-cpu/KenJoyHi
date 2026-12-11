@@ -171,12 +171,13 @@ async function loadPage(v){
 }
 async function navigate(delta){if(cmpBusy||!scan)return;page+=delta;const v=++cmpVersion;cmpBusy=true;cmpControls();try{await loadPage(v);}finally{if(v===cmpVersion){cmpBusy=false;cmpControls();}}}
 $('comparison-prev').onclick=()=>navigate(-1);$('comparison-next').onclick=()=>navigate(1);$('comparison-clear').onclick=()=>{chosen.clear();syncSelection();};
-let freqVersion=0,freqBusy=false,freqSource=null,freqResult=null,freqPlot=null,freqBounds=null,freqObserver=null,freqFitFrame=0,freqFitSize=null;
+let freqResults=[];let freqVersion=0,freqBusy=false,freqSource=null,freqResult=null,freqPlot=null,freqBounds=null,freqObserver=null,freqFitFrame=0,freqFitSize=null;
 function freqStatus(s){$('freq-status').textContent=s;}
 function destroyFrequencyPlot(){if(freqPlot){freqPlot.destroy();freqPlot=null;}$('fft-chart').replaceChildren();}
-function closeFrequency(){freqObserver?.disconnect();freqObserver=null;cancelAnimationFrame(freqFitFrame);freqFitFrame=0;freqFitSize=null;++freqVersion;freqBusy=false;freqSource=null;freqResult=null;freqBounds=null;destroyFrequencyPlot();$('freq-peaks').replaceChildren();}
+function closeFrequency(){freqObserver?.disconnect();freqObserver=null;cancelAnimationFrame(freqFitFrame);freqFitFrame=0;freqFitSize=null;++freqVersion;freqBusy=false;freqSource=null;freqResult=null;freqResults=[];freqBounds=null;destroyFrequencyPlot();$('freq-peaks').replaceChildren();}
 function freqControls(){
  const mode=$('freq-mode').value;
+ $('freq-mode').querySelector('option[value=spectrogram]').disabled=(freqSource?.series?.length||1)>1;
  $('freq-segment').disabled=freqBusy||mode==='fft';
  for(const id of ['freq-mode','freq-window','freq-dc','freq-run'])$(id).disabled=freqBusy;
  for(const id of ['freq-min','freq-max','freq-range','freq-reset'])$(id).disabled=freqBusy||!freqResult;
@@ -193,20 +194,30 @@ function setFrequencyPreferences(p){
 function openFrequency(source){
  if(freqBusy)return;
  if(!Number.isFinite(source.start)||!Number.isFinite(source.end)||source.start>=source.end){alert('Select a valid chart time range.');return;}
- closeFrequency();freqSource=source;$('fft-popup').style.display='flex';$('freq-min').value='0';$('freq-max').value='';if(typeof ResizeObserver==='function'){freqObserver=new ResizeObserver(scheduleFrequencyFit);freqObserver.observe($('fft-chart'));}runFrequency();
+ closeFrequency();freqSource=source;if((source.series?.length||1)>1&&$('freq-mode').value==='spectrogram')$('freq-mode').value='fft';$('fft-popup').style.display='flex';$('freq-min').value='0';$('freq-max').value='';if(typeof ResizeObserver==='function'){freqObserver=new ResizeObserver(scheduleFrequencyFit);freqObserver.observe($('fft-chart'));}runFrequency();
 }
 async function runFrequency(){
  if(freqBusy||!freqSource)return;const v=++freqVersion;freqBusy=true;freqResult=null;freqBounds=null;destroyFrequencyPlot();$('freq-peaks').replaceChildren();freqControls();freqStatus('Analyzing raw samples…');
  try{
-  const data=await api('spectrum',{...freqSource,mode:$('freq-mode').value,window:$('freq-window').value,remove_dc:$('freq-dc').checked,nperseg:Number($('freq-segment').value)});
-  if(v!==freqVersion)return;freqResult=data;freqBounds=[0,data.frequencies.at(-1)];$('freq-min').value='0';$('freq-max').value=String(freqBounds[1]);
-  freqStatus(freqSource.parameter+' · Fs '+data.sampling_frequency.toPrecision(7)+' Hz · Δf '+data.frequency_resolution.toPrecision(5)+' Hz · N '+data.sample_count.toLocaleString()+' · used '+data.used_start.toFixed(6)+'–'+data.used_end.toFixed(6)+' s\n'+data.normalization+(data.truncated?' · LIMIT: first 262,144 samples only; select a shorter interval for full coverage.':'')+(data.mode==='spectrogram'?' · hop '+data.hop+' samples':''));
+  const sources=freqSource.series||[{parameter:freqSource.parameter,color:'#2196f3'}],results=[];
+  for(const channel of sources){
+   const data=await api('spectrum',{parameter:channel.parameter,start:freqSource.start,end:freqSource.end,mode:$('freq-mode').value,window:$('freq-window').value,remove_dc:$('freq-dc').checked,nperseg:Number($('freq-segment').value)});
+   if(v!==freqVersion)return;
+   if(sources.length>1&&data.truncated)throw Error(channel.parameter+': interval exceeds 262,144 samples; choose a shorter interval for complete comparison');
+   results.push({...data,parameter:channel.parameter,color:channel.color});
+  }
+  freqResults=results;freqResult=results[0];freqBounds=[0,frequencyMax()];$('freq-min').value='0';$('freq-max').value=String(freqBounds[1]);
+  freqStatus(results.map(data=>data.parameter+' · Fs '+data.sampling_frequency.toPrecision(7)+' Hz · Δf '+data.frequency_resolution.toPrecision(5)+' Hz · N '+data.sample_count.toLocaleString()+' · used '+data.used_start.toFixed(6)+'–'+data.used_end.toFixed(6)+' s'+(data.truncated?' · LIMIT: first 262,144 samples only':'')).join('\n')+'\n'+freqResult.normalization+(results.length>1?' · Compare only compatible units; native bins preserved.':''));
+
   renderFrequency();
  }catch(e){if(v===freqVersion)freqStatus(e.message);}finally{if(v===freqVersion){freqBusy=false;freqControls();}}
 }
+function frequencyMax(){return Math.max(...(freqResults.length?freqResults:[freqResult]).map(r=>r.frequencies.at(-1)));}
 function spectralRange(){
- const f=freqResult.frequencies,v=freqResult.magnitudes,lo=freqBounds[0],hi=freqBounds[1],log=$('freq-log').checked;
- const x=[],y=[];for(let i=0;i<f.length;i++){if(f[i]<lo||f[i]>hi)continue;x.push(f[i]);y.push(log&&v[i]<=0?null:v[i]);}return [x,y];
+ const lo=freqBounds[0],hi=freqBounds[1],log=$('freq-log').checked,results=freqResults.length?freqResults:[freqResult],bins=new Set();
+ for(const r of results)for(const f of r.frequencies)if(f>=lo&&f<=hi)bins.add(f);
+ const x=[...bins].sort((a,b)=>a-b);if(x.length*results.length>2000000)throw Error('Too many combined frequency bins; narrow the frequency or analysis interval.');
+ const index=new Map(x.map((f,i)=>[f,i]));const ys=results.map(r=>{const y=Array(x.length).fill(null);r.frequencies.forEach((f,i)=>{const j=index.get(f),v=r.magnitudes[i];if(j!==undefined&&Number.isFinite(v)&&(!log||v>0))y[j]=v;});return y;});return [x,...ys];
 }
 function harmonicMarks(u){
  const rpm=Number($('freq-rpm').value),orders=Number($('freq-orders').value);
@@ -219,11 +230,10 @@ function harmonicMarks(u){
 function showPeaks(){
  const el=$('freq-peaks');el.replaceChildren();
  if(freqResult.mode==='spectrogram'){el.textContent='Spectrogram: color indicates PSD in dB re 1 unit²/Hz. No fixed-RPM markers or peak table in this mode.';return;}
- const f=freqResult.frequencies,v=freqResult.magnitudes,p=[];
- for(let i=1;i<f.length-1;i++)if(f[i]>=freqBounds[0]&&f[i]<=freqBounds[1]&&v[i]>v[i-1]&&v[i]>=v[i+1])p.push(i);
- p.sort((a,b)=>v[b]-v[a]);const table=node('table');const head=node('tr');for(const title of ['Peak','Frequency (Hz)',freqResult.mode==='fft'?'Peak amplitude':'PSD (unit²/Hz)'])head.append(node('th','',title));table.append(head);
- p.slice(0,10).forEach((i,j)=>{const tr=node('tr');for(const s of [j+1,f[i].toPrecision(7),v[i].toPrecision(7)])tr.append(node('td','',String(s)));table.append(tr);});
- el.append(table);if(!p.length)el.append(node('div','','No interior local maxima in the selected frequency range.'));
+ const results=freqResults.length?freqResults:[freqResult];const table=node('table'),head=node('tr');for(const title of ['Channel','Peak','Frequency (Hz)',freqResult.mode==='fft'?'Peak amplitude':'PSD (unit²/Hz)'])head.append(node('th','',title));table.append(head);let count=0;
+ for(const r of results){const f=r.frequencies,v=r.magnitudes,p=[];for(let i=1;i<f.length-1;i++)if(f[i]>=freqBounds[0]&&f[i]<=freqBounds[1]&&v[i]>v[i-1]&&v[i]>=v[i+1])p.push(i);p.sort((a,b)=>v[b]-v[a]);p.slice(0,10).forEach((i,j)=>{const tr=node('tr');for(const value of [r.parameter||freqSource.parameter,j+1,f[i].toPrecision(7),v[i].toPrecision(7)])tr.append(node('td','',String(value)));table.append(tr);count++;});}
+ el.append(table);if(!count)el.append(node('div','','No interior local maxima in this range.'));
+
 }
 // The host has a zero flex basis; plot children never determine its height.
 function frequencyContentSize(el){
@@ -276,14 +286,14 @@ function renderFrequency(){
  // Peak table must participate in layout before the first measurement.
  showPeaks();
  if(freqResult.mode==='spectrogram'){fitFrequency();scheduleFrequencyFit();return;}
- const [x,y]=spectralRange();if(x.length<2||!y.some(Number.isFinite)){el.textContent='No plottable bins in this range (log scale excludes zero).';return;}
+ let data;try{data=spectralRange();}catch(e){el.textContent=e.message;return;}const [x,...ys]=data;if(x.length<2||!ys.some(y=>y.some(Number.isFinite))){el.textContent='No plottable bins in this range (log scale excludes zero).';return;}
  const size=frequencyPlotSize(el);
- freqPlot=new uPlot({...size,scales:{x:{time:false},y:{distr:$('freq-log').checked?3:1}},series:[{label:'Hz'},{label:freqResult.mode==='fft'?'Peak amplitude':'PSD',stroke:'#2196f3',width:1}],axes:[{label:'Frequency (Hz)',size:42},{label:freqResult.mode==='fft'?'Amplitude (unit)':'PSD (unit²/Hz)',size:80}],hooks:{draw:[harmonicMarks]}},[x,y],el);
+ freqPlot=new uPlot({...size,scales:{x:{time:false},y:{distr:$('freq-log').checked?3:1}},series:[{label:'Hz'},...(freqResults.length?freqResults:[freqResult]).map(r=>({label:r.parameter||freqSource.parameter,stroke:r.color||'#2196f3',width:1,spanGaps:true}))],axes:[{label:'Frequency (Hz)',size:42},{label:freqResult.mode==='fft'?'Amplitude (unit)':'PSD (unit²/Hz)',size:80}],hooks:{draw:[harmonicMarks]}},data,el);
  freqPlot.setScale('x',{min:freqBounds[0],max:freqBounds[1]});freqFitSize=size;fitFrequency();scheduleFrequencyFit();
 }
 $('freq-run').onclick=runFrequency;$('freq-mode').onchange=freqControls;
-$('freq-range').onclick=()=>{if(!freqResult)return;const a=Number($('freq-min').value),b=Number($('freq-max').value),max=freqResult.frequencies.at(-1);if(!$('freq-min').value||!$('freq-max').value||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>max){alert('Enter 0 ≤ From < To ≤ Nyquist frequency ('+max+' Hz).');return;}freqBounds=[a,b];renderFrequency();};
-$('freq-reset').onclick=()=>{if(freqResult){freqBounds=[0,freqResult.frequencies.at(-1)];$('freq-min').value='0';$('freq-max').value=String(freqBounds[1]);renderFrequency();}};
+$('freq-range').onclick=()=>{if(!freqResult)return;const a=Number($('freq-min').value),b=Number($('freq-max').value),max=frequencyMax();if(!$('freq-min').value||!$('freq-max').value||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>max){alert('Enter 0 ≤ From < To ≤ Nyquist frequency ('+max+' Hz).');return;}freqBounds=[a,b];renderFrequency();};
+$('freq-reset').onclick=()=>{if(freqResult){freqBounds=[0,frequencyMax()];$('freq-min').value='0';$('freq-max').value=String(freqBounds[1]);renderFrequency();}};
 $('freq-log').onchange=()=>renderFrequency();$('freq-rpm').onchange=$('freq-orders').onchange=()=>freqPlot?.redraw();
 let resizeFrame=0;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{
  if($('comparison-popup').style.display==='flex'){for(const p of [...gridPlots,...(overlayPlot?[overlayPlot]:[])])resizeComparisonPlot(p);}
