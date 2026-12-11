@@ -313,7 +313,33 @@ def main():
             page.wait_for_function('Math.abs(replayPlayhead-3)<1e-6')
             detached.locator('#wr-close').click()
             page.wait_for_function('replayPlayhead===null && !!document.getElementById("wl-replay")')
+            # Reload with remembered mapping; export without launching Replay.
+            page.reload(wait_until='load')
+            page.wait_for_function("typeof WaveLabReplayReport?.load==='function'")
+            page.evaluate("""() => {
+                document.querySelector('[data-tab=plot]').click();
+                if(!charts.length)createChart();
+                const c=charts[0];c.parameters=['speed'];const t=Float64Array.from({length:101},(_,i)=>i/10);
+                renderChartData(c,c.parameters,[{time:t,value:t}],{min:2,max:6});sourceClockStart=86398.5;
+            }""")
+            assert not page.locator('#wl-replay').evaluate('e=>e.open')
+            assert page.evaluate('WaveLabReplayReport.available({min:2,max:6})')
+            with page.expect_download() as download:
+                page.locator('#plot-export-open').click()
+                page.get_by_label('HTML에 3D Flight Replay 포함',exact=False).check()
+                page.get_by_role('button',name='HTML · offline zoom / pan').click()
+            report=browser.new_page()
+            report.goto(download.value.path().as_uri())
+            assert report.locator('#replay-report canvas').count()==3
+            report.locator('#replay-seek').evaluate("e=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            report.wait_for_function("Array.from(document.querySelectorAll('#replay-report canvas')).every(c=>c.dataset.frame==='2'&&c.dataset.valid==='false')")
+            assert report.locator('.replay-time-line').first.get_attribute('visibility')=='visible'
+            report.locator('#replay-seek').evaluate("e=>{e.value='4';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            report.wait_for_function("Array.from(document.querySelectorAll('#replay-report canvas')).every(c=>c.dataset.frame==='4'&&c.dataset.valid==='true')")
+            report.close()
+            assert not page.locator('#wl-replay').evaluate('e=>e.open')
             available.remove('lat')
+            assert page.evaluate("async()=>{try{await WaveLabReplayReport.load({min:2,max:6});return false;}catch(e){return e.message.includes('Latitude');}}")
             page.reload(wait_until='load')
             page.evaluate("""() => {
                 document.querySelector('[data-tab="plot"]').click();

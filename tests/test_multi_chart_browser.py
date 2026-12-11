@@ -132,6 +132,12 @@ def main():
             }""")
             page.evaluate("setChartXRange(charts[0],{min:2,max:6})")
             page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6")
+            # Empty tiles cannot join the shared drag/cursor group.
+            assert page.evaluate("charts[0].plot.cursor.sync.key==='shared' && charts[1].plot.cursor.sync.key===null && charts[2].plot.cursor.sync.key===null")
+            page.locator('.chart-container').nth(1).locator('.u-over').click()
+            page.locator('.chart-container').nth(2).locator('.u-over').click()
+            page.wait_for_timeout(350)
+            assert page.evaluate("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6 && charts[0].plot.data[1].some(Number.isFinite)")
             page.wait_for_function("document.querySelector('.chart-container .readout-value').textContent===Number(charts[0].data.values[0][20]).toLocaleString('en-US',{maximumSignificantDigits:7})")
             page.evaluate("""async () => {
                 const original=fetchBinaryChartData;const c=charts[1];
