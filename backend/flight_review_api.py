@@ -316,25 +316,18 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
                 cols={r[1] for r in conn.execute('PRAGMA table_info(time_segments)')}
                 if 'color' not in cols:conn.execute("ALTER TABLE time_segments ADD COLUMN color TEXT NOT NULL DEFAULT '#808080'")
                 if 'chart_ids' not in cols:conn.execute('ALTER TABLE time_segments ADD COLUMN chart_ids TEXT')
-                # Allocate sequences inside the write transaction; repeated batches
-                # continue after the largest existing suffix for this prefix.
+                # Continue existing sequences, including names from the older
+                # prefix-001 format. Allocate under the same write transaction.
                 import re
-                pattern=re.compile(re.escape(prefix)+r'-(\d+)
-                    saved.append((ident,*row))
-                receipt=log_receipt(conn,'created_logs',saved)
-            with lock:state['signature']=signature()
-            return jsonify(success=True,count=len(saved),undo_token=receipt)
-        except (ValueError,TypeError,KeyError) as e:return jsonify(error=str(e)),400
-        finally:workflow_lock.release()
-    app.register_blueprint(bp)
-,re.IGNORECASE)
+                pattern=re.compile(re.escape(prefix)+r'-?([0-9]+)',re.IGNORECASE)
                 seq=0
                 for (name,) in conn.execute('SELECT name FROM time_segments'):
                     match=pattern.fullmatch(name)
-                    if match and len(match.group(1))<=12:seq=max(seq,int(match.group(1)))
+                    if match and len(match.group(1))<=12:
+                        seq=max(seq,int(match.group(1)))
                 for a,b,_,color in rows:
                     seq+=1
-                    row=(f'{prefix}-{seq:03d}',a,b,color,None)
+                    row=(f'{prefix}{seq}',a,b,color,None)
                     ident=conn.execute('INSERT INTO time_segments(name,start,end,color,chart_ids) VALUES(?,?,?,?,?)',row).lastrowid
                     saved.append((ident,*row))
                 receipt=log_receipt(conn,'created_logs',saved)

@@ -142,7 +142,7 @@ def main():
             assert page.locator('#fr-result input[data-fr-evidence]').first.get_attribute('data-fr-evidence')=='P1-2'
             page.locator('#fr-result input[aria-label="P1-1 선택"]').check()
             page.locator('#fr-log-prefix').fill('HOVER')
-            assert 'HOVER-001' in page.locator('#fr-log-example').inner_text()
+            assert 'HOVER1, HOVER2' in page.locator('#fr-log-example').inner_text()
             page.locator('#fr-logs').click()
             page.wait_for_function("document.getElementById('fr-status').textContent.includes('Time Log 등록 완료')")
             page.locator('#fr-ai').click()
