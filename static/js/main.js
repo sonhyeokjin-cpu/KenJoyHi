@@ -605,7 +605,7 @@ function drawChartAnnotations(plot, chartId, background) {
         }
     }
     if (!background&&chart.display?.mode!=='normalized') drawReferenceLines(plot,chart,labelRows,px);
-    if(!background)drawAnalysisInterval(plot);
+    if(!background){drawAnalysisInterval(plot);syncReplayPlayhead(chart,plot);}
     if (!background && chart.statisticsEnabled && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
         chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
         const stats = chart.statistics.results;
@@ -4604,7 +4604,7 @@ function extractParameterNamesFromCode(code, availableParams) {
 
 // Time segment 캐시 초기화 함수
 function clearTimeSegmentCache() {
-    clearAnalysisInterval();
+    clearAnalysisInterval();selectedTestLogs.clear();unifiedLogId=null;setReplayPlayhead(null);document.dispatchEvent(new Event('wavelab-dataset-reset'));
     ++segmentRequestVersion;
     timeSegments = [];
     sourceClockStart = null;sourceClockBasis=null;
@@ -6671,6 +6671,17 @@ function clearAnalysisInterval(){analysisPickedRange=null;analysisFirst=null;ana
 function finishInterval(range){analysisPickedRange=range;analysisPicking=false;analysisFirst=null;const resolve=analysisRangeResolver;analysisRangeResolver=null;updateIntervalButton();for(const c of charts)c.plot?.redraw(false,true);resolve?.(range);}
 function startInterval(){if(analysisPicking){finishInterval(null);return false;}if(!charts.some(c=>c.parameters.length&&c.plot)){showNotification('Plot a channel to select two times','error');return false;}analysisPickedRange=null;analysisFirst=null;analysisPicking=true;updateIntervalButton();for(const c of charts)c.plot?.redraw(false,true);showNotification('Click two points on a chart · Esc cancels');return true;}
 function requireAnalysisInterval(){if(analysisPicking)return Promise.resolve(null);if(!startInterval())return Promise.resolve(null);return new Promise(resolve=>analysisRangeResolver=resolve);}
+// Display-only playhead in dataset-relative seconds; independent from user zoom and cursor.
+var replayPlayhead=null;
+function syncReplayPlayhead(chart,u=chart?.plot){
+ const over=u?.over;if(!over)return;
+ let marker=over.querySelector('.wl-replay-playhead');
+ const range=undoScale(u.scales.x);
+ if(!Number.isFinite(replayPlayhead)||!range||replayPlayhead<range.min||replayPlayhead>range.max||!chart.parameters.length){if(marker)marker.hidden=true;return;}
+ if(!marker){marker=document.createElement('div');marker.className='wl-replay-playhead';marker.setAttribute('aria-hidden','true');over.append(marker);}
+ marker.hidden=false;marker.style.left=u.valToPos(replayPlayhead,'x')+'px';
+}
+function setReplayPlayhead(t){replayPlayhead=Number.isFinite(t)?t:null;for(const c of charts)syncReplayPlayhead(c);}
 function drawAnalysisInterval(u){
  const a=analysisPickedRange?.min??analysisFirst,b=analysisPickedRange?.max;if(!Number.isFinite(a))return;const {left,top,width,height}=u.bbox,ctx=u.ctx;ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();const x=u.valToPos(a,'x',true),y=Number.isFinite(b)?u.valToPos(b,'x',true):null;if(y!==null){ctx.fillStyle='rgba(36,139,176,.12)';ctx.fillRect(x,top,y-x,height);}ctx.strokeStyle='#087e9c';ctx.lineWidth=2;ctx.setLineDash([5,3]);for(const v of [x,y])if(v!==null){ctx.beginPath();ctx.moveTo(v,top);ctx.lineTo(v,top+height);ctx.stroke();}ctx.restore();
 }

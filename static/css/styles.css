@@ -3398,3 +3398,7 @@ th {
 #mrl-dialog #parameter-library-panel :is(input,select,textarea,button){font:12px/1.4 Inter,'Segoe UI','Malgun Gothic',sans-serif}
 #mrl-dialog #parameter-library-panel #library-channel{font:12px/1.5 Inter,'Segoe UI','Malgun Gothic',sans-serif}
 #mrl-dialog #mrl-title{font:600 15px/1.4 Inter,'Segoe UI','Malgun Gothic',sans-serif}
+
+.wl-replay-playhead{position:absolute;top:0;bottom:0;width:12px;transform:translateX(-50%);background:rgba(14,116,144,.18);border-left:1px solid #0e7490;border-right:1px solid #0e7490;pointer-events:none;z-index:2}
+.wl-replay-playhead[hidden]{display:none!important}
+.sidebar .tab[data-tab=replay]{font-size:11px;white-space:nowrap}
