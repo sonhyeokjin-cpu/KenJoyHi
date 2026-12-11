@@ -277,7 +277,16 @@ def main():
             page.wait_for_function("!document.getElementById('wr-play').disabled")
             assert 'rpm' not in requests[-1]['channels'] and 'radar' not in requests[-1]['channels']
             assert page.locator('#wr-value-rpm').inner_text()=='—'
-            page.locator('#wr-close').click()
+            with page.expect_popup() as popup:
+                page.locator('#wr-popout').click()
+            detached=popup.value
+            detached.wait_for_selector('#wl-replay[open]')
+            assert page.locator('#wl-replay').count()==0
+            detached.locator('#wr-seek').evaluate("(e)=>{e.value='1';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+            page.wait_for_function('Number.isFinite(replayPlayhead)')
+            assert page.locator('.wl-replay-playhead:visible').count()>0
+            detached.locator('#wr-close').click()
+            page.wait_for_function('replayPlayhead===null && !!document.getElementById("wl-replay")')
             available.remove('lat')
             page.reload(wait_until='load')
             page.evaluate("""() => {

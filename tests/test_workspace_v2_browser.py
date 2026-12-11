@@ -28,12 +28,16 @@ def main():
             page.route('**/api/extended-analysis/**',spectrum)
             page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='load')
             page.wait_for_function("typeof openChartExport==='function' && parameters.length===2")
-            assert page.locator('.sidebar-tabs .tab:visible').all_text_contents()==['Data Base','2D Plotting','3D Flight Replay']
+            assert page.locator('.sidebar-tabs .tab:visible').all_text_contents()==['Data Base','2D Plotting','Flight Replay']
             page.locator('#db-test-log').click()
             page.wait_for_selector('.wl-testlog-row')
-            page.locator('.wl-testlog-row').first.click()
+            page.locator('.wl-testlog-row .wl-log-edit').first.click()
             assert page.locator('#segment-name').input_value()=='TP-01'
-            assert page.locator('#testlog-delete').is_enabled()
+            assert page.locator('.wl-testlog-row .wl-log-danger').is_enabled()
+            page.locator('[data-log-all]').check()
+            assert page.locator('[data-log-count]').inner_text()=='1 selected'
+            assert page.locator('[data-log-delete-selected]').is_enabled()
+            page.locator('[data-log-all]').uncheck()
             page.locator('#log-batch-open').click()
             page.wait_for_selector('#log-batch-dialog[open]')
             assert page.locator('#time-segment-popup #log-batch-dialog').count()==1
@@ -50,23 +54,26 @@ def main():
             page.wait_for_function("charts[0].plot.data[0].length===101 && document.querySelectorAll('.chart-container .readout-label').length===2")
             page.locator('.chart-container .chart-title').first.dblclick()
             page.get_by_label('Chart title',exact=True).fill('Pull-up')
-            page.get_by_label('Left Y axis / unit',exact=True).fill('Nz (g)')
+            page.get_by_label('Left axis · shared label',exact=True).fill('Nz (g)')
+            page.get_by_label('Significant digits · Min/Max & cursor').fill('4')
+            page.get_by_label('L · A',exact=True).fill('Acceleration')
             page.locator('.chart-control-dialog button.primary').click()
+            assert page.evaluate("charts[0].labels.precision===4 && charts[0].labels.series[0].label==='Acceleration'")
             assert page.locator('.chart-container .chart-title').first.text_content()=='Pull-up'
             assert page.evaluate("charts[0].labels.y==='Nz (g)'")
-            page.locator('#analysis-interval-btn').click()
+            assert page.locator('#analysis-interval-btn').count()==0
+            assert page.locator('#plot-capture-open').is_visible()
+            page.evaluate("""() => {document.getElementById(charts[0].id).querySelector('.chart-title').click();document.getElementById('fft-btn').click();}""")
+            page.locator('.wl-analysis-picker button.primary').click()
+            page.wait_for_function('analysisPicking')
             over=page.locator('.chart-container .u-over').first
             box=over.bounding_box()
             page.mouse.click(box['x']+box['width']*.2,box['y']+box['height']*.5)
             page.mouse.click(box['x']+box['width']*.7,box['y']+box['height']*.5)
-            page.wait_for_function("analysisPickedRange!==null")
-            interval=page.evaluate("analysisPickedRange")
-            assert abs(interval['min']-2)<.1 and abs(interval['max']-7)<.1,interval
-            page.evaluate("""() => {document.getElementById(charts[0].id).querySelector('.chart-title').click();document.getElementById('fft-btn').click();}""")
-            page.locator('.wl-analysis-picker button.primary').click()
+            page.wait_for_function('!analysisPicking && analysisPickedRange===null')
             page.wait_for_function("document.querySelector('#fft-chart .uplot') && !document.getElementById('freq-run').disabled")
             assert len(requests)==2,requests
-            assert all(abs(r['start']-interval['min'])<1e-8 and abs(r['end']-interval['max'])<1e-8 for r in requests)
+            assert all(abs(r['start']-2)<.1 and abs(r['end']-7)<.1 for r in requests)
             assert page.locator('#fft-chart .u-legend').get_by_text('A',exact=True).count()==1
             assert page.locator('#fft-chart .u-legend').get_by_text('B',exact=True).count()==1
             page.locator('#fft-popup .close-btn').click()

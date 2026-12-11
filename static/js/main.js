@@ -21,7 +21,7 @@ function undoScale(scale){
 function captureUndoCharts(){
     return {items:charts.map(c=>({id:c.id,parameters:c.parameters.slice(),x:undoScale(c.plot?.scales?.x),y:undoScale(c.plot?.scales?.y),
         display:c.display?JSON.parse(JSON.stringify(c.display)):null,yAxisFormat:c.yAxisFormat||'auto',manualYScale:c.manualYScale?{...c.manualYScale}:null,initialScale:c.initialScale?{...c.initialScale}:null,
-        labels:c.labels?{...c.labels}:null,referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
+        labels:c.labels?JSON.parse(JSON.stringify(c.labels)):null,referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
         statsPosition:c.statsPosition?{...c.statsPosition}:null,statisticsEnabled:!!c.statisticsEnabled})),
         selectedChart,selectedCharts:selectedCharts.slice()};
 }
@@ -392,13 +392,13 @@ function renderStatisticsPanel(chart, stats, labelRows) {
     const panel=chart.statsPanel;
     if (!panel) return;
     if (!stats) {panel.hidden=true;return;}
-    const fmt=n=>Number.isFinite(n)?n.toFixed(6):'--';
-    const signature=JSON.stringify(stats);
+    const fmt=n=>formatChartNumber(chart,n);
+    const signature=JSON.stringify([stats,isShowDescription,chart.labels?.precision,(window.configData||[]).filter(c=>chart.parameters.includes(c.parameter_name)).map(c=>c.description)]);
     if(panel.dataset.signature!==signature){
         panel.replaceChildren();
         for(const result of stats){
             const row=document.createElement('div');
-            row.textContent=result.parameter+'  Min: '+fmt(result.min)+'  Max: '+fmt(result.max)+'  Average: '+fmt(result.average);
+            row.textContent=chartChannelLabel(result.parameter)+'  Min: '+fmt(result.min)+'  Max: '+fmt(result.max)+'  Average: '+fmt(result.average);
             row.style.color='#0f172a';
             panel.appendChild(row);
         }
@@ -605,7 +605,7 @@ function drawChartAnnotations(plot, chartId, background) {
         }
     }
     if (!background&&chart.display?.mode!=='normalized') drawReferenceLines(plot,chart,labelRows,px);
-    if(!background)drawAnalysisInterval(plot);
+    if(!background){drawAnalysisInterval(plot);syncReplayPlayhead(chart,plot);}
     if (!background && chart.statisticsEnabled && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
         chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
         const stats = chart.statistics.results;
@@ -2047,7 +2047,7 @@ function updateChartReadout(chart,u=chart?.plot){
         const original=source&&cached&&rangeContains(cached.loadedRange,range)?cached.data:source;
         const first=valid?null:firstVisibleRawSample(original,range,chart.firstReadoutCache);
         const raw=valid?chart.data.values[i]?.[sample]:first?.value;
-        const formatted=isFiniteChartValue(raw)?((Math.abs(raw)>=1e9||(raw!==0&&Math.abs(raw)<1e-4))?Number(raw).toExponential(6):Number(raw).toLocaleString('en-US',{maximumSignificantDigits:7})):'—';
+        const formatted=formatChartNumber(chart,raw);
         const plotted=valid?u.data?.[i+1]?.[sample]:first?WaveLabMultiChart.normalized(Number(first.value),chart.normalizationBounds?.[i]):null;
         const norm=chart.display?.mode==='normalized'&&isFiniteChartValue(plotted)?' · '+Number(plotted).toFixed(1)+'%':'';
         el.textContent=formatted;
@@ -2066,13 +2066,13 @@ function refreshChartChrome(chart){
     const key=JSON.stringify([display,isShowDescription,(window.configData||[]).filter(r=>chart.parameters.includes(r.parameter_name)).map(r=>r.description)]);
     if(footer.dataset.state!==key){
         footer.dataset.state=key;footer.replaceChildren();
-        const time=document.createElement('span');time.className='readout-time';time.textContent='T —';footer.append(time);
+        const time=document.createElement('span');time.className='readout-time';time.hidden=true;time.textContent='T —';footer.append(time);
         const strip=document.createElement('div');strip.className='readout-strip';
         for(const [i,s] of display.series.entries()){
             const chip=document.createElement('button');chip.type='button';chip.className='readout-chip';chip.style.setProperty('--trace-color',s.color);
             chip.classList.toggle('focused',s.name===display.focus);chip.classList.toggle('hidden-series',s.hidden);
             chip.setAttribute('aria-label','Focus '+s.name);chip.setAttribute('aria-pressed',String(s.name===display.focus));
-            const dot=document.createElement('span');dot.className='readout-dot';const value=document.createElement('span');value.className='readout-value';value.dataset.index=i;value.textContent='—';
+            const dot=document.createElement('span');dot.className='readout-dot';const value=document.createElement('span');value.className='readout-value';value.hidden=true;value.dataset.index=i;value.textContent='—';
             const short=document.createElement('span');short.className='readout-index';short.textContent=String(i+1)+(display.mode==='dual'?(s.axis==='right'?'R':'L'):'');
             const label=document.createElement('span');label.className='readout-label';label.textContent=isShowDescription?((window.configData||[]).find(r=>r.parameter_name===s.name)?.description||s.name):s.name;label.title=s.name;
             chip.append(dot,label,short,value);
@@ -2196,7 +2196,9 @@ function chartDisplayOptions(chartId,display,width,height){
                 values: formatXAxisValues
             },
             { scale: 'y', label: charts.find(c=>c.id===chartId)?.labels?.y||'', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: charts.find(c=>c.id===chartId)?.labels?.y?18:0, labelGap: 2, padding: 0, values: (u,ticks)=>display.mode==='normalized'?ticks.map(v=>v+'%'):WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) },
-            ...(display.mode==='dual'?[{scale:'yRight',label:charts.find(c=>c.id===chartId)?.labels?.right||'',labelSize:charts.find(c=>c.id===chartId)?.labels?.right?18:0,side:1,stroke:'#B45309',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat)}]:[])
+            ...(display.mode==='dual'?[{scale:'yRight',label:charts.find(c=>c.id===chartId)?.labels?.right||'',labelSize:charts.find(c=>c.id===chartId)?.labels?.right?18:0,side:1,stroke:'#B45309',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>{const c=charts.find(c=>c.id===chartId);return WaveLabAxisFormat.labels(ticks,c?.labels?.rightFormat||c?.yAxisFormat);}}]:[]),
+            ...axisLabelOnly(charts.find(c=>c.id===chartId),display,'left'),
+            ...(display.mode==='dual'?axisLabelOnly(charts.find(c=>c.id===chartId),display,'right'):[])
         ],
         series: [
             { label: 'Time', value: formatCursorTime },
@@ -2409,30 +2411,15 @@ function showContextMenu(event, chartId) {
     };
 
     const hasParams = chart.parameters.length > 0;
-    menu.appendChild(createMenuItem('Chart title / Y-axis labels',()=>editChartLabels(chartId)));
+    menu.appendChild(createMenuItem('Chart settings…',()=>editChartLabels(chartId)));
     menu.appendChild(createMenuItem('Delete All Param', () => deleteParameter(chartId, 'all'), hasParams));
     
-    const divider = document.createElement('div');
-    divider.className = 'context-menu-divider';
-    menu.appendChild(divider);
-
-    chart.parameters.forEach((name,i)=>menu.appendChild(createMenuItem('Delete · '+name,()=>deleteParameter(chartId,i),true,chart.display?.series[i]?.color||baseSeriesColors[i])));
-    if(hasParams)menu.appendChild(createMenuItem('Manage series…',()=>openSeriesManager(chart),true));
-    const lineDivider=document.createElement('div'); lineDivider.className='context-menu-divider'; menu.appendChild(lineDivider);
-    menu.appendChild(createMenuItem('Set Scale', () => openScaleForChart(chart), hasParams));
-    menu.appendChild(createMenuItem('Set Line', () => openReferenceLineEditor(chart), hasParams));
-    const formatDivider=document.createElement('div');formatDivider.className='context-menu-divider';menu.appendChild(formatDivider);
-    const formatTitle=document.createElement('div');formatTitle.className='context-menu-item';formatTitle.style.cssText='font-size:11px;opacity:.65;cursor:default';formatTitle.textContent='Y축 표시 단위';menu.appendChild(formatTitle);
-    const modeNames={auto:'자동 (Auto)',raw:'원래 숫자',k:'k (×10³)',M:'M (×10⁶)',G:'G (×10⁹)',m:'m (×10⁻³)','µ':'µ (×10⁻⁶)',scientific:'과학적 표기 (e)'};
-    for(const mode of WaveLabAxisFormat.modes){
-        const current=WaveLabAxisFormat.normalize(chart.yAxisFormat);
-        menu.appendChild(createMenuItem((current===mode?'✓  ':'　 ')+modeNames[mode],()=>{
-            if(current===mode)return;
-            const before=captureUndoCharts();
-            chart.yAxisFormat=mode;
-            chart.plot.redraw(false,true);
-            rememberChartUndo('Y축 표시 단위',before);
-        }));
+    if(hasParams){
+        menu.appendChild(createMenuItem('Manage series…',()=>openSeriesManager(chart)));
+        menu.appendChild(createMenuItem('Remove channel…',()=>openRemoveChannelDialog(chart)));
+        const divider=document.createElement('div');divider.className='context-menu-divider';menu.appendChild(divider);
+        menu.appendChild(createMenuItem('Set Scale…',()=>openScaleForChart(chart)));
+        menu.appendChild(createMenuItem('Reference lines…',()=>openReferenceLineEditor(chart)));
     }
     menu.style.left = `${event.clientX}px`;
     menu.style.top = `${event.clientY}px`;
@@ -3373,6 +3360,7 @@ async function fetchChartData(parameter, start, end) {
     if(generation!==configGeneration||!picked||!picked.every(n=>analysisChannelNames().includes(n)))return;
     const range=await requireAnalysisInterval();
     if(!range||generation!==configGeneration)return;
+    clearAnalysisInterval();charts.forEach(c=>c.plot?.redraw(false,true));
     const series=picked.map(name=>({parameter:name,color:selected.flatMap(c=>c.display?.series||[]).find(s=>s.name===name)?.color||baseSeriesColors[names.indexOf(name)%baseSeriesColors.length]}));
     window.WaveLabExtendedAnalysis?.openFrequency({parameter:series[0].parameter,series,start:range.min,end:range.max,require_complete:true});
  }
@@ -3857,8 +3845,8 @@ scatterBtn.addEventListener('click', async () => {
     const chosen=direct?selected.map(c=>c.parameters[0]):await chooseAnalysisParameters('Scatter · X / Y',2,names,[...new Set(selected.flatMap(c=>c.parameters))]);
     if(generation!==configGeneration||!chosen||!chosen.every(x=>analysisChannelNames().includes(x)))return;
     const range=await requireAnalysisInterval();
-    if(generation!==configGeneration)return;
-    if(!range)return;
+    if(generation!==configGeneration||!range)return;
+    clearAnalysisInterval();charts.forEach(c=>c.plot?.redraw(false,true));
     closeScatterPopup();
     const requestVersion=++scatterRequestVersion;
     scatterPopup.style.display='flex';document.getElementById('scatterStats').textContent='Loading…';
@@ -4616,7 +4604,7 @@ function extractParameterNamesFromCode(code, availableParams) {
 
 // Time segment 캐시 초기화 함수
 function clearTimeSegmentCache() {
-    clearAnalysisInterval();
+    clearAnalysisInterval();selectedTestLogs.clear();unifiedLogId=null;setReplayPlayhead(null);document.dispatchEvent(new Event('wavelab-dataset-reset'));
     ++segmentRequestVersion;
     timeSegments = [];
     sourceClockStart = null;sourceClockBasis=null;
@@ -6035,10 +6023,9 @@ function setupToggleEventListeners() {
             loadParameters();
             
             // 모든 차트 타이틀 업데이트
-            updateAllChartTitles();
+            updateAllChartTitles();for(const c of charts){refreshChartChrome(c);c.plot?.redraw(false,false);}
         });
     }
-    
     // Fixed Scale 토글
     const fixedScaleToggle = document.getElementById('fixed-scale-toggle');
     if (fixedScaleToggle) {
@@ -6560,38 +6547,81 @@ function pasteToSelectedRow() {
 
 
 // Shared chart presentation and Test Log workspace.
-function normalizeChartLabels(v){return Object.fromEntries(['title','y','right'].map(k=>[k,typeof v?.[k]==='string'?v[k].slice(0,200):'']));}
+function chartChannelLabel(name){return isShowDescription?((window.configData||[]).find(r=>r.parameter_name===name)?.description||name):name;}
+function formatChartNumber(chart,value){
+ if(!isFiniteChartValue(value))return '—';
+ const n=Number(value),digits=chart.labels?.precision||7;
+ return Math.abs(n)>=1e9||(n!==0&&Math.abs(n)<1e-4)?n.toExponential(digits-1):n.toLocaleString('en-US',{maximumSignificantDigits:digits});
+}
+function normalizeChartLabels(v){
+ const out=Object.fromEntries(['title','y','right'].map(k=>[k,typeof v?.[k]==='string'?v[k].slice(0,200):'']));
+ if(Number.isInteger(v?.precision)&&v.precision>=1&&v.precision<=15)out.precision=v.precision;
+ if(v?.rightFormat&&WaveLabAxisFormat.modes.includes(v.rightFormat))out.rightFormat=v.rightFormat;
+ if(Array.isArray(v?.series))out.series=v.series.filter(x=>typeof x?.name==='string'&&typeof x?.label==='string'&&x.label.trim()).slice(0,MAX_CHART_PARAMETERS).map(x=>({name:x.name,label:x.label.slice(0,200)}));
+ return out;
+}
+function axisChannelLabels(chart,display,side){
+ return (chart?.labels?.series||[]).filter(l=>display?.series.some(s=>s.name===l.name&&!s.hidden&&(display.mode==='dual'&&s.axis==='right'?'right':'left')===side));
+}
+function axisLabelOnly(chart,display,side){
+ return axisChannelLabels(chart,display,side).map(l=>({scale:side==='right'?'yRight':'y',side:side==='right'?1:3,label:l.label,labelSize:17,labelGap:2,size:0,space:50,values:()=>[],grid:{show:false},ticks:{show:false},border:{show:false},stroke:display.series.find(s=>s.name===l.name)?.color||'#526879',labelFont:'11px Arial, sans-serif'}));
+}
+function openRemoveChannelDialog(chart){
+ const dlg=makeChartDialog('Remove channel');
+ for(const [i,name] of chart.parameters.entries()){
+  const b=document.createElement('button');b.type='button';b.className='chart-swap-choice';b.textContent=chartChannelLabel(name);b.onclick=()=>{dlg.close();deleteParameter(chart.id,i);};dlg.append(b);
+ }dlg.showModal();
+}
 function editChartLabels(id){
  const chart=charts.find(c=>c.id===id);if(!chart||undoBlocked())return;
- const dlg=makeChartDialog('Chart labels'),form=document.createElement('form'),labels=normalizeChartLabels(chart.labels),inputs={};
- for(const [key,label] of [['title','Chart title'],['y','Left Y axis / unit'],['right','Right Y axis / unit']]){
-  const row=document.createElement('label'),input=document.createElement('input');row.textContent=label;input.value=labels[key];input.maxLength=200;input.style.width='100%';input.style.margin='5px 0 12px';row.append(input);form.append(row);inputs[key]=input;
+ const dlg=makeChartDialog('Chart settings'),form=document.createElement('form'),labels=normalizeChartLabels(chart.labels),inputs={};
+ form.className='wl-chart-settings';
+ const field=(caption,control)=>{const row=document.createElement('label');row.textContent=caption;row.append(control);return row;};
+ const heading=text=>{const h=document.createElement('h4');h.textContent=text;form.append(h);};
+ const textInput=value=>{const i=document.createElement('input');i.value=value||'';i.maxLength=200;return i;};
+ heading('Chart & axis labels');
+ for(const [key,label] of [['title','Chart title'],['y','Left axis · shared label'],['right','Right axis · shared label']]){const input=textInput(labels[key]);form.append(field(label,input));inputs[key]=input;}
+ heading('Channel labels · optional');
+ const seriesInputs=[];
+ for(const s of chart.display?.series||[]){
+  const input=textInput(labels.series?.find(x=>x.name===s.name)?.label);input.placeholder='Optional Y-axis label';const side=chart.display.mode==='dual'&&s.axis==='right'?'R':'L';const row=field(side+' · '+chartChannelLabel(s.name),input);row.style.borderLeft='3px solid '+s.color;row.style.paddingLeft='8px';form.append(row);seriesInputs.push({name:s.name,input});
  }
- const save=document.createElement('button');save.className='btn primary';save.textContent='Apply';form.append(save);form.onsubmit=e=>{e.preventDefault();if(undoBlocked()||!charts.includes(chart))return;rememberChartUndo('Chart labels');chart.labels=normalizeChartLabels(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])));rebuildChartDisplay(chart);updateChartTitle(chart);dlg.close();};dlg.append(form);dlg.showModal();
+ heading('Number display');
+ const modes={auto:'Auto',raw:'Raw',k:'k (×10³)',M:'M (×10⁶)',G:'G (×10⁹)',m:'m (×10⁻³)','µ':'µ (×10⁻⁶)',scientific:'Scientific (e)'};
+ const modeSelect=(value,inherit=false)=>{const el=document.createElement('select');if(inherit)el.add(new Option('Same as left',''));for(const m of WaveLabAxisFormat.modes)el.add(new Option(modes[m],m));el.value=value;return el;};
+ const left=modeSelect(WaveLabAxisFormat.normalize(chart.yAxisFormat)),right=modeSelect(labels.rightFormat||'',true);
+ const precision=document.createElement('input');precision.type='number';precision.min=1;precision.max=15;precision.step=1;precision.required=true;precision.value=labels.precision||7;
+ form.append(field('Left axis display unit',left),field('Right axis display unit',right),field('Significant digits · Min/Max & cursor',precision));
+ const note=document.createElement('p');note.className='chart-dialog-note';note.textContent='Axis units affect tick display only; Min/Max and cursor retain original engineering units. Channel labels share their assigned Y scale.';form.append(note);
+ const save=document.createElement('button');save.className='btn primary';save.textContent='Apply changes';form.append(save);
+ form.onsubmit=e=>{e.preventDefault();if(undoBlocked()||!charts.includes(chart)||!form.reportValidity())return;rememberChartUndo('Chart settings');chart.labels=normalizeChartLabels({...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])),series:seriesInputs.map(x=>({name:x.name,label:x.input.value})),precision:Number(precision.value),rightFormat:right.value});chart.yAxisFormat=left.value;rebuildChartDisplay(chart);updateChartTitle(chart);dlg.close();};dlg.append(form);dlg.showModal();
 }
 function updateCursorValueBox(chart,u,valid,timestamp,footer){
  if(!u.over)return;let tip=u.over.querySelector('.wl-cursor-values');if(!tip){tip=document.createElement('div');tip.className='wl-cursor-values';tip.style.cssText='position:absolute;pointer-events:none;z-index:4;background:#13283aeb;color:white;border-radius:5px;padding:6px 9px;font:11px sans-serif;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere';u.over.append(tip);}
  tip.hidden=!valid||!u.over.matches(':hover');if(tip.hidden)return;
- const rows=[formatCursorTime(u,timestamp)];for(const [i,n] of chart.parameters.entries()){if(chart.display?.series[i]?.hidden)continue;rows.push((isShowDescription?((window.configData||[]).find(r=>r.parameter_name===n)?.description||n):n)+': '+(footer.querySelector('.readout-value[data-index="'+i+'"]')?.textContent||'—'));}
+ const rows=['Time : '+formatCursorTime(u,timestamp)];for(const [i,n] of chart.parameters.entries()){if(chart.display?.series[i]?.hidden)continue;rows.push((isShowDescription?((window.configData||[]).find(r=>r.parameter_name===n)?.description||n):n)+': '+(footer.querySelector('.readout-value[data-index="'+i+'"]')?.textContent||'—'));}
  tip.textContent=rows.join('\n');tip.style.left=Math.max(0,Math.min(u.over.clientWidth-tip.offsetWidth,(u.cursor.left||0)+14))+'px';tip.style.top=Math.max(0,Math.min(u.over.clientHeight-tip.offsetHeight,(u.cursor.top||0)+12))+'px';
 }
 let unifiedLogId=null;
+const selectedTestLogs=new Set();
+let testLogDeleting=false;
 function openUnifiedTestLog(record=null){
  if(!parameters.length&&!timeSegments.length){showNotification('Open a data file first','error');return;}
  const $=id=>document.getElementById(id),popup=$('time-segment-popup'),form=$('time-segment-form'),body=popup.querySelector('.time-log-body');
  if(!popup||!form)return;
  popup.dataset.unified='true';popup.querySelector('.segment-list')?.remove();popup.querySelector('.popup-header h3').textContent='Test Log';popup.style.display='flex';form.style.display='';
  let list=body.querySelector('.wl-testlog-list');if(!list){
-  list=document.createElement('aside');list.className='wl-testlog-list';list.innerHTML='<div class="wl-testlog-top"><strong>Saved logs</strong><button type="button" class="btn" data-log-new>+ New</button></div><input type="search" placeholder="Search ID / description / condition" aria-label="Search logs"><div class="wl-testlog-rows"></div>';body.prepend(list);
-  list.querySelector('[data-log-new]').onclick=()=>{if(!undoBlocked())openUnifiedTestLog();};list.querySelector('input').oninput=renderUnifiedTestLogs;
-  const tools=document.createElement('div');tools.className='time-log-actions wl-testlog-tools';tools.innerHTML='<button type="button" class="btn" id="testlog-move">Move to Log</button><button type="button" class="btn" id="testlog-delete">Delete Log</button>';form.append(tools);
+  list=document.createElement('aside');list.className='wl-testlog-list';list.innerHTML='<div class="wl-testlog-top"><strong>Saved logs</strong><button type="button" class="btn" data-log-new>+ New</button></div><input type="search" placeholder="Search ID / description / condition" aria-label="Search logs"><div class="wl-log-selection"><label><input type="checkbox" data-log-all> Select all matches</label><span data-log-count></span><button type="button" class="wl-log-icon wl-log-danger" data-log-delete-selected title="Delete selected logs" aria-label="Delete selected logs">'+logActionIcon('delete')+'</button></div><div class="wl-testlog-rows"></div>';body.prepend(list);
+   list.querySelector('[data-log-new]').onclick=()=>{if(!undoBlocked())openUnifiedTestLog();};list.querySelector('input[type=search]').oninput=renderUnifiedTestLogs;
+   list.querySelector('[data-log-all]').onchange=e=>{for(const row of matchingTestLogs(list)){if(e.target.checked)selectedTestLogs.add(String(row.id));else selectedTestLogs.delete(String(row.id));}renderUnifiedTestLogs();};
+   list.querySelector('[data-log-delete-selected]').onclick=()=>deleteUnifiedLogs([...selectedTestLogs]);
  }
  const batch=$('log-batch-dialog');if(batch?.open)batch.close();
  const r=record&&timeSegments.find(x=>String(x.id)===String(record.id))||null;unifiedLogId=r?.id??null;
  const range=currentTimeLogRange(charts,selectedChart,globalChartRange);
  $('segment-name').value=r?.log_id||r?.name||'';$('segment-description').value=r?.description||'';$('segment-condition').value=r?.test_condition||'';
  $('segment-start').value=r?.start??range?.min??'';$('segment-end').value=r?.end??range?.max??'';$('segment-all-charts').checked=!Array.isArray(r?.chart_ids);setSegmentColor(r?.color||'#808080');updateTimeLogPopupTime();
- $('log-batch-open').hidden=false;$('log-save-action').textContent=r?'Save Changes':'Save Log';$('testlog-move').disabled=!r;$('testlog-delete').disabled=!r;
+ $('log-batch-open').hidden=false;$('log-save-action').textContent=r?'Save Changes':'Save Log';
  popup.querySelector('.close-btn').onclick=()=>{if(undoBlocked())return;if(batch?.open)batch.close();popup.style.display='none';unifiedLogId=null;};
  form.onsubmit=async e=>{
   e.preventDefault();if(undoBlocked()||!form.reportValidity())return;
@@ -6599,16 +6629,39 @@ function openUnifiedTestLog(record=null){
   const scope=$('segment-all-charts').checked?null:(Array.isArray(r?.chart_ids)?r.chart_ids:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id));if(scope&&!scope.length){showNotification('Select chart(s) or all charts','error');return;}
   const epoch=beginUndoWork();try{const response=await fetch('/api/time_segment'+(r?'/'+encodeURIComponent(r.id):''),{method:r?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('segment-name').value,description:$('segment-description').value,test_condition:$('segment-condition').value,irig_time:r&&Number(start)===Number(r.start)?r.irig_time||$('log-irig-start').value:$('log-irig-start').value,start:Number(start),end:Number(end),color:$('segment-color').value,chart_ids:scope,track_undo:true})});const data=await response.json();if(!response.ok||!data.success)throw Error(data.error||'Save failed');rememberDatabaseUndo(r?'Modify Test Log':'Add Test Log',data,null,epoch);await refreshTimeSegments();openUnifiedTestLog(r||timeSegments.find(x=>String(x.id)===String(data.id)));showNotification('Test Log saved');}catch(error){showNotification(error.message,'error');}finally{endUndoWork();}
  };
- $('testlog-delete').onclick=async()=>{if(!r||undoBlocked()||!confirm('Delete '+(r.log_id||r.name)+'?'))return;const epoch=beginUndoWork();try{const response=await fetch('/api/time_segment/'+encodeURIComponent(r.id)+'?track_undo=1',{method:'DELETE'}),data=await response.json();if(!response.ok||!data.success)throw Error(data.error||'Delete failed');rememberDatabaseUndo('Delete Test Log',data,null,epoch);await refreshTimeSegments();openUnifiedTestLog();}catch(e){showNotification(e.message,'error');}finally{endUndoWork();}};
- $('testlog-move').onclick=async()=>{if(!r||undoBlocked())return;const next=validTimeRange(Number(r.start),Number(r.end));if(!next)return;if(!charts.some(c=>c.parameters.length)){showNotification('Plot a channel before moving to a log','error');return;}popup.style.display='none';if(!document.querySelector('[data-tab=plot].active'))document.querySelector('[data-tab=plot]').click();rememberRangeUndo('Move to Test Log',currentUndoRange(),next);try{await synchronizeChartRange(next);}catch(e){showNotification(e.message,'error');}};
  renderUnifiedTestLogs();
+}
+function matchingTestLogs(list){const q=list.querySelector('input[type=search]').value.toLowerCase();return timeSegments.filter(r=>[r.log_id,r.name,r.description,r.test_condition].join(' ').toLowerCase().includes(q));}
+function logActionIcon(type){return type==='move'?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h14m-6-6 6 6-6 6M20 5v14"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/></svg>';}
+async function moveUnifiedLog(r){
+ if(undoBlocked())return;const next=validTimeRange(Number(r.start),Number(r.end));if(!next)return;
+ if(!charts.some(c=>c.parameters.length)){showNotification('Plot a channel before moving to a log','error');return;}
+ const batch=document.getElementById('log-batch-dialog');if(batch?.open)batch.close();document.getElementById('time-segment-popup').style.display='none';
+ if(!document.querySelector('[data-tab=plot].active'))document.querySelector('[data-tab=plot]').click();
+ rememberRangeUndo('Move to Test Log',currentUndoRange(),next);try{await synchronizeChartRange(next);}catch(e){showNotification(e.message,'error');}
+}
+async function deleteUnifiedLogs(ids){
+ if(undoBlocked()||testLogDeleting)return;
+ const records=timeSegments.filter(r=>ids.includes(String(r.id)));if(!records.length||!confirm('Delete '+(records.length===1?(records[0].log_id||records[0].name):records.length+' selected logs')+'?'))return;
+ const epoch=beginUndoWork();testLogDeleting=true;renderUnifiedTestLogs();let count=0,error=null;
+ try{for(const r of records){const response=await fetch('/api/time_segment/'+encodeURIComponent(r.id)+'?track_undo=1',{method:'DELETE'}),data=await response.json();if(!response.ok||!data.success)throw Error(data.error||'Delete failed');rememberDatabaseUndo('Delete Test Log',data,null,epoch);selectedTestLogs.delete(String(r.id));count++;}}catch(e){error=e;}
+ finally{try{await refreshTimeSegments();if(!timeSegments.some(r=>String(r.id)===String(unifiedLogId)))openUnifiedTestLog();}finally{endUndoWork();testLogDeleting=false;renderUnifiedTestLogs();}showNotification(error?count+' deleted · '+error.message:count+' log(s) deleted',error?'error':undefined);}
 }
 function renderUnifiedTestLogs(){
  const list=document.querySelector('.wl-testlog-list');if(!list)return;
- const q=list.querySelector('input').value.toLowerCase(),rows=list.querySelector('.wl-testlog-rows');rows.replaceChildren();
- const matches=timeSegments.filter(r=>[r.log_id,r.name,r.description,r.test_condition].join(' ').toLowerCase().includes(q));
- for(const r of matches.slice(0,1000)){const b=document.createElement('button');b.type='button';b.className='wl-testlog-row';b.classList.toggle('active',String(r.id)===String(unifiedLogId));const title=document.createElement('strong'),sub=document.createElement('small');title.textContent=r.log_id||r.name;sub.textContent=(r.description||'')+' · '+formatLogTime(r.start,true,sourceClockStart)+' · '+Number(r.start).toFixed(3)+' s';b.append(title,sub);b.onclick=()=>{if(!undoBlocked())openUnifiedTestLog(r);};rows.append(b);}
- if(!matches.length)rows.textContent='No matching logs';else if(matches.length>1000)rows.append(document.createTextNode('First 1,000 matches — refine search'));
+ const present=new Set(timeSegments.map(r=>String(r.id)));for(const id of selectedTestLogs)if(!present.has(id))selectedTestLogs.delete(id);
+ const matches=matchingTestLogs(list),rows=list.querySelector('.wl-testlog-rows'),all=list.querySelector('[data-log-all]'),n=matches.filter(r=>selectedTestLogs.has(String(r.id))).length;
+ all.checked=!!matches.length&&n===matches.length;all.indeterminate=n>0&&n<matches.length;all.disabled=!matches.length||testLogDeleting;
+ list.querySelector('[data-log-count]').textContent=selectedTestLogs.size+' selected';list.querySelector('[data-log-delete-selected]').disabled=!selectedTestLogs.size||testLogDeleting;
+ rows.replaceChildren();
+ for(const r of matches.slice(0,1000)){
+  const row=document.createElement('div');row.className='wl-testlog-row';row.classList.toggle('active',String(r.id)===String(unifiedLogId));
+  const box=document.createElement('input');box.type='checkbox';box.checked=selectedTestLogs.has(String(r.id));box.disabled=testLogDeleting;box.setAttribute('aria-label','Select '+(r.log_id||r.name));box.onchange=()=>{if(box.checked)selectedTestLogs.add(String(r.id));else selectedTestLogs.delete(String(r.id));renderUnifiedTestLogs();};
+  const b=document.createElement('button');b.type='button';b.className='wl-log-edit';b.disabled=testLogDeleting;const title=document.createElement('strong'),sub=document.createElement('small');title.textContent=r.log_id||r.name;sub.textContent=[r.description,formatLogTime(r.start,true,sourceClockStart),Number(r.start).toFixed(3)+' s'].filter(Boolean).join(' · ');b.append(title,sub);b.onclick=()=>{if(!undoBlocked())openUnifiedTestLog(r);};
+  const action=(type,label,fn)=>{const x=document.createElement('button');x.type='button';x.className='wl-log-icon'+(type==='delete'?' wl-log-danger':'');x.innerHTML=logActionIcon(type);x.title=label;x.setAttribute('aria-label',label+' '+(r.log_id||r.name));x.disabled=testLogDeleting;x.onclick=fn;return x;};
+  row.append(box,b,action('move','Move to Log',()=>moveUnifiedLog(r)),action('delete','Delete Log',()=>deleteUnifiedLogs([String(r.id)])));rows.append(row);
+ }
+ if(!matches.length)rows.textContent='No matching logs';else if(matches.length>1000)rows.append(document.createTextNode('First 1,000 shown · select all includes all matches'));
 }
 
 // Two explicit chart clicks define the analysis interval; zoom never changes it.
@@ -6617,14 +6670,25 @@ function updateIntervalButton(){const b=document.getElementById('analysis-interv
 function clearAnalysisInterval(){analysisPickedRange=null;analysisFirst=null;analysisPicking=false;const resolve=analysisRangeResolver;analysisRangeResolver=null;resolve?.(null);updateIntervalButton();}
 function finishInterval(range){analysisPickedRange=range;analysisPicking=false;analysisFirst=null;const resolve=analysisRangeResolver;analysisRangeResolver=null;updateIntervalButton();for(const c of charts)c.plot?.redraw(false,true);resolve?.(range);}
 function startInterval(){if(analysisPicking){finishInterval(null);return false;}if(!charts.some(c=>c.parameters.length&&c.plot)){showNotification('Plot a channel to select two times','error');return false;}analysisPickedRange=null;analysisFirst=null;analysisPicking=true;updateIntervalButton();for(const c of charts)c.plot?.redraw(false,true);showNotification('Click two points on a chart · Esc cancels');return true;}
-function requireAnalysisInterval(){if(analysisPickedRange)return Promise.resolve({...analysisPickedRange});if(analysisPicking)return Promise.resolve(null);if(!startInterval())return Promise.resolve(null);return new Promise(resolve=>analysisRangeResolver=resolve);}
+function requireAnalysisInterval(){if(analysisPicking)return Promise.resolve(null);if(!startInterval())return Promise.resolve(null);return new Promise(resolve=>analysisRangeResolver=resolve);}
+// Display-only playhead in dataset-relative seconds; independent from user zoom and cursor.
+var replayPlayhead=null;
+function syncReplayPlayhead(chart,u=chart?.plot){
+ const over=u?.over;if(!over)return;
+ let marker=over.querySelector('.wl-replay-playhead');
+ const range=undoScale(u.scales.x);
+ if(!Number.isFinite(replayPlayhead)||!range||replayPlayhead<range.min||replayPlayhead>range.max||!chart.parameters.length){if(marker)marker.hidden=true;return;}
+ if(!marker){marker=document.createElement('div');marker.className='wl-replay-playhead';marker.setAttribute('aria-hidden','true');over.append(marker);}
+ marker.hidden=false;marker.style.left=u.valToPos(replayPlayhead,'x')+'px';
+}
+function setReplayPlayhead(t){replayPlayhead=Number.isFinite(t)?t:null;for(const c of charts)syncReplayPlayhead(c);}
 function drawAnalysisInterval(u){
  const a=analysisPickedRange?.min??analysisFirst,b=analysisPickedRange?.max;if(!Number.isFinite(a))return;const {left,top,width,height}=u.bbox,ctx=u.ctx;ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();const x=u.valToPos(a,'x',true),y=Number.isFinite(b)?u.valToPos(b,'x',true):null;if(y!==null){ctx.fillStyle='rgba(36,139,176,.12)';ctx.fillRect(x,top,y-x,height);}ctx.strokeStyle='#087e9c';ctx.lineWidth=2;ctx.setLineDash([5,3]);for(const v of [x,y])if(v!==null){ctx.beginPath();ctx.moveTo(v,top);ctx.lineTo(v,top+height);ctx.stroke();}ctx.restore();
 }
 document.addEventListener('DOMContentLoaded',()=>{
  const $=id=>document.getElementById(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=async()=>{if(undoBlocked())return;document.querySelector('[data-tab=plot]').click();await loadParameters();if(!parameters.length){showNotification('Open data first','error');return;}$('new-derived-action')?.click();};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
  $('plot-code-open').onclick=()=>document.querySelector('[data-tab=code]').click();$('cp-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();
- $('analysis-interval-btn').onclick=startInterval;$('plot-export-open').onclick=openChartExport;
+ $('plot-export-open').onclick=openChartExport;$('plot-capture-open').onclick=openChartExport;
  const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
  area.addEventListener('click',e=>{if(!analysisPicking)return;const over=e.target.closest('.u-over'),chart=charts.find(c=>c.plot?.over===over);if(!chart||!chart.parameters.length)return;e.preventDefault();e.stopImmediatePropagation();const r=over.getBoundingClientRect(),t=chart.plot.posToVal(e.clientX-r.left,'x');if(!Number.isFinite(t))return;if(analysisFirst===null){analysisFirst=t;updateIntervalButton();charts.forEach(c=>c.plot?.redraw(false,true));}else{const range=validTimeRange(Math.min(t,analysisFirst),Math.max(t,analysisFirst));if(range)finishInterval(range);}},true);
  document.addEventListener('keydown',e=>{if(analysisPicking&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finishInterval(null);}},true);
@@ -6661,7 +6725,7 @@ function buildChartExportModel(){
   const left=validTimeRange(u.scales.y.min,u.scales.y.max)||{min:0,max:1},right=validTimeRange(u.scales.yRight?.min,u.scales.yRight?.max)||left;
   const logs=visibleTimeLogs(timeSegments,c,x.min,x.max,hideAllLogs).map(r=>({start:Number(r.start),end:Number(r.end),name:logLabel(r),color:safeSegmentColor(r.color)}));
   const refs=c.display?.mode==='normalized'?[]:[...(c.referenceLines||[]),...profileLinesForAxis(c,'left'),...(c.display?.mode==='dual'?profileLinesForAxis(c,'right'):[])].map(r=>({value:r.value,name:r.showLabel?r.name||'':'',color:r.color,axis:r.axis==='yRight'?'right':'left'}));
-  panels.push({title:labels.title||'Chart '+(ordered.indexOf(c)+1),y:labels.y||(c.display?.mode==='normalized'?'Normalized (%)':''),rightLabel:labels.right,x,left,right,series,logs,refs,interval:analysisPickedRange,origin:relativeXOrigin(u),irig:isIrigTime&&Number.isFinite(sourceClockStart)?sourceClockStart:null});
+  panels.push({title:labels.title||'Chart '+(ordered.indexOf(c)+1),y:[labels.y||(c.display?.mode==='normalized'?'Normalized (%)':''),...axisChannelLabels(c,c.display,'left').map(x=>x.label)].filter(Boolean).join(' · '),rightLabel:[labels.right,...axisChannelLabels(c,c.display,'right').map(x=>x.label)].filter(Boolean).join(' · '),x,left,right,series,logs,refs,interval:analysisPickedRange,origin:relativeXOrigin(u),irig:isIrigTime&&Number.isFinite(sourceClockStart)?sourceClockStart:null});
  }
  const grid=chartGridSpec(ordered.length,chartLayoutMode);
  return {panels,cols:Math.max(1,Math.min(grid.cols,panels.length)),source:document.getElementById('status-file-name').textContent,created:new Date().toISOString(),reduced:panels.some(p=>p.series.some(s=>s.reduced))};

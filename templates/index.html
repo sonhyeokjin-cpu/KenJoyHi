@@ -7,7 +7,7 @@
     <link rel="preload" as="image" href="{{ url_for('static', filename='images/startup-sky-4k.webp', v='cloud4k') }}">
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261211-workspace') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261211-ui-refinement') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/channel-ui.css', v='1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
@@ -1087,7 +1087,7 @@
             <div class="sidebar-tabs">
                 <div class="tab active" data-tab="file">Data Base</div>
                 <div class="tab" data-tab="plot">2D Plotting</div>
-                <div class="tab" data-tab="replay">3D Flight Replay</div>
+                <div class="tab" data-tab="replay">Flight Replay</div>
                 <div class="tab" data-tab="code" style="display:none">Code Plotting</div>
             </div>
             
@@ -1111,7 +1111,7 @@
                         <button id="mrl-open" class="btn" type="button">Load MRL</button>
                         <button id="db-test-log" class="btn" type="button">Test Log</button>
                         <button id="db-new-derived" class="btn" type="button">New Derived</button>
-                        <button id="workspace-library-side" class="btn" type="button"><span aria-hidden="true">▦</span><span>Analysis Workspace<br><small>Reusable analysis templates</small></span></button>
+                        <button id="workspace-library-side" class="btn" type="button"><span aria-hidden="true">▦</span><span>Workspace<br><small>Reusable analysis templates</small></span></button>
                         <button id="ai-setup-btn" class="btn"><span aria-hidden="true">✦</span><span>AI agent setup</span></button>
                         <button id="parameter-library-open" style="display:none">Parameter Library</button>
                     </div>
@@ -1136,7 +1136,7 @@
                                 <input type="checkbox" id="show-description-toggle">
                                 <span class="toggle-slider"></span>
                             </label>
-                            <span class="toggle-label">Show Description</span>
+                            <label class="toggle-label" for="show-description-toggle">Show Description</label>
                         </div>
                         <div class="time-toggle-row">
                             <div class="toggle-item">
@@ -1180,7 +1180,7 @@
                         <!-- Parameters will be populated here -->
                     </div>
                 </div>
-                <div class="tab-pane" id="replay-tab"><div class="sidebar-section-label">3D FLIGHT REPLAY</div><p>Replay uses the current 2D chart time range.</p><button id="replay-tab-launch" class="btn" type="button">Open 3D Flight Replay</button><button id="replay-return-2d" class="btn" type="button">Return to 2D Plotting</button></div>
+                <div class="tab-pane" id="replay-tab"><div class="sidebar-section-label">FLIGHT REPLAY</div><p>Replay uses the current 2D chart time range.</p><button id="replay-tab-launch" class="btn" type="button">Open Flight Replay</button><button id="replay-return-2d" class="btn" type="button">Return to 2D Plotting</button></div>
                 <div class="tab-pane" id="code-tab">
                     <div class="sidebar-section-label">PLOT TEMPLATE GALLERY</div>
                     <input id="code-template-search" type="search" placeholder="Search chart templates" aria-label="Search chart templates">
@@ -1215,10 +1215,10 @@
                     <span class="toolbar-group-label">ANALYSIS</span>
                     <button id="ai-analysis-btn" class="btn" title="Local AI Time Log analysis">✦ AI 분석</button>
                     <button id="flight-review-open" class="btn" type="button" title="시험카드 및 원본 수치 기반 비행시험 검토">Flight Review</button>
-                    <button id="flight-replay-open" class="btn" type="button" title="현재 구간 항공기 자세 및 비행 경로 3D 재생">3D Flight Replay</button>
+                    <button id="flight-replay-open" type="button" hidden>Flight Replay</button>
                     <button id="minMaxBtn" class="btn btn-primary" aria-pressed="false"><span class="shortcut-badge" style="display:none;">3</span><span class="stats-switch" aria-hidden="true"></span>Min/Max</button>
                     <button id="fft-btn" class="btn" title="FFT Analysis (Alt+4)"><span class="shortcut-badge" style="display:none;">4</span>FFT</button>
-                    <button id="plot-code-open" class="btn" type="button">Code Plotting</button><button id="plot-export-open" class="btn" type="button">Export Charts</button><button id="analysis-interval-btn" class="btn" type="button" title="Click two positions on a chart">Select Interval</button>
+                    <button id="plot-code-open" class="btn" type="button">Code Plotting</button><button id="plot-export-open" class="btn" type="button">Export Charts</button><button id="plot-capture-open" class="btn" type="button" title="Capture all charts · PNG / SVG / HTML">Capture</button>
                     <button id="scatter-btn" class="btn disabled" disabled title="Scatter Plot (Alt+5)"><span class="shortcut-badge" style="display:none;">5</span>Scatter</button>
                     <div class="filter-dropdown">
                         <button id="filter-btn" class="btn disabled" disabled>Filter</button>
@@ -1614,7 +1614,7 @@
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261211-workspace') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261211-ui-refinement') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='20261211-multi') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2458,7 +2458,7 @@
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" id="segment-all-charts" checked> Show on all charts</label>
                 <small>Unchecked: only the selected charts at save time.</small>
-                <div class="time-log-actions"><button type="button" id="log-batch-open" class="btn">일괄 입력</button><button type="submit" id="log-save-action" class="btn primary">Save Log</button></div>
+                <div class="time-log-actions"><button type="button" id="log-batch-open" class="btn">일괄 입력</button><button type="submit" id="log-save-action" class="btn wl-log-save">Save Log</button></div>
             </form>
             </div>
         </div>
@@ -2484,7 +2484,7 @@
       <div class="batch-scroll"><table><thead><tr><th>IRIG Time (DDD:HH:MM:SS.mmm)</th><th>Log ID</th><th>Description</th><th>Test Condition</th><th>End time (자동)</th><th>삭제</th></tr></thead><tbody id="log-batch-rows"></tbody></table></div>
       <p>Set Log에서 선택한 색상과 차트 적용 범위를 공통 사용합니다. 기존 Log는 유지됩니다.</p>
       <div id="log-batch-status" role="status" aria-live="polite"></div>
-      <div class="batch-bar" style="justify-content:flex-end"><button type="button" class="btn primary" id="log-batch-save">일괄 등록</button></div>
+      <div class="batch-bar" style="justify-content:flex-end"><button type="button" class="btn wl-log-save" id="log-batch-save">일괄 등록</button></div>
     </dialog>
 
     <!-- Save Config File Modal -->
@@ -2622,7 +2622,7 @@
     <script src="{{ url_for('static', filename='js/flight-review.js', v='7') }}"></script>
     <dialog id="workspace-library" aria-labelledby="workspace-library-title">
         <header class="ws-header">
-            <div class="ws-heading"><span class="ws-eyebrow">WAVELAB / ANALYSIS LIBRARY</span><h2 id="workspace-library-title">Analysis Workspace</h2><p>재사용 가능한 분석 환경 · 원본 데이터와 독립</p></div>
+            <div class="ws-heading"><span class="ws-eyebrow">WAVELAB / ANALYSIS LIBRARY</span><h2 id="workspace-library-title">Workspace</h2><p>재사용 가능한 분석 환경 · 원본 데이터와 독립</p></div>
             <button id="ws-close" type="button" class="ws-close" aria-label="Close workspace">×</button>
         </header>
         <div class="ws-body">
@@ -2644,7 +2644,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-workspace') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-ui-refinement') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}
@@ -2812,12 +2812,12 @@
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
     <script src="{{ url_for('static', filename='js/mrl.js', v='8') }}"></script>
-    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-workspace') }}"></script>
+    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-ui-refinement') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-replay.css', v='15') }}">
     <script src="{{ url_for('static', filename='js/flight-replay-rotary-model.js', v='5') }}"></script>
     <script src="{{ url_for('static', filename='js/flight-replay-fixed-model.js', v='3') }}"></script>
-    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-workspace') }}"></script>
-    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-workspace') }}"></script>
+    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-ui-refinement') }}"></script>
+    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-ui-refinement') }}"></script>
     <script src="{{ url_for('static', filename='js/popup-drag.js', v='2') }}"></script>
 </body>
 </html>

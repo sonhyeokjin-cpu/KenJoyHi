@@ -19,6 +19,7 @@ def main():
                 assert page.locator('#'+ident).count()==1,ident
                 assert (page.locator('#'+ident).is_visible() if ident=='minMaxBtn' else page.locator('#'+ident+' + .toggle-slider').is_visible()),ident
             assert page.locator('.wl-direct #fft-btn').count()==0
+            assert page.locator('.wl-direct #plot-capture-open').is_visible()
             assert page.locator('#fft-btn').count()==1
             page.locator('#wl-group-more').click()
             assert page.locator('.wl-command-menu').get_by_text('FFT',exact=True).count()==1

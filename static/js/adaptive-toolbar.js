@@ -7,9 +7,9 @@ const control=(text,fn)=>{const b=node('button',text,'wl-command');b.type='butto
 const groups={
  signal:['fft','lpf','bpf','ma','rms'],
  engineering:['scatter','rotor','derived'],
- flight:['review','replay','event','setlog','timeline'],
+ flight:['review','event','setlog','timeline'],
  data:['compare','diagnostics','unit','bit'],
- view:['workspace','layout','alignment','code','export','interval'],
+ view:['workspace','layout','alignment','code','export'],
  ai:['ai']
 };
 const specs={
@@ -26,11 +26,11 @@ const specs={
  derived:['New Derived','파생 파라미터 수식','derived-para-btn'],
  event:['Event Finder','이벤트 찾기 복수 조건 구간 검색','diagnostics-launch'],
  review:['Flight Review','시험카드 시험점 비행시험','flight-review-open'],
- replay:['3D Flight Replay','3D 항공기 자세 GPS 궤적 재생','flight-replay-open'],
  setlog:['Test Log','타임 로그 등록','time-segment-btn'],
  code:['Code Plotting','코드 플로팅','plot-code-open'],
  export:['Export Charts','차트 이미지 SVG HTML 내보내기','plot-export-open'],
- interval:['Select Interval','분석 구간 두 점 선택','analysis-interval-btn'],
+
+ capture:['Capture','전체 차트 캡처 PNG SVG HTML','plot-capture-open'],
  timeline:['Flight Timeline','비행 타임라인 로그 이벤트',''],
  compare:['Data Comparison','데이터 비교','data-comparison-btn'],
  diagnostics:['Diagnostics','진단 데이터 품질 이벤트 찾기','diagnostics-launch'],
@@ -42,8 +42,8 @@ const specs={
  ai:['AI 분석','기존 이미지 기반 AI 해석','ai-analysis-btn']
 };
 const titles={signal:'Signal',engineering:'Engineering',flight:'Flight Test',data:'Data',view:'View',ai:'AI'};
-const primary=['add','undo','minmax','setlog','interval','review','ai'];
-const fixed=new Set(['add','undo','minmax','setlog','interval']);
+const primary=['add','undo','minmax','setlog','capture','review','ai'];
+const fixed=new Set(['add','undo','minmax','setlog','capture']);
 let toolbar,strip,menu,palette,search,list,anchor=null,activeGroup='',favorites=[],favoriteBox,contextBox,timeline,timelineShown=false,resizeFrame=0,timelinePage=0;
 const current=id=>$(specs[id]?.[2]);
 function enabled(id){const target=current(id);if(id==='timeline')return document.querySelector('[data-tab=plot]')?.classList.contains('active');return !!target&&!target.disabled&&!(['lpf','bpf','ma','rms'].includes(id)&&!document.querySelector('[data-filter='+id+']'));}
@@ -67,7 +67,7 @@ function selectProxy(id){const source=current(id),wrap=node('label',undefined,'w
 function entry(id){if(['layout','alignment'].includes(id))return selectProxy(id);const row=node('div',undefined,'wl-menu-row'),b=proxy(id);const caption=node('small',reason(id)||specs[id][1]);b.replaceChildren(node('strong',specs[id][0]),caption);if(specs[id][3])b.append(node('kbd',specs[id][3]));row.append(b);if(!primary.includes(id)){const star=control(favorites.includes(id)?'★':'☆',()=>pin(id));star.classList.add('wl-star');star.setAttribute('aria-label',(favorites.includes(id)?'Unpin ':'Pin ')+specs[id][0]);star.setAttribute('aria-pressed',String(favorites.includes(id)));star.title='즐겨찾기 · 최대 4개';row.append(star);}return row;}
 function suggested(){const ids=typeof selectedCharts==='undefined'?[]:selectedCharts;const selected=typeof charts==='undefined'?[]:charts.filter(c=>ids.includes(c.id));return selected.length===1?['minmax','fft','lpf','setlog']:selected.length===2?['scatter','compare','setlog']:['review','event','compare'];}
 function renderMenu(group){if(!group)return;menu.replaceChildren();const section=(label,ids)=>{menu.append(node('div',label,'wl-menu-title'));for(const id of ids)menu.append(entry(id));};
- if(group==='more'){const rec=suggested();section('현재 작업에 적합한 도구',rec);for(const [g,ids] of Object.entries(groups)){const rest=ids.filter(id=>!rec.includes(id));if(rest.length)section(titles[g],rest);}const basic=['add','undo','minmax'].filter(id=>!rec.includes(id));if(basic.length)section('기본 명령',basic);}
+ if(group==='more'){const rec=suggested();section('현재 작업에 적합한 도구',rec);for(const [g,ids] of Object.entries(groups)){const rest=ids.filter(id=>!rec.includes(id));if(rest.length)section(titles[g],rest);}const basic=['add','undo','minmax','capture'].filter(id=>!rec.includes(id));if(basic.length)section('기본 명령',basic);}
  else if(group==='context')section('현재 작업에 적합한 도구',suggested());
  else section(titles[group]||'Tools',groups[group]||[]);
 }
