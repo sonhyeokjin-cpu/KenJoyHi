@@ -7,9 +7,9 @@
     <link rel="preload" as="image" href="{{ url_for('static', filename='images/startup-sky-4k.webp', v='cloud4k') }}">
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261211-workspace-hd') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261211-report-wheel') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/channel-ui.css', v='1') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='4') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='5') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
     <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/html2canvas.min.js') }}"></script>
@@ -1060,7 +1060,7 @@
             #alignment-toolbar-group { margin-left:auto; flex:0 0 auto; border-right:0; padding-right:0; }
         #alignment-toolbar-group .toolbar-select { margin-top:0; flex:0 0 auto; white-space:nowrap; }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='dbbinding3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/code-plotting.css', v='dbbinding4') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ai-analysis.css', v='2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css', v='3') }}">
 </head>
@@ -1268,7 +1268,7 @@
 
             <section id="code-workspace" hidden aria-label="Code Plotting workspace">
                 <div class="cp-toolbar">
-                    <button id="cp-return-2d" type="button">← 2D Plotting</button><button id="cp-run">▶ Run Plot</button><button id="cp-ai-agent" type="button">✦ AI Agent</button><button id="cp-stop" disabled>■ Stop</button>
+                    <button id="cp-return-2d" type="button" aria-label="Back to charts" title="Return to 2D Plotting">← Back to Charts</button><button id="cp-run">▶ Run Plot</button><button id="cp-ai-agent" type="button">✦ AI Agent</button><button id="cp-stop" disabled>■ Stop</button>
                     <button id="cp-reset">Reset Example</button><button id="cp-open">Open .py</button>
                     <input id="cp-file" type="file" accept=".py,.txt" hidden style="display:none">
                     <button id="cp-save">Save .py</button>
@@ -1624,7 +1624,7 @@
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261211-workspace-hd') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261211-report-wheel') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='20261211-multi') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2654,7 +2654,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-workspace-hd') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-report-wheel') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}
@@ -2822,12 +2822,12 @@
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
     <script src="{{ url_for('static', filename='js/mrl.js', v='8') }}"></script>
-    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-workspace-hd') }}"></script>
+    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-report-wheel') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-replay.css', v='16') }}">
     <script src="{{ url_for('static', filename='js/flight-replay-rotary-model.js', v='5') }}"></script>
     <script src="{{ url_for('static', filename='js/flight-replay-fixed-model.js', v='3') }}"></script>
-    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-workspace-hd') }}"></script>
-    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-workspace-hd') }}"></script>
+    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-report-wheel') }}"></script>
+    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-report-wheel') }}"></script>
     <script src="{{ url_for('static', filename='js/popup-drag.js', v='2') }}"></script>
 </body>
 </html>

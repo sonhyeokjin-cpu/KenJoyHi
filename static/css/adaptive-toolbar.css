@@ -61,3 +61,5 @@
 .wl-standalone #ai-analysis-btn{color:#12658e}
 .wl-groups .wl-command{min-height:30px}
 @media(max-width:1100px){.wl-standalone{margin-left:0}.wl-standalone .btn,.wl-groups .wl-command{font-size:11px;padding:5px 7px}}
+
+.wl-standalone{margin-left:0}
