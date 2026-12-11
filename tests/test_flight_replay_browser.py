@@ -94,8 +94,14 @@ def main():
             assert page.locator('#wr-value-aos').inner_text()=='-2.00 deg'
             assert quarter.get_attribute('data-pose-source')=='ahrs'
             assert not page.locator('#wr-display-options').evaluate('e=>e.open')
+            assert page.locator('.wr-camera-tools').evaluate("e=>Array.from(e.children,x=>x.id||x.querySelector('input')?.id)")==['wr-metrics-toggle','wr-follow','wr-full-path','wr-zoom','wr-true-scale','wr-wire','wr-display-options']
+            assert page.locator('#wr-overview').count()==0 and page.locator('#wr-zoom-reset').count()==0
+            assert not page.locator('#wr-show-logs').is_visible()
             page.locator('#wr-options-summary').click()
             assert page.locator('#wr-side-mode').is_visible()
+            assert page.locator('#wr-display-options #wr-show-logs').is_visible()
+            page.locator('#wr-show-logs').check()
+            page.locator('#wr-show-logs').uncheck()
             page.locator('#wr-side-mode').select_option('world')
             assert page.locator('[data-camera=side] canvas').get_attribute('data-side-mode')=='world'
             page.locator('#wr-side-mode').select_option('heading')
@@ -186,7 +192,9 @@ def main():
             quarter.focus()
             quarter.press('ArrowRight')
             assert float(quarter.get_attribute('data-camera-azimuth'))>39.65
-            page.locator('#wr-zoom-reset').click()
+            quarter.press('ArrowLeft')
+            page.locator('#wr-zoom').fill('1')
+            page.locator('#wr-zoom').press('Tab')
             assert len(requests)==1
             page.locator('#wr-options-summary').click()
             assert page.locator('#wr-gps-smooth').is_checked()
@@ -221,9 +229,9 @@ def main():
             page.locator('#wr-ghost').uncheck()
             assert quarter.get_attribute('data-ghost-count')=='0'
             page.locator('#wr-options-close').click()
-            page.locator('#wr-overview').click()
+            page.locator('#wr-full-path').click()
             assert quarter.get_attribute('data-camera-mode')=='perspective-overview'
-            page.locator('#wr-overview').click()
+            page.locator('#wr-full-path').click()
             page.locator('#wr-reset').click()
             assert page.locator('#wr-value-lat').inner_text()=='35.000000 deg'
             assert requests[0]['channels']['rpm']['unit']=='%'
