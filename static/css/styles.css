@@ -3409,3 +3409,6 @@ th {
 .sidebar .wl-readout-toggles .toggle-switch{flex:0 0 30px;width:30px}
 .sidebar .wl-readout-toggles .toggle-label{font-size:11px;line-height:1.3}
 .sidebar .wl-readout-toggles .toggle-switch input:disabled+.toggle-slider{opacity:.45;cursor:not-allowed}
+
+/* Chart titles are interactive; override the original passive canvas label. */
+.chart-container .chart-title{pointer-events:auto;cursor:text}
