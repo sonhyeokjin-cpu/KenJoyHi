@@ -76,6 +76,7 @@ REQUIRED_FILES = (
     "static/js/flight-replay.js",
     "static/js/flight-replay-rotary-model.js",
     "static/js/flight-replay-fixed-model.js",
+    "static/models/kuh1_surion_wavelab.json",
     "static/models/KF21_Boramae_16.9m.obj",
     "static/models/AH64_combat_helicopter_15m_noradome.obj",
     "static/css/flight-replay.css",

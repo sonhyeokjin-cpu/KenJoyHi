@@ -57,6 +57,8 @@ def main():
             assert page.locator('#wr-aircraft').input_value()=='mah'
             assert page.locator('#wr-aircraft option[value=mah]').inner_text()=='회전익(MAH)'
             assert page.locator('#wr-aircraft option[value=fixed]').inner_text()=='고정익'
+            page.wait_for_function("!document.querySelector('#wr-aircraft option[value=surion]').disabled")
+            assert page.locator('#wr-aircraft option[value=surion]').inner_text()=='회전익(수리온)'
             page.locator('#wr-lat').fill('GPS latitude')
             page.locator('.wr-picker-item').filter(has_text='GPS latitude').click()
             assert page.locator('#wr-lat').input_value()=='lat'
