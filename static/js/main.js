@@ -6830,3 +6830,92 @@ document.addEventListener('DOMContentLoaded',()=>{
  document.addEventListener('keydown',e=>{if(analysisPicking&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finishInterval(null);}},true);
  document.addEventListener('wavelab-logs-changed',renderUnifiedTestLogs);
 });
+
+
+// Export a bounded snapshot of the rendered plot data, not an unlabelled raw-data export.
+function exportTrace(t,v,range,limit){
+ const points=[];let first=0,last=t.length;
+ while(first<last&&t[first]<range.min)first++;while(last>first&&t[last-1]>range.max)last--;
+ const n=last-first,step=Math.max(1,Math.ceil(n/Math.max(1,Math.floor(limit/5))));
+ const add=i=>{if(i>=first&&i<last&&Number.isFinite(t[i]))points.push([t[i],isFiniteChartValue(v[i])?Number(v[i]):null]);};
+ if(n<=limit){for(let i=first;i<last;i++)add(i);return {points,reduced:false};}
+ for(let a=first;a<last;a+=step){
+  const b=Math.min(last,a+step);let mn=-1,mx=-1,gap=-1;
+  for(let i=a;i<b;i++){if(!isFiniteChartValue(v[i])){if(gap<0)gap=i;continue;}if(mn<0||v[i]<v[mn])mn=i;if(mx<0||v[i]>v[mx])mx=i;}
+  for(const i of [...new Set([a,mn,mx,gap,b-1])].filter(i=>i>=a).sort((x,y)=>x-y))add(i);
+ }
+ return {points,reduced:true};
+}
+function buildChartExportModel(){
+ const ordered=charts.slice(),populated=ordered.filter(c=>c.parameters.length&&validTimeRange(c.plot?.scales.x.min,c.plot?.scales.x.max));
+ if(!populated.length)throw Error('No populated charts to export');
+ const total=populated.reduce((n,c)=>n+c.parameters.length,0),limit=Math.max(1000,Math.min(12000,Math.floor(300000/total))),panels=[];
+ for(const c of ordered){
+  const u=c.plot,x=validTimeRange(u?.scales.x.min,u?.scales.x.max);if(!c.parameters.length||!x)continue;
+  const labels=normalizeChartLabels(c.labels),series=[];
+  for(const [i,name] of c.parameters.entries()){
+   const d=c.display?.series[i];if(d?.hidden)continue;
+   const axis=c.display?.mode==='dual'&&d?.axis==='right'?'right':'left',r=exportTrace(u.data[0],u.data[i+1]||[],x,limit);
+   series.push({name:isShowDescription?((window.configData||[]).find(r=>r.parameter_name===name)?.description||name):name,color:d?.color||baseSeriesColors[i%baseSeriesColors.length],axis,points:r.points,reduced:r.reduced});
+  }
+  const left=validTimeRange(u.scales.y.min,u.scales.y.max)||{min:0,max:1},right=validTimeRange(u.scales.yRight?.min,u.scales.yRight?.max)||left;
+  const logs=visibleTimeLogs(timeSegments,c,x.min,x.max,hideAllLogs).map(r=>({start:Number(r.start),end:Number(r.end),name:logLabel(r),color:safeSegmentColor(r.color)}));
+  const refs=c.display?.mode==='normalized'?[]:profileLinesForAxis(c,'left').map(r=>({value:r.value,name:r.name,color:r.color}));
+  panels.push({title:labels.title||'Chart '+(ordered.indexOf(c)+1),y:labels.y||(c.display?.mode==='normalized'?'Normalized (%)':''),rightLabel:labels.right,x,left,right,series,logs,refs,interval:analysisPickedRange,origin:relativeXOrigin(u),irig:isIrigTime&&Number.isFinite(sourceClockStart)?sourceClockStart:null});
+ }
+ const grid=chartGridSpec(ordered.length,chartLayoutMode);
+ return {panels,cols:Math.max(1,Math.min(grid.cols,panels.length)),source:document.getElementById('status-file-name').textContent,created:new Date().toISOString(),reduced:panels.some(p=>p.series.some(s=>s.reduced))};
+}
+// Self-contained vector renderer; reused unchanged inside the exported HTML.
+function chartExportSvg(panel,range=panel.x,id='p'){
+ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+ const col=x=>/^#[0-9a-f]{6}$/i.test(x||'')?x:'#4680a8',f=x=>Number.isFinite(x)?Number(x.toPrecision(7)).toString():'—';
+ const W=700,L=78,R=panel.series.some(s=>s.axis==='right')?78:20,T=43,B=242,plotW=W-L-R,H=310+Math.ceil(panel.series.length/2)*22;
+ const px=t=>L+(t-range.min)/(range.max-range.min)*plotW,py=(v,a)=>B-(v-a.min)/(a.max-a.min)*(B-T),n=v=>Number.isFinite(v)?v.toFixed(2):'0';
+ const text=(x,y,v,extra='')=>'<text x="'+x+'" y="'+y+'" '+extra+'>'+esc(v)+'</text>';
+ function timeLabel(t){if(panel.irig===null)return f(t-(panel.origin||0));const x=panel.irig+t,day=Math.floor(x/86400),sec=((x%86400)+86400)%86400;return String(Math.floor(sec/3600)).padStart(2,'0')+':'+String(Math.floor(sec%3600/60)).padStart(2,'0')+':'+(sec%60).toFixed(2).padStart(5,'0');}
+ let svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" font-family="Arial,sans-serif" font-size="12" fill="#263b4c"><rect width="'+W+'" height="'+H+'" fill="white" stroke="#cbd7e1"/><defs><clipPath id="'+id+'"><rect x="'+L+'" y="'+T+'" width="'+plotW+'" height="'+(B-T)+'"/></clipPath></defs>';
+ svg+=text(16,25,panel.title,'font-size="16" font-weight="600"');
+ for(let i=0;i<=4;i++){const y=T+(B-T)*i/4,x=L+plotW*i/4;svg+='<path d="M'+L+' '+y+'H'+(W-R)+' M'+x+' '+T+'V'+B+'" stroke="#dce5ec" fill="none"/>';svg+=text(L-8,y+4,f(panel.left.max-(panel.left.max-panel.left.min)*i/4),'text-anchor="end"');if(R===78)svg+=text(W-R+8,y+4,f(panel.right.max-(panel.right.max-panel.right.min)*i/4));svg+=text(x,B+20,timeLabel(range.min+(range.max-range.min)*i/4),'text-anchor="middle" font-size="10"');}
+ svg+=text(17,(T+B)/2,panel.y,'transform="rotate(-90 17 '+(T+B)/2+')" text-anchor="middle"');
+ if(R===78)svg+=text(W-15,(T+B)/2,panel.rightLabel,'transform="rotate(90 '+(W-15)+' '+(T+B)/2+')" text-anchor="middle"');
+ svg+='<g clip-path="url(#'+id+')">';
+ for(const log of panel.logs){const a=px(log.start),b=px(log.end);if(b<L||a>W-R)continue;svg+='<rect x="'+n(a)+'" y="'+T+'" width="'+n(Math.max(1,b-a))+'" height="'+(B-T)+'" fill="'+col(log.color)+'" opacity=".15"/>'+text(n(Math.max(L+2,a+2)),T+13,log.name,'font-size="10"');}
+ if(panel.interval){const a=px(panel.interval.min),b=px(panel.interval.max);svg+='<rect x="'+n(a)+'" y="'+T+'" width="'+n(b-a)+'" height="'+(B-T)+'" fill="#1689a7" opacity=".09"/>';}
+ for(const ref of panel.refs){if(!Number.isFinite(ref.value))continue;const y=py(ref.value,panel.left);svg+='<path d="M'+L+' '+n(y)+'H'+(W-R)+'" fill="none" stroke="'+col(ref.color)+'" stroke-dasharray="5 3"/>'+text(W-R-4,n(y-4),ref.name,'text-anchor="end" font-size="10"');}
+ for(const s of panel.series){let d='',pen=false,prev=null;const axis=s.axis==='right'?panel.right:panel.left;
+  for(const p of s.points){if(!Number.isFinite(p[1])){pen=false;prev=null;continue;}if(p[0]<range.min){prev=p;pen=false;continue;}if(p[0]>range.max){if(pen)d+='L'+n(px(p[0]))+' '+n(py(p[1],axis));break;}if(!pen&&prev&&prev[0]<range.min){d+='M'+n(px(prev[0]))+' '+n(py(prev[1],axis));pen=true;}d+=(pen?'L':'M')+n(px(p[0]))+' '+n(py(p[1],axis));pen=true;prev=p;}
+  svg+='<path d="'+d+'" fill="none" stroke="'+col(s.color)+'" stroke-width="1.4" vector-effect="non-scaling-stroke"/>';
+ }
+ svg+='</g><rect x="'+L+'" y="'+T+'" width="'+plotW+'" height="'+(B-T)+'" fill="none" stroke="#9aafbd"/>'+text((L+W-R)/2,B+39,panel.irig===null?'Time (s)':'Source clock (HH:MM:SS.ss)','text-anchor="middle" font-size="11"');
+ panel.series.forEach((s,i)=>{const x=24+(i%2)*340,y=B+64+Math.floor(i/2)*22;svg+='<path d="M'+x+' '+(y-4)+'h18" stroke="'+col(s.color)+'" stroke-width="3"/>'+text(x+24,y,(s.name.length>46?s.name.slice(0,45)+'…':s.name)+(s.axis==='right'?' [R]':''),'font-size="11"');});
+ if(panel.series.some(s=>s.reduced))svg+=text(16,H-9,'Display envelope exported · not raw samples','font-size="10" fill="#946526"');
+ return svg+'</svg>';
+}
+function exportAllSvg(model){
+ const w=700,h=430,cols=model.cols,rows=Math.ceil(model.panels.length/cols);
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="'+(cols*w)+'" height="'+(rows*h+34)+'" viewBox="0 0 '+cols*w+' '+(rows*h+34)+'"><rect width="100%" height="100%" fill="#e8eef3"/><text x="12" y="23" font-family="Arial" font-size="15" fill="#203448">WaveLab · exported chart data (visible interval)</text>'+model.panels.map((p,i)=>'<g transform="translate('+((i%cols)*w)+' '+(34+Math.floor(i/cols)*h)+')">'+chartExportSvg(p,p.x,'p'+i)+'</g>').join('')+'</svg>';
+}
+function exportStandaloneHtml(model){
+ const json=JSON.stringify(model).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+ const render=chartExportSvg.toString();
+ return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WaveLab · Chart Snapshot</title><style>body{font:14px system-ui;margin:16px;color:#233849;background:#eff4f8}header{display:flex;flex-wrap:wrap;gap:12px;align-items:center}button{padding:7px 12px;border:1px solid #a5bac9;border-radius:6px;background:white;cursor:pointer}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}.tile{min-width:0;background:white;border-radius:6px;overflow:hidden}.tile svg{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}.tile small{display:block;padding:6px 12px;color:#5c7283}</style><header><strong>WaveLab · Interactive chart snapshot</strong><button id="reset">Reset all zoom</button><span id="source"></span></header><p>Scroll over a chart to zoom the exported time range; drag to pan. The file is self-contained, uses the exported visible data only, and does not reconstruct omitted raw samples. Y scale remains as exported.</p><div id="grid"></div><script>const model='+json+';const render='+render+';document.getElementById("source").textContent=model.source+" · "+model.created+(model.reduced?" · display envelope":"");const states=model.panels.map(p=>({...p.x}));const grid=document.getElementById("grid");const nodes=model.panels.map((p,i)=>{const el=document.createElement("div");el.className="tile";grid.append(el);let drag=null;function draw(){el.innerHTML=render(p,states[i],"p"+i);const s=document.createElement("small");s.textContent="DB time: "+states[i].min.toFixed(6)+" – "+states[i].max.toFixed(6)+" s";el.append(s);}function zoom(a,b){const full=p.x.max-p.x.min,span=Math.min(full,Math.max(full/10000,b-a));a=Math.max(p.x.min,Math.min(p.x.max-span,a));states[i]={min:a,max:a+span};draw();}el.addEventListener("wheel",e=>{const svg=el.querySelector("svg");if(!svg||!svg.contains(e.target))return;e.preventDefault();const r=svg.getBoundingClientRect(),q=Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*700-78)/(700-78-(p.series.some(s=>s.axis==="right")?78:20)))),v=states[i],span=(v.max-v.min)*Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.002),center=v.min+(v.max-v.min)*q;zoom(center-span*q,center+span*(1-q));},{passive:false});el.addEventListener("pointerdown",e=>{if(e.button!==0||!el.querySelector("svg")?.contains(e.target))return;drag={x:e.clientX,a:states[i].min,b:states[i].max,width:el.querySelector("svg").getBoundingClientRect().width*(700-78-(p.series.some(s=>s.axis==="right")?78:20))/700};el.setPointerCapture(e.pointerId);});el.addEventListener("pointermove",e=>{if(!drag)return;const dt=(drag.x-e.clientX)/drag.width*(drag.b-drag.a);zoom(drag.a+dt,drag.b+dt);});el.addEventListener("pointerup",()=>drag=null);el.addEventListener("pointercancel",()=>drag=null);el.addEventListener("dblclick",()=>{states[i]={...p.x};draw();});draw();return draw;});document.getElementById("reset").onclick=()=>{model.panels.forEach((p,i)=>{states[i]={...p.x};nodes[i]();});};<\/script></html>';
+}
+function downloadChartFile(content,type,extension){
+ const blob=content instanceof Blob?content:new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='WaveLab_Charts_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+extension;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function captureFullPlotPng(){
+ const area=document.getElementById('plot-area');if(!area||!charts.some(c=>c.parameters.length))throw Error('No chart data');
+ const w=area.scrollWidth,h=area.scrollHeight,scale=Math.min(2,Math.sqrt(40000000/Math.max(1,w*h)));
+ if(scale<.5)throw Error('Chart area is too large; use SVG or HTML');
+ const canvas=await html2canvas(area,{scale,width:w,height:h,logging:false,useCORS:false,backgroundColor:'#ffffff',onclone:doc=>{const el=doc.getElementById('plot-area');el.style.height=h+'px';el.style.maxHeight='none';el.style.overflow='visible';el.scrollTop=0;el.querySelectorAll('.wl-cursor-values,.wl-log-detail').forEach(n=>n.style.display='none');el.querySelectorAll('.selected,.multi-selected').forEach(n=>n.classList.remove('selected','multi-selected'));}});
+ const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed')),'image/png'));downloadChartFile(blob,'image/png','png');
+}
+function openChartExport(){
+ if(!charts.some(c=>c.parameters.length)){showNotification('Plot channels before exporting','error');return;}
+ const dlg=makeChartDialog('Export all charts'),note=document.createElement('p');note.textContent='All populated tiles, including offscreen scroll rows. PNG captures the chart area. SVG and standalone HTML use vector traces from the current rendered time range (bounded display data, not raw archive).';dlg.append(note);
+ for(const [name,run] of [['PNG · full chart capture',captureFullPlotPng],['SVG · scalable vector',()=>downloadChartFile(exportAllSvg(buildChartExportModel()),'image/svg+xml','svg')],['HTML · offline zoom / pan',()=>downloadChartFile(exportStandaloneHtml(buildChartExportModel()),'text/html','html')]]){
+  const b=document.createElement('button');b.type='button';b.className='btn';b.style.cssText='display:block;width:100%;margin:8px 0;text-align:left;padding:12px';b.textContent=name;b.onclick=async()=>{b.disabled=true;try{await run();showNotification('Chart export requested');}catch(e){showNotification(e.message,'error');}finally{b.disabled=false;}};dlg.append(b);
+ }
+ dlg.showModal();
+}
