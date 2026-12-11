@@ -47,7 +47,7 @@ const fixed=new Set(['add','undo','minmax','setlog','interval']);
 let toolbar,strip,menu,palette,search,list,anchor=null,activeGroup='',favorites=[],favoriteBox,contextBox,timeline,timelineShown=false,resizeFrame=0,timelinePage=0;
 const current=id=>$(specs[id]?.[2]);
 function enabled(id){const target=current(id);if(id==='timeline')return document.querySelector('[data-tab=plot]')?.classList.contains('active');return !!target&&!target.disabled&&!(['lpf','bpf','ma','rms'].includes(id)&&!document.querySelector('[data-filter='+id+']'));}
-function reason(id){if(enabled(id))return '';if(id==='fft')return '파라미터가 표시된 차트를 선택하세요.';if(['lpf','bpf','ma','rms'].includes(id))return '파라미터 하나가 표시된 차트 1개를 선택하세요.';if(id==='scatter')return 'DB에 파라미터가 2개 이상 필요합니다.';if(id==='timeline')return 'Parameters 탭을 여세요.';return '데이터 또는 선택 상태를 먼저 확인하세요.';}
+function reason(id){if(enabled(id))return '';if(id==='fft')return '파라미터가 표시된 차트를 선택하세요.';if(['lpf','bpf','ma','rms'].includes(id))return '파라미터 하나가 표시된 차트 1개를 선택하세요.';if(id==='scatter')return 'DB에 파라미터가 2개 이상 필요합니다.';if(id==='timeline')return '2D Plotting 탭을 여세요.';return '데이터 또는 선택 상태를 먼저 확인하세요.';}
 function invoke(id){
  if(!enabled(id))return;
  closeMenu();if(palette?.open)palette.close();

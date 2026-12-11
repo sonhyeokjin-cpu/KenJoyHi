@@ -3346,3 +3346,11 @@ th {
 #log-batch-dialog.wl-inline-batch table{min-width:720px}
 #time-segment-popup[data-unified=true] #time-segment-form{min-width:0}
 .sidebar .tab[data-tab=replay]{white-space:normal;line-height:1.2}
+
+/* 2D/3D workspace redesign: keep titles legible and bottom legend bounded. */
+.sidebar .tab{min-width:0;line-height:1.2;text-align:center;white-space:normal;padding-left:5px;padding-right:5px;font-size:11px}
+.sidebar .tab.wl-code-parent{color:#12688b;background:#e4f2f8}
+.chart-container .readout-label{min-width:0;max-width:min(190px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--trace-color);font-weight:600}
+.chart-container .readout-chip .readout-index{display:none}
+.chart-container .readout-strip{max-height:66px;overflow-y:auto;overflow-x:hidden}
+#analysis-interval-btn[aria-pressed=true]{background:#d9eff4;color:#12617a;border-color:#1590b0}

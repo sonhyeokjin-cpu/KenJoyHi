@@ -197,7 +197,7 @@ function openFrequency(source){
  closeFrequency();freqSource=source;if((source.series?.length||1)>1&&$('freq-mode').value==='spectrogram')$('freq-mode').value='fft';$('fft-popup').style.display='flex';$('freq-min').value='0';$('freq-max').value='';if(typeof ResizeObserver==='function'){freqObserver=new ResizeObserver(scheduleFrequencyFit);freqObserver.observe($('fft-chart'));}runFrequency();
 }
 async function runFrequency(){
- if(freqBusy||!freqSource)return;const v=++freqVersion;freqBusy=true;freqResult=null;freqBounds=null;destroyFrequencyPlot();$('freq-peaks').replaceChildren();freqControls();freqStatus('Analyzing raw samples…');
+ if(freqBusy||!freqSource)return;const v=++freqVersion,generation=typeof configGeneration==='number'?configGeneration:null;freqBusy=true;freqResult=null;freqResults=[];freqBounds=null;destroyFrequencyPlot();$('freq-peaks').replaceChildren();freqControls();freqStatus('Analyzing raw samples…');
  try{
   const sources=freqSource.series||[{parameter:freqSource.parameter,color:'#2196f3'}],results=[];
   for(const channel of sources){

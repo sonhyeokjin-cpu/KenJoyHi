@@ -524,7 +524,7 @@ function logLabel(seg){return String((document.getElementById('log-label-mode')?
 document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawRelativeXAxis();});
 // DOM labels receive pointer events without moving the chart time coordinate.
 // Both chart detail and Move to Log use the same edit form and undo path.
-function openTimeLogEditor(seg, listDiv=null){return openUnifiedTestLog(seg);}
+function openTimeLogEditor(seg){if(!undoBlocked()&&seg)openUnifiedTestLog(seg);}
 
 function syncLogLabels(chart,plot,segments,min,max){
  const over=plot.over;if(!over)return;
@@ -1117,7 +1117,7 @@ document.getElementById('apply-unit-conversion')?.addEventListener('click', asyn
 // Tab switching
 document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active','wl-code-parent'));
         document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
         
         tab.classList.add('active');
@@ -1133,6 +1133,7 @@ document.querySelectorAll('.tab').forEach(tab => {
         if(analysisToolbar)analysisToolbar.style.display=codeActive?'none':'';
         if(tab.dataset.tab==='replay'){plotArea.style.display='grid';notepadArea.style.display='none';document.getElementById('flight-replay-open').click();return;}
         if(codeActive){
+            document.querySelector('[data-tab=plot]').classList.add('wl-code-parent');
             plotArea.style.display='none';refreshScrollHints();
             notepadArea.style.display='none';
             document.dispatchEvent(new Event('wavelab-code-tab-open'));
@@ -1247,7 +1248,8 @@ fileInput.addEventListener('change', async (e) => {
             }
             
             // 공통 성공 로직
-            if (typeof updateGlobalTimeInfo === 'function') updateGlobalTimeInfo();
+            if (typeof updateGlobalTimeInfo === 'function') await updateGlobalTimeInfo();
+            await loadParameters();
             const derivedParaBtn = document.getElementById('derived-para-btn');
             if (derivedParaBtn) {
                 derivedParaBtn.disabled = false;
@@ -1664,6 +1666,7 @@ function updateGridLayout() {
     }
 }
 function resetPlotArea() {
+    clearAnalysisInterval();
     expandedChartId=null;expandedScrollTop=0;
     globalThis.WaveLabReviewEvidence?.clear();
     clearUndoHistory();
@@ -1772,30 +1775,12 @@ window.addEventListener('DOMContentLoaded', () => {
         document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();derivedParaBtn.focus();}});
 
 
-        // Time Segment 드롭다운 생성
-        if (!document.getElementById('time-segment-dropdown')) {
-            const timeSegmentDropdown = document.createElement('div');
-            timeSegmentDropdown.className = 'filter-dropdown';
-            timeSegmentDropdown.id = 'time-segment-dropdown';
-            // 버튼
-            timeSegmentBtn = document.createElement('button');
-            timeSegmentBtn.id = 'time-segment-btn';
-            timeSegmentBtn.className = 'btn';
-            timeSegmentBtn.textContent = 'Test Log';
-            timeSegmentBtn.style.whiteSpace = 'nowrap'; // 줄바꿈 방지
-            // 드롭다운 메뉴
-            const dropdownContent = document.createElement('div');
-            dropdownContent.className = 'dropdown-content';
-            dropdownContent.innerHTML = `
-                <a href="#" data-segment="set">Set Log</a>
-                <a href="#" data-segment="select">Move to Log / Modify / Delete</a>
-            `;
-            timeSegmentDropdown.appendChild(timeSegmentBtn);
-            timeSegmentDropdown.appendChild(dropdownContent);
-            dataToolbarGroup.insertBefore(timeSegmentDropdown, dataToolbarGroup.children[1] || null);
-            timeSegmentBtn.onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};
-            dropdownContent.hidden=true;dropdownContent.style.setProperty('display','none','important');
-            dropdownContent.querySelectorAll('a').forEach(link=>link.onclick=e=>{e.preventDefault();openUnifiedTestLog();});
+        // One public action, with hidden legacy aliases for integrations.
+        if(!document.getElementById('time-segment-btn')){
+            timeSegmentBtn=document.createElement('button');timeSegmentBtn.type='button';timeSegmentBtn.id='time-segment-btn';timeSegmentBtn.className='btn';timeSegmentBtn.textContent='Test Log';timeSegmentBtn.onclick=()=>openUnifiedTestLog();
+            dataToolbarGroup.insertBefore(timeSegmentBtn,dataToolbarGroup.children[1]||null);
+            const aliases=document.createElement('div');aliases.id='time-segment-dropdown';aliases.hidden=true;aliases.style.display='none';
+            for(const key of ['set','select']){const b=document.createElement('button');b.type='button';b.dataset.segment=key;b.onclick=()=>openUnifiedTestLog();aliases.append(b);}dataToolbarGroup.append(aliases);
         }
     } else {
         // 이미 존재하는 경우에도 참조
@@ -3389,7 +3374,7 @@ async function fetchChartData(parameter, start, end) {
     const range=await requireAnalysisInterval();
     if(!range||generation!==configGeneration)return;
     const series=picked.map(name=>({parameter:name,color:selected.flatMap(c=>c.display?.series||[]).find(s=>s.name===name)?.color||baseSeriesColors[names.indexOf(name)%baseSeriesColors.length]}));
-    window.WaveLabExtendedAnalysis?.openFrequency({parameter:series[0].parameter,series,start:range.min,end:range.max});
+    window.WaveLabExtendedAnalysis?.openFrequency({parameter:series[0].parameter,series,start:range.min,end:range.max,require_complete:true});
  }
 
 function simpleFFT(real, imag) {
@@ -3586,6 +3571,7 @@ document.addEventListener('click',e=>{
 function updateButtonStates() {
     updateStatisticsToggle();
     const chart=selectedCharts.length===1 ? charts.find(c=>c.id===selectedCharts[0]) : null;
+    const ready=parameters.length>0;for(const id of ['db-test-log','db-new-derived','time-segment-btn']){const b=document.getElementById(id);if(b)b.disabled=!ready;}
     const single=Boolean(chart && chart.parameters.length===1);
     const fftAvailable=analysisSelected().length>0;
     const scatterAvailable=analysisChannelNames().length>=2;
@@ -4005,7 +3991,7 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
             // Update chart title with filter information
             const chartContainer = document.getElementById(chart.id);
             const titleElement = chartContainer.querySelector('.chart-title');
-            titleElement.textContent = `${chart.parameters[0]}${filterTitle}`;
+            updateChartTitle(chart);
             
             // Update existing chart with filtered data
             await updateChart(chart.id, result.parameter,false);
@@ -6591,6 +6577,7 @@ function updateCursorValueBox(chart,u,valid,timestamp,footer){
 }
 let unifiedLogId=null;
 function openUnifiedTestLog(record=null){
+ if(!parameters.length&&!timeSegments.length){showNotification('Open a data file first','error');return;}
  const $=id=>document.getElementById(id),popup=$('time-segment-popup'),form=$('time-segment-form'),body=popup.querySelector('.time-log-body');
  if(!popup||!form)return;
  popup.dataset.unified='true';popup.querySelector('.segment-list')?.remove();popup.querySelector('.popup-header h3').textContent='Test Log';popup.style.display='flex';form.style.display='';
