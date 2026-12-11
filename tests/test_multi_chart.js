@@ -16,6 +16,7 @@ function runMultiChartTests(source,helper){
  check(opts.series[1].scale==='y'&&opts.series[2].scale==='yRight','series axis assignment');
  check(opts.legend.show===false,'native multirow legend disabled');
  const reduced=M.sanitize(state,[names[7],names[3]]);check(reduced.focus===names[7]&&reduced.series[1].color==='#123456','metadata keyed by exact name');
+ const promoted=M.sanitize(state,names);promoted.focus=null;const unfocused=M.sanitize(promoted,names);check(unfocused.focus===null&&unfocused.topSeries===names[7],'focus clear retains top curve');check(M.sanitize(unfocused,[names[0]]).topSeries===null,'removed curve clears promotion');
  const c={display:{mode:'normalized'},plot:{series:Array(11)}},x=[0,1,2,3],raw=[[0,50,100,150],[1000,1000,null,1000]];
  const out=env.buildPlotData(c,x,raw,{min:1,max:2});
  check(out.length===11&&out.every(v=>v.length===4),'aligned display arrays');

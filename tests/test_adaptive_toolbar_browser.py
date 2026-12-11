@@ -13,9 +13,16 @@ def main():
             page=browser.new_page(viewport={'width':1600,'height':1000},reduced_motion='reduce')
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
+            page.route('**/api/parameters',lambda r:r.fulfill(json=['A','B']))
             page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='load')
             page.wait_for_selector('#wl-adaptive-toolbar')
+            page.wait_for_function("parameters.length===2 && !document.getElementById('db-new-derived').disabled")
+            page.locator('#db-new-derived').click()
+            assert page.locator('.wl-command-menu .wl-menu-row strong').all_text_contents()==['Unit Conversion','New Derived (Python)','BIT Extractor','Rotor / Helicopter']
+            assert page.locator('[data-tab=file]').evaluate("e=>e.classList.contains('active')")
+            page.keyboard.press('Escape')
             page.locator('[data-tab=plot]').click()
+            assert page.locator('.wl-shortcut-help').evaluate("e=>e.getBoundingClientRect().right >= e.parentElement.getBoundingClientRect().right-2")
             for ident in ['show-description-toggle','fixed-scale-toggle','hide-all-logs-toggle','relative-x-toggle','irig-time-toggle','minMaxBtn','sync-values-toggle']:
                 assert page.locator('#'+ident).count()==1,ident
                 assert page.locator('#'+ident+' + .toggle-slider').is_visible(),ident

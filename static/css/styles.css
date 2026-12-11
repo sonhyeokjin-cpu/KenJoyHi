@@ -3399,7 +3399,8 @@ th {
 #mrl-dialog #parameter-library-panel #library-channel{font:12px/1.5 Inter,'Segoe UI','Malgun Gothic',sans-serif}
 #mrl-dialog #mrl-title{font:600 15px/1.4 Inter,'Segoe UI','Malgun Gothic',sans-serif}
 
-.wl-replay-playhead{position:absolute;top:0;bottom:0;width:12px;transform:translateX(-50%);background:rgba(14,116,144,.18);border-left:1px solid #0e7490;border-right:1px solid #0e7490;pointer-events:none;z-index:2}
+.wl-replay-playhead{position:absolute;top:0;bottom:0;width:1.5px;transform:translateX(-50%);background:#476d85;box-shadow:0 0 0 .5px rgba(255,255,255,.55);pointer-events:none;z-index:3}
+.wl-replay-playhead::before{content:'';position:absolute;top:0;left:50%;width:0;height:0;transform:translateX(-50%);border-left:4px solid transparent;border-right:4px solid transparent;border-top:6px solid #476d85}
 .wl-replay-playhead[hidden]{display:none!important}
 .sidebar .tab[data-tab=replay]{font-size:11px;white-space:nowrap}
 

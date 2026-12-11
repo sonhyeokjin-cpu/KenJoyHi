@@ -153,7 +153,10 @@ function sanitizeDisplay(raw,names){
   const s=Array.isArray(raw?.series)?raw.series.find(x=>x?.name===name):null;
   return {name,color:typeof s?.color==='string'&&/^#[0-9a-f]{6}$/i.test(s.color)?s.color:colors[i],axis:oneOf(s?.axis,['left','right'],i===0?'left':'right'),hidden:s?.hidden===true};
  });
- return {mode,series,focus:series.some(s=>s.name===raw?.focus&&!s.hidden)?raw.focus:null};
+ const focus=series.some(s=>s.name===raw?.focus&&!s.hidden)?raw.focus:null;
+ // Focus is temporary styling; topSeries is the last promoted curve.
+ const topSeries=focus||(series.some(s=>s.name===raw?.topSeries)?raw.topSeries:null);
+ return {mode,series,focus,topSeries};
 }
 function sanitizeTemplate(raw){
  if(!plain(raw)||raw.format!=='wavelab-workspace'||raw.version!==1)throw Error('Unsupported workspace format/version.');

@@ -65,3 +65,6 @@
 .wl-standalone{margin-left:0}
 
 .wl-shortcut-help{margin-left:0;min-width:28px}.wl-shortcut-row{display:flex;gap:12px;align-items:center;padding:5px 9px;border-bottom:1px solid #e5ebf0}.wl-shortcut-row kbd{min-width:102px;color:#42657c;font-weight:600}
+
+/* Keep analysis commands consecutive; the help control alone uses remaining space. */
+.wl-adaptive-toolbar>.wl-shortcut-help{margin-left:auto;flex:none;align-self:center}

@@ -958,10 +958,16 @@ function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간:
 launch.onclick=async()=>{
  if(dialog.open){if(replayWindow){replayWindow.focus();if(document.querySelector('[data-tab=replay].active'))document.querySelector('[data-tab=plot]').click();}return;}closeDisplayOptions();$('wr-metrics').hidden=false;$('wr-metrics-toggle').setAttribute('aria-pressed','true');follow=true;quarterOverview=false;$('wr-full-path').setAttribute('aria-pressed','false');$('wr-follow').setAttribute('aria-pressed','true');$('wr-overview').setAttribute('aria-pressed','false');controller?.abort();channelSet=null;descriptions=new Map();closePicker();refreshMatches();lockMapping(false);clear();range=currentRange();describeRange();if(document.querySelector('[data-tab=replay].active')){dialog.classList.add('wr-full');$('wr-maximize').setAttribute('aria-pressed','true');$('wr-maximize').textContent='▣ Restore';}dialog.showModal();draw();setStatus('DB 채널 확인 중…');if(typeof refreshTimeSegments==='function')refreshTimeSegments();$('wr-load').disabled=true;
  const version=++loadVersion;controller=new AbortController();
- try{const r=await json('/api/flight-replay/channels',{signal:controller.signal});if(version!==loadVersion)return;channels=r.channels;descriptions=new Map(Object.entries(r.descriptions||{}));channelSet=new Set(channels);epoch=r.epoch;token=r.token;list.replaceChildren();refreshMatches();$('wr-load').disabled=!range;refreshColorControls();setStatus(range?'파라미터와 저장 단위를 지정하세요.':'현재 차트 구간을 먼저 선택하세요.');}catch(e){if(version===loadVersion)setStatus(e.message);}
+ try{const r=await json('/api/flight-replay/channels',{signal:controller.signal});if(version!==loadVersion)return;channels=r.channels;descriptions=new Map(Object.entries(r.descriptions||{}));channelSet=new Set(channels);epoch=r.epoch;token=r.token;list.replaceChildren();refreshMatches();$('wr-load').disabled=false;refreshColorControls();setStatus(range?'파라미터와 저장 단위를 지정하세요.':'현재 차트 구간을 먼저 선택하세요.');}catch(e){if(version===loadVersion)setStatus(e.message);}
 };
 $('wr-load').onclick=async()=>{
- if(!range||!channelSet)return;clear();saveMapping();refreshMatches();
+ if(!channelSet||mappingLocked)return;
+ // This closure stays in the opener's realm after the dialog is adopted by
+ // the child window. Read the live main-chart scales, not the launch snapshot.
+ const requested=currentRange();
+ if(!requested){setStatus('2D Plotting에서 현재 시간 구간을 먼저 선택하세요.');return;}
+ range={min:requested.min,max:requested.max};describeRange();
+ clear();saveMapping();refreshMatches();
  const mapping={},missing=[],skipped=[],mode=$('wr-alt').value;
  for(const [key,m] of extraMetrics){const name=m.input.value;if(channelSet.has(name))mapping[key]={name,unit:'raw'};else if(name)skipped.push(name);}
  for(const [key,label] of fields){
@@ -975,7 +981,7 @@ $('wr-load').onclick=async()=>{
  const datum=$('wr-datum').valueAsNumber,gap=$('wr-gap').value===''?null:$('wr-gap').valueAsNumber;
  if(!Number.isFinite(datum)||(gap!==null&&(!Number.isFinite(gap)||gap<=0))){setStatus('지면 기준과 보간 간격을 확인하세요.');return;}
  const version=++loadVersion;controller=new AbortController();$('wr-load').disabled=true;lockMapping(true);setStatus('원본 채널 시간축 정렬 중…');
- try{const r=await json('/api/flight-replay/sample',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','X-WaveLab-Replay-Token':token},body:JSON.stringify({epoch,start:range.min,end:range.max,channels:mapping,altitude_source:mode,max_gap:gap})});if(version!==loadVersion)return;data=r;loadedColorName=mapping.color?.name||'';sceneDatum=datum;rebuildScene();$('wr-seek').max=String(r.range[1]-r.range[0]);$('wr-play').disabled=false;$('wr-reset').disabled=false;$('wr-seek').disabled=false;setStatus('GeoTIFF 선택 가능 · '+r.frame_rate.toFixed(2)+' samples/s · 동기화 유효 '+(r.coverage*100).toFixed(1)+'% · 고도: '+r.altitude_source+' · 스냅샷'+(skipped.length?' · 선택 채널 미매칭: '+skipped.join(', '):''));draw();}catch(e){if(version===loadVersion){clear();setStatus(e.message);}}finally{if(version===loadVersion){$('wr-load').disabled=false;lockMapping(false);}}
+ try{const r=await json('/api/flight-replay/sample',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','X-WaveLab-Replay-Token':token},body:JSON.stringify({epoch,start:requested.min,end:requested.max,channels:mapping,altitude_source:mode,max_gap:gap})});if(version!==loadVersion)return;data=r;range={min:r.range[0],max:r.range[1]};describeRange();loadedColorName=mapping.color?.name||'';sceneDatum=datum;rebuildScene();$('wr-seek').max=String(r.range[1]-r.range[0]);$('wr-play').disabled=false;$('wr-reset').disabled=false;$('wr-seek').disabled=false;setStatus('GeoTIFF 선택 가능 · '+r.frame_rate.toFixed(2)+' samples/s · 동기화 유효 '+(r.coverage*100).toFixed(1)+'% · 고도: '+r.altitude_source+' · 스냅샷'+(skipped.length?' · 선택 채널 미매칭: '+skipped.join(', '):''));draw();}catch(e){if(version===loadVersion){clear();setStatus(e.message);}}finally{if(version===loadVersion){$('wr-load').disabled=false;lockMapping(false);}}
 };
 function publishReplayTime(){if(typeof setReplayPlayhead!=='function')return;const t=performance.now();if(!data){setReplayPlayhead(null);return;}if(playing&&t-lastPublished<32)return;lastPublished=t;setReplayPlayhead(data.range[0]+elapsed);}
 function cleanupReplay(){closeDisplayOptions();++loadVersion;controller?.abort();controller=null;lockMapping(false);clear();}

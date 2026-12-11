@@ -23,9 +23,9 @@ def main():
                     return route.fulfill(json=dict(name='local.tif',width=4,height=4,bounds=[-1000,-1000,1000,1000],values=[120]*16,min=120,max=120,coverage=1,origin=[35,128],resolution=[500,500],unit='m'))
                 body=route.request.post_data_json
                 requests.append(body)
-                assert body['start']==2 and body['end']==6
+                assert (body['start'],body['end']) in [(2,6),(3,5)]
                 assert body['channels']['lat']['unit']=='deg'
-                t=[2,3,4,5,6]
+                t=[body['start']+(body['end']-body['start'])*i/4 for i in range(5)]
                 values=dict(lat=[35,35.0001,None,35.0003,35.0004],lon=[128,128.0001,None,128.0003,128.0004],
                     roll=[0,10,None,20,25],pitch=[0,5,None,10,15],yaw=[0,90,None,180,-90],
                     gps=[310,311,None,313,314],baro=[300,301,None,303,304],radar=[100,101,None,103,104],speed=[50,51,None,53,54],rpm=[80,100,None,110,120])
@@ -36,7 +36,7 @@ def main():
                 if 'aos' in body['channels']:values['aos']=[-2,0,None,2,3]
                 if 'metric_1' in body['channels']:values['metric_1']=[10,20,None,30,40]
                 return route.fulfill(json=dict(time=t,values=values,valid=[True,True,False,True,True],
-                    frame_rate=1,altitude_source=('gps' if 'gps' in body['channels'] and body['altitude_source']=='auto' else 'baro'),range=[2,6],coverage=.8))
+                    frame_rate=1,altitude_source=('gps' if 'gps' in body['channels'] and body['altitude_source']=='auto' else 'baro'),range=[body['start'],body['end']],coverage=.8))
             page.route('**/api/flight-replay/**',mock)
             page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='load')
             page.wait_for_function("typeof createChart==='function'")
@@ -294,6 +294,13 @@ def main():
             detached.locator('#wr-seek').evaluate("(e)=>{e.value='1';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             page.wait_for_function('Number.isFinite(replayPlayhead)')
             assert page.locator('.wl-replay-playhead:visible').count()>0
+            assert page.locator('.wl-replay-playhead:visible').first.evaluate("e=>parseFloat(getComputedStyle(e).width)<3")
+            page.evaluate("setChartXRange(charts[0],{min:3,max:5})")
+            detached.locator('#wr-load').click()
+            detached.wait_for_function("!document.getElementById('wr-play').disabled")
+            assert requests[-1]['start']==3 and requests[-1]['end']==5
+            assert detached.locator('#wr-seek').get_attribute('max')=='2'
+            page.wait_for_function('Math.abs(replayPlayhead-3)<1e-6')
             detached.locator('#wr-close').click()
             page.wait_for_function('replayPlayhead===null && !!document.getElementById("wl-replay")')
             available.remove('lat')

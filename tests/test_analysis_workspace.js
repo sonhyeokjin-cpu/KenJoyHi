@@ -181,6 +181,7 @@ async function runWorkspaceTests(source){
  const multi=pure.sanitizeTemplate({...raw,charts:[{parameters:names,display,statisticsEnabled:false},{parameters:[names[9]],statisticsEnabled:true}],recipes:[]});
  check(multi.charts[0].parameters.length===10,'ten channel template supported');
  check(multi.charts[0].display.mode==='dual'&&multi.charts[0].display.focus===names[8]&&multi.charts[0].display.series[4].hidden,'multi-series settings saved');
+ check(multi.charts[0].display.topSeries===names[8],'last promoted curve saved');
  const reduced=pure.buildChartState(multi,[names[8],names[9]],{min:0,max:5},()=> 'multi');
  check(reduced.items[0].statisticsEnabled===false&&reduced.items[1].statisticsEnabled===true,'per-chart statistics retained');
  check(reduced.items[0].display.series[0].name===names[8]&&reduced.items[0].display.series[0].color==='#123456','channel keyed settings survive missing labels');

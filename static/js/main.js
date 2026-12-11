@@ -2093,7 +2093,7 @@ function refreshChartChrome(chart){
             const short=document.createElement('span');short.className='readout-index';short.textContent=String(i+1)+(display.mode==='dual'?(s.axis==='right'?'R':'L'):'');
             const label=document.createElement('span');label.className='readout-label';label.textContent=isShowDescription?((window.configData||[]).find(r=>r.parameter_name===s.name)?.description||s.name):s.name;label.title=s.name;
             chip.append(dot,label,short,value);
-            chip.onclick=e=>{e.stopPropagation();changeChartDisplay(chart.id,d=>{d.focus=d.focus===s.name?null:s.name;const row=d.series.find(x=>x.name===s.name);if(row)row.hidden=false;},'Focus series');};
+            chip.onclick=e=>{e.stopPropagation();changeChartDisplay(chart.id,d=>{d.focus=d.focus===s.name?null:s.name;if(d.focus)d.topSeries=d.focus;const row=d.series.find(x=>x.name===s.name);if(row)row.hidden=false;},'Focus series');};
             chip.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();openSeriesManager(chart);};
             strip.append(chip);
         }
@@ -2124,7 +2124,7 @@ function openSeriesManager(chart){
         const name=document.createElement('span');name.textContent=globalThis.WaveLabChannelUI?.label(s.name)||s.name;name.title=name.textContent;
         const color=document.createElement('input');color.type='color';color.value=s.color;color.setAttribute('aria-label','Color '+s.name);color.oninput=()=>s.color=color.value;
         const visible=document.createElement('input');visible.type='checkbox';visible.checked=!s.hidden;visible.setAttribute('aria-label','Show '+s.name);visible.onchange=()=>{s.hidden=!visible.checked;if(s.hidden&&state.focus===s.name)state.focus=null;};
-        const focus=document.createElement('input');focus.type='radio';focus.name='series-focus';focus.checked=state.focus===s.name;focus.setAttribute('aria-label','Focus '+s.name);focus.onchange=()=>{state.focus=s.name;s.hidden=false;visible.checked=true;};
+        const focus=document.createElement('input');focus.type='radio';focus.name='series-focus';focus.checked=state.focus===s.name;focus.setAttribute('aria-label','Focus '+s.name);focus.onchange=()=>{state.focus=s.name;state.topSeries=s.name;s.hidden=false;visible.checked=true;};
         const axis=document.createElement('select');axis.setAttribute('aria-label','Axis '+s.name);for(const a of ['left','right']){const o=document.createElement('option');o.value=a;o.textContent=a==='left'?'L':'R';axis.append(o);}axis.value=s.axis;axis.disabled=state.mode!=='dual';axis.onchange=()=>s.axis=axis.value;
         table.append(name,color,visible,focus,axis);
     }
@@ -2168,9 +2168,9 @@ function refreshScrollHints(){
     scrollHints.forEach((el,i)=>{const n=i?counts.below:counts.above;el.hidden=!active||!n;if(!el.hidden){el.textContent=(i?'▼ ':'▲ ')+n+' more chart'+(n===1?'':'s');el.style.left=(r.left+r.width/2)+'px';el.style.top=(i?r.bottom-25:r.top+3)+'px';}});
 }
 
-// Preserve series indices / scale assignments; paint the focused line last.
+// Keep the last promoted curve on top even when its temporary focus is cleared.
 function drawFocusedTrace(u,chartId){
- const chart=charts.find(c=>c.id===chartId),name=chart?.display?.focus;
+ const chart=charts.find(c=>c.id===chartId),name=chart?.display?.topSeries||chart?.display?.focus;
  const i=chart?.parameters.indexOf(name)??-1;
  if(i<0||chart.display.series[i]?.hidden||!u.series[i+1]?.show)return;
  const t=u.data?.[0],v=u.data?.[i+1],range=undoScale(u.scales.x),b=u.bbox;
@@ -2178,7 +2178,7 @@ function drawFocusedTrace(u,chartId){
  const scale=u.series[i+1].scale||'y',ctx=u.ctx,ratio=u.pxRatio||window.devicePixelRatio||1;
  const first=Math.max(0,sampleTimeBound(t,range.min)-1),end=Math.min(t.length,sampleTimeBound(t,range.max,true)+1);
  ctx.save();ctx.beginPath();ctx.rect(b.left,b.top,b.width,b.height);ctx.clip();
- ctx.strokeStyle=chart.display.series[i].color;ctx.lineWidth=2*ratio;ctx.globalAlpha=1-lineAlphaPercent/100;ctx.lineJoin='round';
+ ctx.strokeStyle=chart.display.series[i].color;ctx.lineWidth=(chart.display.focus===name?2:1)*ratio;ctx.globalAlpha=1-lineAlphaPercent/100;ctx.lineJoin='round';
  ctx.beginPath();let pen=false;
  for(let j=first;j<end;j++){if(!isFiniteChartValue(v[j])){pen=false;continue;}const x=u.valToPos(t[j],'x',true),y=u.valToPos(v[j],scale,true);if(!Number.isFinite(x)||!Number.isFinite(y)){pen=false;continue;}if(pen)ctx.lineTo(x,y);else ctx.moveTo(x,y);pen=true;}
  ctx.stroke();ctx.restore();
@@ -6777,7 +6777,7 @@ function drawAnalysisInterval(u){
  const a=analysisPickedRange?.min??analysisFirst,b=analysisPickedRange?.max;if(!Number.isFinite(a))return;const {left,top,width,height}=u.bbox,ctx=u.ctx;ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();const x=u.valToPos(a,'x',true),y=Number.isFinite(b)?u.valToPos(b,'x',true):null;if(y!==null){ctx.fillStyle='rgba(36,139,176,.12)';ctx.fillRect(x,top,y-x,height);}ctx.strokeStyle='#087e9c';ctx.lineWidth=2;ctx.setLineDash([5,3]);for(const v of [x,y])if(v!==null){ctx.beginPath();ctx.moveTo(v,top);ctx.lineTo(v,top+height);ctx.stroke();}ctx.restore();
 }
 document.addEventListener('DOMContentLoaded',()=>{
- const $=id=>document.getElementById(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=async()=>{if(undoBlocked())return;document.querySelector('[data-tab=plot]').click();await loadParameters();if(!parameters.length){showNotification('Open data first','error');return;}$('new-derived-action')?.click();};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
+ const $=id=>document.getElementById(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=()=>{if(undoBlocked()||!parameters.length)return;globalThis.WaveLabAdaptive?.openDerivedMenu($('db-new-derived'));};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
  $('plot-code-open').onclick=()=>document.querySelector('[data-tab=code]').click();$('cp-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();
  $('plot-export-open').onclick=openChartExport;$('plot-capture-open').onclick=openChartExport;
  initSyncValues();installWheelZoom();document.getElementById('wl-clear-parameter-selection')?.addEventListener('click',clearParameterSelection);const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
