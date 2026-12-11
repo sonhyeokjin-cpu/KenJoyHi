@@ -72,6 +72,7 @@ const status=(s)=>{$('log-batch-status').textContent=s;};
 function setBusy(v){busy=v;dialog.querySelectorAll('button,input,textarea').forEach(n=>n.disabled=v);if(!v)$('log-batch-save').disabled=!clock;}
 function render(){
  const body=$('log-batch-rows');body.replaceChildren();
+ if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=6;td.textContent='Paste Excel rows or add a row to begin.';td.style.cssText='color:#60778a;text-align:center;padding:20px 8px';tr.append(td);body.append(tr);}
  for(const [i,row] of rows.entries()){
   const tr=document.createElement('tr'),end=document.createElement('td');
   function update(){try{end.textContent=endTime(row,clock);end.className='';}catch(e){end.textContent=e.message;end.className='batch-error';}}

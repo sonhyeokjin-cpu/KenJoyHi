@@ -172,7 +172,7 @@ function sanitizeTemplate(raw){
   });
   const p=c.statsPosition;
   const display=c.display===undefined||c.display===null?null:sanitizeDisplay(c.display,parameters);
-  return {parameters,display,labels:{title:text(c.labels?.title,200),y:text(c.labels?.y,200),right:text(c.labels?.right,200)},yAxisFormat:oneOf(c.yAxisFormat,['auto','raw','k','M','G','m','µ','scientific'],'auto'),manualYScale:safeRange(c.manualYScale),fixedY:safeRange(c.fixedY),referenceLines:lines,
+  return {parameters,display,labels:{title:text(c.labels?.title,200),y:text(c.labels?.y,200),right:text(c.labels?.right,200),...(Number.isInteger(c.labels?.precision)&&c.labels.precision>=1&&c.labels.precision<=15?{precision:c.labels.precision}:{}),...(['auto','raw','k','M','G','m','µ','scientific'].includes(c.labels?.rightFormat)?{rightFormat:c.labels.rightFormat}:{}),...(Array.isArray(c.labels?.series)?{series:c.labels.series.filter(x=>typeof x?.name==='string'&&parameters.includes(x.name)&&typeof x?.label==='string').slice(0,10).map(x=>({name:x.name,label:text(x.label,200)}))}:{})},yAxisFormat:oneOf(c.yAxisFormat,['auto','raw','k','M','G','m','µ','scientific'],'auto'),manualYScale:safeRange(c.manualYScale),fixedY:safeRange(c.fixedY),referenceLines:lines,
       ...(typeof c.statisticsEnabled==='boolean'?{statisticsEnabled:c.statisticsEnabled}:{}),
       statsPosition:plain(p)&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:Math.max(0,Math.min(1,p.x)),y:Math.max(0,Math.min(1,p.y))}:null};
  });
