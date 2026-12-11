@@ -940,7 +940,7 @@ function cleanupReplay(){closeDisplayOptions();++loadVersion;controller?.abort()
 function closeReplay(){if(!dialog.open)return;cleanupReplay();dialog.close();}
 $('wr-close').onclick=closeReplay;
 dialog.addEventListener('cancel',e=>{e.preventDefault();closeReplay();});
-dialog.addEventListener('close',()=>{if(!dialog.open)cleanupReplay();});
+dialog.addEventListener('close',()=>{if(!dialog.open){cleanupReplay();if(document.querySelector('[data-tab=replay].active'))document.querySelector('[data-tab=plot]').click();}});
 dialog.addEventListener('keydown',e=>{
  e.stopPropagation();if(e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|SELECT|TEXTAREA|BUTTON|SUMMARY)$/.test(e.target.tagName))return;
  if(e.target.tagName==='CANVAS'&&e.target.closest('[data-camera=quarter]')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){

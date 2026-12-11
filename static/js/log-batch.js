@@ -130,7 +130,7 @@ $('log-batch-save').onclick=async()=>{
   const response=await fetch('/api/time_segment/batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),data=await response.json();
   if(!response.ok||!data.success)throw Error(data.error||'일괄 등록 실패');
   rememberDatabaseUndo('Import '+data.count+' IADS Logs',data,null,epoch);
-  await refreshTimeSegments();dialog.close();$('time-segment-popup').style.display='none';showNotification(data.count+'개 Time Log 등록 완료');
+  await refreshTimeSegments();dialog.close();if(typeof openUnifiedTestLog==='function'&&$('time-segment-popup').dataset.unified==='true')openUnifiedTestLog();else $('time-segment-popup').style.display='none';showNotification(data.count+'개 Time Log 등록 완료');
  }catch(e){status(e.message);}finally{endUndoWork();setBusy(false);}
 };
 })();

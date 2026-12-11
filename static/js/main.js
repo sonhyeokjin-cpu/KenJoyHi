@@ -21,7 +21,7 @@ function undoScale(scale){
 function captureUndoCharts(){
     return {items:charts.map(c=>({id:c.id,parameters:c.parameters.slice(),x:undoScale(c.plot?.scales?.x),y:undoScale(c.plot?.scales?.y),
         display:c.display?JSON.parse(JSON.stringify(c.display)):null,yAxisFormat:c.yAxisFormat||'auto',manualYScale:c.manualYScale?{...c.manualYScale}:null,initialScale:c.initialScale?{...c.initialScale}:null,
-        referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
+        labels:c.labels?{...c.labels}:null,referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
         statsPosition:c.statsPosition?{...c.statsPosition}:null,statisticsEnabled:!!c.statisticsEnabled})),
         selectedChart,selectedCharts:selectedCharts.slice()};
 }
@@ -49,7 +49,7 @@ async function restoreUndoCharts(state){
         const restoredDisplay=(c.display||item.display)?WaveLabMultiChart.sanitize(item.display,item.parameters):null;
         const displayChanged=!!restoredDisplay&&JSON.stringify(c.display)!==JSON.stringify(restoredDisplay);
         if(restoredDisplay)c.display=restoredDisplay;
-        c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
+        const labelsChanged=JSON.stringify(normalizeChartLabels(c.labels))!==JSON.stringify(normalizeChartLabels(item.labels));c.labels=normalizeChartLabels(item.labels);c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
         c.statsPosition=item.statsPosition;c.statisticsEnabled=item.statisticsEnabled;
         c.yAxisFormat=item.yAxisFormat||'auto';c.manualYScale=item.manualYScale;c.initialScale=item.initialScale;
         if(changed){
@@ -62,7 +62,7 @@ async function restoreUndoCharts(state){
         }else if(c.parameters.length&&item.x&&!rangeContains(c.dataRange,item.x)){
             await updateChartData(c.id,c.parameters,item.x.min,item.x.max,true);
         }
-        if(c.display&&(displayChanged||changed)&&c.displaySignature!==JSON.stringify(c.display))rebuildChartDisplay(c,null,item.x);
+        if(labelsChanged||(c.display&&(displayChanged||changed)&&c.displaySignature!==JSON.stringify(c.display)))rebuildChartDisplay(c,null,item.x);
         if(item.x)setChartXRange(c,item.x);
         if(c.display?.mode==='normalized')c.plot.setScale('y',{min:0,max:100});
         else if(item.manualYScale)c.plot.setScale('y',item.manualYScale);
@@ -1165,6 +1165,7 @@ document.querySelectorAll('.tab').forEach(tab => {
         if(codeWorkspace)codeWorkspace.hidden=!codeActive;
         const analysisToolbar=document.querySelector('.main-content > .toolbar');
         if(analysisToolbar)analysisToolbar.style.display=codeActive?'none':'';
+        if(tab.dataset.tab==='replay'){plotArea.style.display='grid';notepadArea.style.display='none';document.getElementById('flight-replay-open').click();return;}
         if(codeActive){
             plotArea.style.display='none';refreshScrollHints();
             notepadArea.style.display='none';
@@ -1218,6 +1219,7 @@ fileInput.addEventListener('change', async (e) => {
 
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('file_type','auto');
 
     try {
         await appendOriginalNameMap(formData,file);
@@ -1297,7 +1299,7 @@ fileInput.addEventListener('change', async (e) => {
     } catch (error) {
         uploadStatus.textContent = `Error: ${error.message}`;
         uploadStatus.className = 'error';
-    }finally{endUndoWork();}
+    }finally{fileInput.value='';endUndoWork();}
 });
 
 // Fixed-wing upload handling
@@ -1811,7 +1813,7 @@ window.addEventListener('DOMContentLoaded', () => {
             timeSegmentBtn = document.createElement('button');
             timeSegmentBtn.id = 'time-segment-btn';
             timeSegmentBtn.className = 'btn';
-            timeSegmentBtn.textContent = 'Time Log';
+            timeSegmentBtn.textContent = 'Test Log';
             timeSegmentBtn.style.whiteSpace = 'nowrap'; // 줄바꿈 방지
             // 드롭다운 메뉴
             const dropdownContent = document.createElement('div');
@@ -1823,6 +1825,8 @@ window.addEventListener('DOMContentLoaded', () => {
             timeSegmentDropdown.appendChild(timeSegmentBtn);
             timeSegmentDropdown.appendChild(dropdownContent);
             dataToolbarGroup.insertBefore(timeSegmentDropdown, dataToolbarGroup.children[1] || null);
+            timeSegmentBtn.onclick=()=>openUnifiedTestLog();
+            dropdownContent.hidden=true;dropdownContent.style.setProperty('display','none','important');
             // 드롭다운 토글: 마우스 오버 시 열림
             timeSegmentDropdown.addEventListener('mouseenter', function() {
                 dropdownContent.style.display = 'block';
@@ -2240,7 +2244,7 @@ function updateChartReadout(chart,u=chart?.plot){
     }
     if(!valid&&!chart.firstReadoutCache)chart.firstReadoutCache=new WeakMap();
     footer.querySelectorAll('.readout-value').forEach(el=>{
-        const i=Number(el.dataset.index),sample=u.cursor?.idxs?.[i+1]??index;
+        const i=Number(el.dataset.index),sample=index;
         const name=chart.parameters[i];
         const cached=chart.rawDataByParameter?.get(name);
         const source=chart.readoutSources?.get(name);
@@ -2254,6 +2258,7 @@ function updateChartReadout(chart,u=chart?.plot){
         el.textContent=formatted;
         el.parentElement.title=(name||'')+': '+formatted+norm+(valid?(isFiniteChartValue(raw)?(isRawSampleAt(u,i+1,sample)?' [Raw]':' [Aligned]'):''):(first?' [First raw sample at '+formatCursorTime(u,first.time)+']':' [No valid sample in visible range]'))+(chart.displaySampled?' · Envelope display':'');
     });
+    updateCursorValueBox(chart,u,valid,timestamp,footer);
 }
 function refreshChartChrome(chart){
     const tile=document.getElementById(chart.id);if(!tile)return;
@@ -2263,7 +2268,7 @@ function refreshChartChrome(chart){
         const active=b.dataset.mode===display.mode;
         b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));b.disabled=!chart.parameters.length;
     });
-    const key=JSON.stringify(display);
+    const key=JSON.stringify([display,isShowDescription,(window.configData||[]).filter(r=>chart.parameters.includes(r.parameter_name)).map(r=>r.description)]);
     if(footer.dataset.state!==key){
         footer.dataset.state=key;footer.replaceChildren();
         const time=document.createElement('span');time.className='readout-time';time.textContent='T —';footer.append(time);
@@ -2274,7 +2279,8 @@ function refreshChartChrome(chart){
             chip.setAttribute('aria-label','Focus '+s.name);chip.setAttribute('aria-pressed',String(s.name===display.focus));
             const dot=document.createElement('span');dot.className='readout-dot';const value=document.createElement('span');value.className='readout-value';value.dataset.index=i;value.textContent='—';
             const short=document.createElement('span');short.className='readout-index';short.textContent=String(i+1)+(display.mode==='dual'?(s.axis==='right'?'R':'L'):'');
-            chip.append(dot,short,value);
+            const label=document.createElement('span');label.className='readout-label';label.textContent=isShowDescription?((window.configData||[]).find(r=>r.parameter_name===s.name)?.description||s.name):s.name;label.title=s.name;
+            chip.append(dot,label,short,value);
             chip.onclick=e=>{e.stopPropagation();changeChartDisplay(chart.id,d=>{d.focus=d.focus===s.name?null:s.name;const row=d.series.find(x=>x.name===s.name);if(row)row.hidden=false;},'Focus series');};
             chip.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();openSeriesManager(chart);};
             strip.append(chip);
@@ -2394,8 +2400,8 @@ function chartDisplayOptions(chartId,display,width,height){
                 space: () => isIrigTime ? 90 : 50,
                 values: formatXAxisValues
             },
-            { scale: 'y', label: '', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: 0, labelGap: 0, padding: 0, values: (u,ticks)=>display.mode==='normalized'?ticks.map(v=>v+'%'):WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) },
-            ...(display.mode==='dual'?[{scale:'yRight',side:1,stroke:'#B45309',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat)}]:[])
+            { scale: 'y', label: charts.find(c=>c.id===chartId)?.labels?.y||'', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: charts.find(c=>c.id===chartId)?.labels?.y?18:0, labelGap: 2, padding: 0, values: (u,ticks)=>display.mode==='normalized'?ticks.map(v=>v+'%'):WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) },
+            ...(display.mode==='dual'?[{scale:'yRight',label:charts.find(c=>c.id===chartId)?.labels?.right||'',labelSize:charts.find(c=>c.id===chartId)?.labels?.right?18:0,side:1,stroke:'#B45309',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat)}]:[])
         ],
         series: [
             { label: 'Time', value: formatCursorTime },
@@ -2456,6 +2462,7 @@ function createChart(restoredId=null) {
     chartTitle.className = 'chart-title';
     chartTitle.textContent = 'Click to select, then choose a parameter';
 
+    chartTitle.title='Double-click to edit chart title and Y-axis labels';chartTitle.addEventListener('dblclick',e=>{e.stopPropagation();editChartLabels(chartId);});
     const chartHeader = document.createElement('div');
     chartHeader.className = 'chart-header';
     const dragHandle = document.createElement('span');
@@ -5331,7 +5338,7 @@ function collectChartInfo() {
                 chart_id: chart.id,
                 chart_order: chartOrder,
                 parameters: chart.parameters,
-                scale_info: {...scaleInfo, display:chart.display, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale,yAxisFormat:chart.yAxisFormat||'auto'}
+                scale_info: {...scaleInfo, labels:chart.labels,display:chart.display, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale,yAxisFormat:chart.yAxisFormat||'auto'}
             });
             
             console.log(`Collected chart info for ${chart.id}:`, {
@@ -5389,7 +5396,7 @@ async function restoreChartLayout(chartLayout) {
             if (chartInfo.scale_info) {
                 try {
                     const scaleInfo = chartInfo.scale_info;
-                    chart.segmentScopeKey=scaleInfo.segmentScopeKey||chartInfo.chart_id||chart.id;
+                    chart.labels=normalizeChartLabels(scaleInfo.labels);chart.segmentScopeKey=scaleInfo.segmentScopeKey||chartInfo.chart_id||chart.id;
                     chart.referenceLines=normalizeReferenceLines(scaleInfo.referenceLines);
                     chart.yAxisFormat=WaveLabAxisFormat.normalize(scaleInfo.yAxisFormat);
                     chart.display=WaveLabMultiChart.sanitize(scaleInfo.display,chart.parameters);rebuildChartDisplay(chart);
@@ -6367,38 +6374,8 @@ function updateChartTitle(chart) {
         countElement.textContent = chart.parameters.length ? `${chart.parameters.length} CH${chart.displaySampled?' · E':''}` : 'EMPTY';
     }
 
-    if (chart.parameters.length === 0) {
-        titleElement.textContent = 'Select chart, then choose a channel';
-        return;
-    }
-    
-    if (isShowDescription) {
-        // Description 표시 모드
-        const seriesColors = chart.display?.series.map(s=>s.color)||baseSeriesColors; // 라인 색상 배열
-        const coloredTitle = chart.parameters.map((param, index) => {
-            const color = seriesColors[index % seriesColors.length];
-            
-            // Config에서 Description 찾기
-            const config = (window.configData || []).find(c => c.parameter_name === param);
-            const description = config ? config.description : '';
-            
-            // Description이 있으면 Description 사용, 없으면 파라미터 이름 사용
-            const displayText = description && description.trim() !== '' ? description : param;
-            
-            return `<span style="color: ${color}">${escapeHtml(displayText)}</span>`;
-        }).join(', ');
-        
-        titleElement.innerHTML = coloredTitle;
-    } else {
-        // 파라미터 이름 표시 모드 (기본)
-        const seriesColors = chart.display?.series.map(s=>s.color)||baseSeriesColors; // 라인 색상 배열
-        const coloredTitle = chart.parameters.map((param, index) => {
-            const color = seriesColors[index % seriesColors.length];
-            return `<span style="color: ${color}">${escapeHtml(param)}</span>`;
-        }).join(', ');
-        
-        titleElement.innerHTML = coloredTitle;
-    }
+    titleElement.textContent=chart.labels?.title||(chart.parameters.length?'Chart '+(charts.indexOf(chart)+1):'Select chart, then choose a channel');
+    titleElement.title='Double-click to edit chart title and axis labels';
 }
 
 // 모든 차트 타이틀 업데이트 함수

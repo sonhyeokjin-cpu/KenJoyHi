@@ -1086,8 +1086,9 @@
             </div>
             <div class="sidebar-tabs">
                 <div class="tab active" data-tab="file">Data Base</div>
-                <div class="tab" data-tab="plot">Parameters</div>
-                <div class="tab" data-tab="code">Code Plotting</div>
+                <div class="tab" data-tab="plot">2D Plotting</div>
+                <div class="tab" data-tab="replay">3D Flight Replay</div>
+                <div class="tab" data-tab="code" style="display:none">Code Plotting</div>
             </div>
             
             <div class="tab-content">
@@ -1097,7 +1098,7 @@
                     <div class="upload-container">
                         <input type="file" id="file-input" accept=".mat,.matlab,.csv,.db" style="display: none;">
                         <button id="upload-btn" class="btn"><span aria-hidden="true">＋</span><span>Open data file<br><small>CSV · MAT · DB</small></span></button>
-                        <button id="upload-fixed-wing-btn" class="btn"><span aria-hidden="true">＋</span><span>Open fixed-wing data</span></button>
+                        <button id="upload-fixed-wing-btn" type="button" style="display:none">Legacy import</button>
                         <details id="original-name-options" style="font-size:11px;margin:6px 0">
                             <summary style="cursor:pointer;color:#54728b">Original channel names · optional</summary>
                             <div style="padding:6px 0;color:#52687a;line-height:1.4">If the exporter already replaced dashes, attach a UTF-8 CSV with header <code>source_name,original_name</code>. Only explicitly mapped names change; duplicates are rejected.</div>
@@ -1106,11 +1107,13 @@
                         </details>
                         <div id="current-file"></div>
                         <div id="upload-status"></div>
-                        <div class="sidebar-section-label">WORKSPACE</div>
-                        <button id="workspace-library-side" class="btn" type="button"><span aria-hidden="true">▦</span><span>Analysis Workspace<br><small>Reusable analysis templates</small></span></button>
                         <button id="save-db-btn" class="btn"><span aria-hidden="true">↓</span><span>Save database</span></button>
-                        <button id="parameter-library-open" class="btn"><span aria-hidden="true">▤</span><span>Parameter Library</span></button>
+                        <button id="mrl-open" class="btn" type="button">Load MRL</button>
+                        <button id="db-test-log" class="btn" type="button">Test Log</button>
+                        <button id="db-new-derived" class="btn" type="button">New Derived</button>
+                        <button id="workspace-library-side" class="btn" type="button"><span aria-hidden="true">▦</span><span>Analysis Workspace<br><small>Reusable analysis templates</small></span></button>
                         <button id="ai-setup-btn" class="btn"><span aria-hidden="true">✦</span><span>AI agent setup</span></button>
+                        <button id="parameter-library-open" style="display:none">Parameter Library</button>
                     </div>
                 </div>
                 
@@ -1121,7 +1124,7 @@
                         <input id="parameter-search-input" type="search" placeholder="Search parameter or description" autocomplete="off" aria-label="Search parameters">
                         <button id="clear-parameter-search" type="button" aria-label="Clear parameter search">×</button>
                     </div>
-                    <button id="mrl-open" class="btn mrl-load-button" type="button">Load MRL</button>
+                    <button id="plot-parameter-library" class="btn" type="button">Parameter Library</button>
                     <div class="parameter-list-meta">
                         <span>AVAILABLE PARAMETERS</span>
                         <span id="parameter-result-count">0</span>
@@ -1177,6 +1180,7 @@
                         <!-- Parameters will be populated here -->
                     </div>
                 </div>
+                <div class="tab-pane" id="replay-tab"><div class="sidebar-section-label">3D FLIGHT REPLAY</div><p>Replay uses the current 2D chart time range.</p><button id="replay-tab-launch" class="btn" type="button">Open 3D Flight Replay</button><button id="replay-return-2d" class="btn" type="button">Return to 2D Plotting</button></div>
                 <div class="tab-pane" id="code-tab">
                     <div class="sidebar-section-label">PLOT TEMPLATE GALLERY</div>
                     <input id="code-template-search" type="search" placeholder="Search chart templates" aria-label="Search chart templates">
@@ -1211,9 +1215,10 @@
                     <span class="toolbar-group-label">ANALYSIS</span>
                     <button id="ai-analysis-btn" class="btn" title="Local AI Time Log analysis">✦ AI 분석</button>
                     <button id="flight-review-open" class="btn" type="button" title="시험카드 및 원본 수치 기반 비행시험 검토">Flight Review</button>
-                    <button id="flight-replay-open" class="btn" type="button" title="현재 구간 항공기 자세 및 비행 경로 3D 재생">Flight Replay</button>
+                    <button id="flight-replay-open" class="btn" type="button" title="현재 구간 항공기 자세 및 비행 경로 3D 재생">3D Flight Replay</button>
                     <button id="minMaxBtn" class="btn btn-primary" aria-pressed="false"><span class="shortcut-badge" style="display:none;">3</span><span class="stats-switch" aria-hidden="true"></span>Min/Max</button>
                     <button id="fft-btn" class="btn" title="FFT Analysis (Alt+4)"><span class="shortcut-badge" style="display:none;">4</span>FFT</button>
+                    <button id="plot-code-open" class="btn" type="button">Code Plotting</button><button id="plot-export-open" class="btn" type="button">Export Charts</button><button id="analysis-interval-btn" class="btn" type="button" title="Click two positions on a chart">Select Interval</button>
                     <button id="scatter-btn" class="btn disabled" disabled title="Scatter Plot (Alt+5)"><span class="shortcut-badge" style="display:none;">5</span>Scatter</button>
                     <div class="filter-dropdown">
                         <button id="filter-btn" class="btn disabled" disabled>Filter</button>
@@ -1609,7 +1614,7 @@
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261210-rms-v2') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261211-workspace') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='6') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2638,7 +2643,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='20261210-rms-v2') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-workspace') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}
@@ -2806,12 +2811,12 @@
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
     <script src="{{ url_for('static', filename='js/mrl.js', v='8') }}"></script>
-    <script src="{{ url_for('static', filename='js/log-batch.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-workspace') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-replay.css', v='15') }}">
     <script src="{{ url_for('static', filename='js/flight-replay-rotary-model.js', v='5') }}"></script>
     <script src="{{ url_for('static', filename='js/flight-replay-fixed-model.js', v='3') }}"></script>
-    <script src="{{ url_for('static', filename='js/flight-replay.js', v='25') }}"></script>
-    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='5') }}"></script>
+    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-workspace') }}"></script>
+    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-workspace') }}"></script>
     <script src="{{ url_for('static', filename='js/popup-drag.js', v='2') }}"></script>
 </body>
 </html>
