@@ -11,24 +11,24 @@ const groups={
  view:['layout','alignment','timeline']
 };
 const specs={
- add:['Add Chart','차트 추가','addChartBtn','Alt+1'],
+ add:['Add Chart','차트 추가','addChartBtn','A'],
  undo:['Undo','실행 취소','undo-action-btn','Ctrl+Z'],
- minmax:['Min/Max','최소 최대 통계 표시','minMaxBtn'],
- fft:['FFT','주파수 스펙트럼 진동','fft-btn','Alt+4'],
+ minmax:['Min/Max','최소 최대 통계 표시','minMaxBtn','M'],
+ fft:['FFT','주파수 스펙트럼 진동','fft-btn','F'],
  lpf:['LPF','Low-pass Filter · 저역 통과 필터','filter-btn'],
  bpf:['BPF','Band-pass Filter · 대역 통과 필터','filter-btn'],
  ma:['MA','Moving Average · 이동 평균','filter-btn'],
  rms:['RMS','Root Mean Square · 실효값 이동 계산','filter-btn'],
- scatter:['Scatter','산점도 두 채널','scatter-btn','Alt+5'],
+ scatter:['Scatter','산점도 두 채널','scatter-btn','S'],
  rotor:['Rotor / Helicopter','로터 헬기 회전 하중','rotor-launch'],
  derived:['New Derived (Python)','파생 파라미터 수식','derived-para-btn'],
  event:['Event Finder','이벤트 찾기 복수 조건 구간 검색','diagnostics-launch'],
  review:['Flight Review','시험카드 시험점 비행시험','flight-review-open'],
- setlog:['Test Log','타임 로그 등록','time-segment-btn'],
+ setlog:['Test Log','타임 로그 등록','time-segment-btn','L'],
  code:['Code Plotting','코드 플로팅','plot-code-open'],
  export:['Export Charts','차트 이미지 SVG HTML 내보내기','plot-export-open'],
 
- capture:['Capture','전체 차트 캡처 PNG SVG HTML','plot-capture-open','Alt+C'],
+ capture:['Capture','전체 차트 캡처 PNG SVG HTML','plot-capture-open','C'],
  timeline:['Flight Timeline','비행 타임라인 로그 이벤트',''],
  compare:['Data Comparison','데이터 비교','data-comparison-btn'],
  diagnostics:['Diagnostics','진단 데이터 품질 이벤트 찾기','diagnostics-launch'],
@@ -125,7 +125,7 @@ function init(){
  }
  const solo=node('div',undefined,'wl-standalone');
  for(const id of standalone){const b=current(id);if(b){b.textContent=specs[id][0];solo.append(b);}}
- strip.append(direct,groupBox,solo);toolbar.append(strip);
+ strip.append(direct,groupBox,solo);const help=control('?',()=>{const d=document.createElement('dialog');d.className='wl-command-palette';d.setAttribute('aria-label','Keyboard shortcuts');const head=node('div',undefined,'wl-palette-head');head.append(node('strong','Keyboard shortcuts'),control('×',()=>d.close()));d.append(head);for(const [key,label] of [['A','Add Chart'],['H','Full time range'],['L','Test Log'],['F','FFT'],['S','Scatter'],['C','Capture / Export'],['M','Min/Max'],['V','Sync Values'],['Y','Set Scale'],['K','Command Palette'],['Ctrl+Z','Undo'],['Delete','Remove selected charts'],['Shift + Wheel','Zoom time'],['Ctrl + Click','Select channels / charts']]){const row=node('div',undefined,'wl-shortcut-row');row.append(node('kbd',key),node('span',label));d.append(row);}d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();});help.title='Keyboard shortcuts';help.setAttribute('aria-label','Keyboard shortcuts');help.classList.add('wl-shortcut-help');strip.append(help);toolbar.append(strip);
  for(const g of shelves){g.classList.add('wl-command-shelf');g.setAttribute('aria-hidden','true');}
  toolbar.classList.add('wl-adaptive-ready');
  menu=node('div',undefined,'wl-command-menu');menu.hidden=true;document.body.append(menu);
@@ -133,7 +133,7 @@ function init(){
  search.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();list.querySelector('button:not(:disabled),select')?.focus();}if(e.key==='Enter'){const b=list.querySelector('[data-wl-command]:not(:disabled)');if(b){e.preventDefault();b.click();}}};
  list.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp'].includes(e.key))return;const els=[...list.querySelectorAll('button:not(:disabled),select')],i=els.indexOf(document.activeElement);if(i<0)return;e.preventDefault();(els[i+(e.key==='ArrowDown'?1:-1)]||search).focus();});
  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&palette.open){e.preventDefault();e.stopImmediatePropagation();palette.close();$('wl-group-signal')?.focus();}},true);
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){const b=anchor;closeMenu();b?.focus();}if(e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')&&!e.target.closest?.('input,textarea,select,[contenteditable],.monaco-editor')){e.preventDefault();openPalette();}});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){const b=anchor;closeMenu();b?.focus();}});
  document.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!anchor?.contains(e.target))closeMenu();});
  window.addEventListener('resize',fit);
  const observer=new ResizeObserver(()=>{fit();});observer.observe(toolbar);
@@ -146,7 +146,7 @@ function init(){
  document.addEventListener('wavelab-review-changed',()=>queueMicrotask(renderTimeline));
  document.addEventListener('wavelab-logs-changed',renderTimeline);
  document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{timeline.hidden=t.dataset.tab!=='plot'||!timelineShown;closeMenu();refresh();}));
- globalThis.WaveLabAdaptive={refresh,renderTimeline,closeMenu};
+ globalThis.WaveLabAdaptive={refresh,renderTimeline,closeMenu,openPalette};
  refresh();fit();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

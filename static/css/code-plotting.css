@@ -79,3 +79,5 @@
 #code-workspace #cp-db-apply:hover:not(:disabled){background:#1c5789;color:white}
 #code-workspace .cp-db-manual{font-size:12px;color:#53677b}
 #code-workspace .cp-db-manual summary{cursor:pointer}
+
+#code-workspace #cp-return-2d{display:inline-flex!important;align-items:center;gap:6px;flex:none;font:600 12px 'Segoe UI',sans-serif;color:#284c64;background:#e0edf4;border:1px solid #9ebdce;padding:8px 12px;white-space:nowrap}#code-workspace #cp-return-2d:hover{background:#cfe4ef}

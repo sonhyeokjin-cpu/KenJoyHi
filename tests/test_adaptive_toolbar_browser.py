@@ -34,11 +34,11 @@ def main():
             assert page.locator('.wl-command-menu select').count()==2
             assert page.locator('.wl-command-menu .wl-menu-row strong').all_text_contents()==['Flight Timeline']
             page.keyboard.press('Escape')
-            page.keyboard.press('Control+k')
+            page.keyboard.press('k')
             page.get_by_label('Search commands').fill('로터')
             assert page.locator('.wl-palette-list').get_by_text('Rotor / Helicopter',exact=True).count()==1
             page.keyboard.press('Escape')
-            page.keyboard.press('Control+k')
+            page.keyboard.press('k')
             page.get_by_label('Search commands').fill('Flight Timeline')
             page.locator('.wl-palette-list').get_by_role('button',name='Flight Timeline',exact=False).first.click()
             assert page.locator('#wl-timeline').is_visible()
