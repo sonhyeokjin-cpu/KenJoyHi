@@ -78,6 +78,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install 'Flask>=3,<4' 'playwright>=1.49,<2'
       - run: python -m playwright install --with-deps chromium
+      - run: python tests/test_workspace_v2_browser.py
       - run: python tests/test_parameter_ui_browser.py
       - run: python tests/test_adaptive_toolbar_browser.py
       - run: python tests/test_flight_review_browser.py

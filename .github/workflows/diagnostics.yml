@@ -95,13 +95,15 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install 'numpy>=1.26,<3' 'Flask>=3,<4' 'scipy>=1.11,<2' 'pandas>=2,<4' 'openpyxl>=3.1,<4' 'h5py>=3.10,<4'
+      - run: python -m unittest discover -s tests -p 'test_import_autodetect.py' -v
+      - run: node tests/test_workspace_v2.js
       - run: python -m unittest discover -s tests -p 'test_moving_rms.py' -v
       - run: python -m unittest discover -s tests -p 'test_homepage_render.py' -v
       - run: python -m compileall -q backend/diagnostics.py backend/diagnostics_api.py backend/rotor_analysis.py backend/fault_history.py
       - run: python -m unittest discover -s tests -p 'test_diagnostics*.py' -v
       - run: python -m unittest discover -s tests -p 'test_flight_review.py' -v
       - run: python -m unittest discover -s tests -p 'test_streaming_review.py' -v
-      - run: python -m pip install 'pytest>=8,<10' 'rasterio==1.4.3'
+      - run: python -m pip install 'pytest>=8,<10' 'rasterio==1.4.3' 'Pillow>=10,<13' 'Pillow>=10,<13'
       - run: python -m pytest -q tests/test_flight_replay.py
       - run: node --check static/js/flight-replay.js && node tests/test_flight_replay.js
       - run: node --check static/js/flight-review.js

@@ -21,7 +21,7 @@ function undoScale(scale){
 function captureUndoCharts(){
     return {items:charts.map(c=>({id:c.id,parameters:c.parameters.slice(),x:undoScale(c.plot?.scales?.x),y:undoScale(c.plot?.scales?.y),
         display:c.display?JSON.parse(JSON.stringify(c.display)):null,yAxisFormat:c.yAxisFormat||'auto',manualYScale:c.manualYScale?{...c.manualYScale}:null,initialScale:c.initialScale?{...c.initialScale}:null,
-        referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
+        labels:c.labels?{...c.labels}:null,referenceLines:JSON.parse(JSON.stringify(c.referenceLines||[])),segmentScopeKey:c.segmentScopeKey||c.id,
         statsPosition:c.statsPosition?{...c.statsPosition}:null,statisticsEnabled:!!c.statisticsEnabled})),
         selectedChart,selectedCharts:selectedCharts.slice()};
 }
@@ -49,7 +49,7 @@ async function restoreUndoCharts(state){
         const restoredDisplay=(c.display||item.display)?WaveLabMultiChart.sanitize(item.display,item.parameters):null;
         const displayChanged=!!restoredDisplay&&JSON.stringify(c.display)!==JSON.stringify(restoredDisplay);
         if(restoredDisplay)c.display=restoredDisplay;
-        c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
+        const labelsChanged=JSON.stringify(normalizeChartLabels(c.labels))!==JSON.stringify(normalizeChartLabels(item.labels));c.labels=normalizeChartLabels(item.labels);c.segmentScopeKey=item.segmentScopeKey;c.referenceLines=normalizeReferenceLines(item.referenceLines);
         c.statsPosition=item.statsPosition;c.statisticsEnabled=item.statisticsEnabled;
         c.yAxisFormat=item.yAxisFormat||'auto';c.manualYScale=item.manualYScale;c.initialScale=item.initialScale;
         if(changed){
@@ -62,7 +62,7 @@ async function restoreUndoCharts(state){
         }else if(c.parameters.length&&item.x&&!rangeContains(c.dataRange,item.x)){
             await updateChartData(c.id,c.parameters,item.x.min,item.x.max,true);
         }
-        if(c.display&&(displayChanged||changed)&&c.displaySignature!==JSON.stringify(c.display))rebuildChartDisplay(c,null,item.x);
+        if(labelsChanged||(c.display&&(displayChanged||changed)&&c.displaySignature!==JSON.stringify(c.display)))rebuildChartDisplay(c,null,item.x);
         if(item.x)setChartXRange(c,item.x);
         if(c.display?.mode==='normalized')c.plot.setScale('y',{min:0,max:100});
         else if(item.manualYScale)c.plot.setScale('y',item.manualYScale);
@@ -524,42 +524,7 @@ function logLabel(seg){return String((document.getElementById('log-label-mode')?
 document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawRelativeXAxis();});
 // DOM labels receive pointer events without moving the chart time coordinate.
 // Both chart detail and Move to Log use the same edit form and undo path.
-function openTimeLogEditor(seg, listDiv=null){
-    if(undoBlocked()||!seg)return;
-    const popup=document.getElementById('time-segment-popup'),form=document.getElementById('time-segment-form');
-    if(!listDiv)popup.querySelector('.segment-list')?.remove();
-    if(listDiv)listDiv.hidden=true;
-    form.style.display='';popup.style.display='flex';
-    popup.querySelector('.popup-header h3').textContent='Modify Log';
-    const name=document.getElementById('segment-name'),start=document.getElementById('segment-start'),end=document.getElementById('segment-end'),all=document.getElementById('segment-all-charts');
-    name.value=seg.name;document.getElementById('segment-description').value=seg.description||'';document.getElementById('segment-condition').value=seg.test_condition||'';start.value=seg.start;end.value=seg.end;all.checked=!Array.isArray(seg.chart_ids);
-    setSegmentColor(seg.color);updateTimeLogPopupTime();
-    document.getElementById('log-batch-open').hidden=true;
-    document.getElementById('log-save-action').textContent='Save Changes';
-    let busy=false;
-    function close(returnToList){
-        document.getElementById('log-batch-open').hidden=false;
-        document.getElementById('log-save-action').textContent='Save Log';
-        if(returnToList&&listDiv){form.style.display='none';listDiv.hidden=false;popup.querySelector('.popup-header h3').textContent='Move to Log / Modify / Delete';popup.querySelector('.close-btn').onclick=()=>{popup.style.display='none';listDiv.remove();form.style.display='';};}
-        else{popup.style.display='none';listDiv?.remove();form.style.display='';popup.querySelector('.popup-header h3').textContent='Set Log';}
-    }
-    popup.querySelector('.close-btn').onclick=()=>{if(!busy)close(true);};
-    form.onsubmit=async ev=>{
-        ev.preventDefault();if(busy||undoBlocked())return;
-        if(!form.reportValidity()||start.value===''||end.value===''||!validTimeRange(start.value,end.value)){alert('Enter a valid time range.');return;}
-        const scope=all.checked?null:(Array.isArray(seg.chart_ids)?seg.chart_ids:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id));
-        if(scope&&!scope.length){alert('Select populated charts or Show on all charts.');return;}
-        const epoch=beginUndoWork();busy=true;
-        try{
-            const res=await fetch('/api/time_segment/'+seg.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:Number(start.value)===Number(seg.start)?(seg.irig_time||document.getElementById('log-irig-start').value):document.getElementById('log-irig-start').value,start:Number(start.value),end:Number(end.value),color:document.getElementById('segment-color').value,chart_ids:scope,track_undo:true})});
-            const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Modify failed');
-            rememberDatabaseUndo('Modify Time Log',data,null,epoch);await refreshTimeSegments();close(false);
-            showNotification('Time Log updated');
-        }catch(e){showNotification(e.message,'error');}
-        finally{busy=false;endUndoWork();}
-    };
-    name.focus();
-}
+function openTimeLogEditor(seg){if(!undoBlocked()&&seg)openUnifiedTestLog(seg);}
 
 function syncLogLabels(chart,plot,segments,min,max){
  const over=plot.over;if(!over)return;
@@ -640,6 +605,7 @@ function drawChartAnnotations(plot, chartId, background) {
         }
     }
     if (!background&&chart.display?.mode!=='normalized') drawReferenceLines(plot,chart,labelRows,px);
+    if(!background)drawAnalysisInterval(plot);
     if (!background && chart.statisticsEnabled && chart.statistics && chart.statistics.start === min && chart.statistics.end === max &&
         chart.statistics.parameters.join('\u0000') === chart.parameters.join('\u0000')) {
         const stats = chart.statistics.results;
@@ -1151,7 +1117,7 @@ document.getElementById('apply-unit-conversion')?.addEventListener('click', asyn
 // Tab switching
 document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active','wl-code-parent'));
         document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
         
         tab.classList.add('active');
@@ -1165,7 +1131,9 @@ document.querySelectorAll('.tab').forEach(tab => {
         if(codeWorkspace)codeWorkspace.hidden=!codeActive;
         const analysisToolbar=document.querySelector('.main-content > .toolbar');
         if(analysisToolbar)analysisToolbar.style.display=codeActive?'none':'';
+        if(tab.dataset.tab==='replay'){plotArea.style.display='grid';notepadArea.style.display='none';document.getElementById('flight-replay-open').click();return;}
         if(codeActive){
+            document.querySelector('[data-tab=plot]').classList.add('wl-code-parent');
             plotArea.style.display='none';refreshScrollHints();
             notepadArea.style.display='none';
             document.dispatchEvent(new Event('wavelab-code-tab-open'));
@@ -1218,6 +1186,7 @@ fileInput.addEventListener('change', async (e) => {
 
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('file_type','auto');
 
     try {
         await appendOriginalNameMap(formData,file);
@@ -1279,7 +1248,8 @@ fileInput.addEventListener('change', async (e) => {
             }
             
             // 공통 성공 로직
-            if (typeof updateGlobalTimeInfo === 'function') updateGlobalTimeInfo();
+            if (typeof updateGlobalTimeInfo === 'function') await updateGlobalTimeInfo();
+            await loadParameters();
             const derivedParaBtn = document.getElementById('derived-para-btn');
             if (derivedParaBtn) {
                 derivedParaBtn.disabled = false;
@@ -1297,7 +1267,7 @@ fileInput.addEventListener('change', async (e) => {
     } catch (error) {
         uploadStatus.textContent = `Error: ${error.message}`;
         uploadStatus.className = 'error';
-    }finally{endUndoWork();}
+    }finally{fileInput.value='';endUndoWork();}
 });
 
 // Fixed-wing upload handling
@@ -1594,7 +1564,6 @@ function updateGridLayout() {
     plotArea.dataset.chartLayout=chartLayoutMode;
     const adaptive=!expandedChartId&&chartLayoutMode==='scroll';
     plotArea.classList.toggle('chart-layout-scroll',scroll||adaptive);
-    if(!adaptive)plotArea.scrollTop=0;
     if(chartCount===0||getComputedStyle(plotArea).display==='none'){refreshScrollHints();return;}
 
     const areaStyle = getComputedStyle(plotArea);
@@ -1621,7 +1590,7 @@ function updateGridLayout() {
             container.classList.toggle('chart-tiny',chartWidth<245||chartHeight<145);
         });
         const heights=Array(rows).fill(chartHeight);
-        if(adaptive){
+        {
             tiles.forEach((container,idx)=>{
                 if(!container)return;
                 const header=container.querySelector('.chart-header')?.getBoundingClientRect().height||0;
@@ -1629,9 +1598,12 @@ function updateGridLayout() {
                 const baseline=container.classList.contains('chart-tiny')?19:container.classList.contains('chart-compact')?21:24;
                 const extra=Math.max(0,header-31)+Math.max(0,footer-baseline);
                 const row=Math.floor(idx/cols);
-                heights[row]=Math.max(heights[row],chartHeight+Math.ceil(extra),Math.ceil(header+footer+112));
+                heights[row]=Math.max(heights[row],adaptive?chartHeight+Math.ceil(extra):chartHeight,Math.ceil(header+footer+100));
             });
         }
+        const overflow=heights.reduce((a,b)=>a+b,0)+gap*(rows-1)>contentHeight+2;
+        plotArea.classList.toggle('chart-layout-scroll',adaptive||overflow);
+        if(!adaptive&&!overflow)plotArea.scrollTop=0;
         plotArea.style.gridTemplateRows=heights.map(h=>`${h}px`).join(' ');
         tiles.forEach((container,idx)=>{if(container)container.style.height=`${heights[Math.floor(idx/cols)]}px`;});
         layoutCharts.forEach((chart, idx) => {
@@ -1694,6 +1666,7 @@ function updateGridLayout() {
     }
 }
 function resetPlotArea() {
+    clearAnalysisInterval();
     expandedChartId=null;expandedScrollTop=0;
     globalThis.WaveLabReviewEvidence?.clear();
     clearUndoHistory();
@@ -1802,186 +1775,12 @@ window.addEventListener('DOMContentLoaded', () => {
         document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();derivedParaBtn.focus();}});
 
 
-        // Time Segment 드롭다운 생성
-        if (!document.getElementById('time-segment-dropdown')) {
-            const timeSegmentDropdown = document.createElement('div');
-            timeSegmentDropdown.className = 'filter-dropdown';
-            timeSegmentDropdown.id = 'time-segment-dropdown';
-            // 버튼
-            timeSegmentBtn = document.createElement('button');
-            timeSegmentBtn.id = 'time-segment-btn';
-            timeSegmentBtn.className = 'btn';
-            timeSegmentBtn.textContent = 'Time Log';
-            timeSegmentBtn.style.whiteSpace = 'nowrap'; // 줄바꿈 방지
-            // 드롭다운 메뉴
-            const dropdownContent = document.createElement('div');
-            dropdownContent.className = 'dropdown-content';
-            dropdownContent.innerHTML = `
-                <a href="#" data-segment="set">Set Log</a>
-                <a href="#" data-segment="select">Move to Log / Modify / Delete</a>
-            `;
-            timeSegmentDropdown.appendChild(timeSegmentBtn);
-            timeSegmentDropdown.appendChild(dropdownContent);
-            dataToolbarGroup.insertBefore(timeSegmentDropdown, dataToolbarGroup.children[1] || null);
-            // 드롭다운 토글: 마우스 오버 시 열림
-            timeSegmentDropdown.addEventListener('mouseenter', function() {
-                dropdownContent.style.display = 'block';
-            });
-            timeSegmentDropdown.addEventListener('mouseleave', function() {
-                dropdownContent.style.display = 'none';
-            });
-            // 기존 클릭 토글 제거
-            // 외부 클릭 시 닫기
-            document.addEventListener('click', function(e) {
-                if (!timeSegmentDropdown.contains(e.target)) {
-                    dropdownContent.style.display = 'none';
-                }
-            });
-            // 메뉴 클릭 핸들러(추후 구현)
-            dropdownContent.querySelectorAll('a').forEach(link => {
-                link.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    // Set time segment 클릭 시 팝업 표시 및 값 자동 입력
-                    if (link.dataset.segment === 'set') {
-                        const popup = document.getElementById('time-segment-popup');
-                        const form = document.getElementById('time-segment-form');
-                        const nameInput = document.getElementById('segment-name');
-                        const startInput = document.getElementById('segment-start');
-                        const endInput = document.getElementById('segment-end');
-                        // Prefer the selected chart; otherwise use a populated chart's current viewport.
-                        const range = currentTimeLogRange(charts, selectedChart, globalChartRange);
-                        const min = Number.isFinite(range?.min) ? range.min : '';
-                        const max = Number.isFinite(range?.max) ? range.max : '';
-                        popup.querySelector('.segment-list')?.remove();
-                        popup.querySelector('.popup-header h3').textContent='Set Log';
-                        form.style.display='';
-                        document.getElementById('log-batch-open').hidden=false;
-                        document.getElementById('log-save-action').textContent='Save Log';
-                        const allChartsInput=document.getElementById('segment-all-charts');
-                        allChartsInput.checked=true;
-                        nameInput.value = '';
-                        document.getElementById('segment-description').value='';document.getElementById('segment-condition').value='';
-                        setSegmentColor('#808080');
-                        startInput.value = min;
-                        endInput.value = max;
-                        updateTimeLogPopupTime();
-                        popup.style.display = 'flex';
-                        // 닫기 버튼 핸들러
-                        popup.querySelector('.close-btn').onclick = () => { popup.style.display = 'none'; };
-                        // 폼 제출 시 팝업 닫기(실제 저장 로직은 추후 구현)
-                        form.onsubmit = (ev) => {
-                            ev.preventDefault();
-                            if(undoBlocked())return;
-                            if (!form.reportValidity() || startInput.value === '' || endInput.value === '' ||
-                                !validTimeRange(startInput.value, endInput.value)) {
-                                alert('Enter a valid time range: start must be earlier than end.');
-                                return;
-                            }
-                            const scope=allChartsInput.checked?null:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id);
-                            if(scope && !scope.length){alert('Select at least one populated chart, or enable All charts.');return;}
-                            // 저장 API 호출
-                            const epoch=beginUndoWork();
-                            fetch('/api/time_segment', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    name: nameInput.value, description:document.getElementById('segment-description').value,test_condition:document.getElementById('segment-condition').value,irig_time:document.getElementById('log-irig-start').value,
-                                    start: Number(startInput.value),
-                                    end: Number(endInput.value),
-                                    color: document.getElementById('segment-color').value,
-                                    chart_ids: scope,
-                                    track_undo:true
-                                })
-                            }).then(res => res.json()).then(data => {
-                                if (data.success) {
-                                    rememberDatabaseUndo('Add Time Log',data,null,epoch);
-                                    // Saving a log must not override the user's global hide switch.
-                                    refreshTimeSegments();
-                                    popup.style.display = 'none';
-                                } else {
-                                    alert('Time Log 저장 실패: ' + (data.error || 'Unknown error'));
-                                }
-                            }).catch(err => {
-                                alert('Time Log 저장 실패: ' + err);
-                            }).finally(endUndoWork);
-                        };
-                    }
-                    // Select time segment 클릭 시 목록 팝업
-                    if (link.dataset.segment === 'select') {
-                        fetch('/api/time_segment').then(res => res.json()).then(segments => {
-                            if (!Array.isArray(segments) || segments.length === 0) {
-                                alert('저장된 Time Log가 없습니다.');
-                                return;
-                            }
-                            // 팝업 생성
-                            let popup = document.getElementById('time-segment-popup');
-                            if (!popup) return;
-                            popup.style.display = 'flex';
-                            // 팝업 타이틀 변경
-                            popup.querySelector('.popup-header h3').textContent = 'Move to Log / Modify / Delete';
-                            const form = document.getElementById('time-segment-form');
-                            form.style.display = 'none';
-                            // 기존 목록 제거
-                            let listDiv = popup.querySelector('.segment-list');
-                            if (listDiv) listDiv.remove();
-                            listDiv = document.createElement('div');
-                            listDiv.className = 'segment-list';
-                            listDiv.innerHTML = segments.map(seg =>
-                                `<div class="segment-item">
-                                    <button type="button" class="btn segment-select-btn" data-start="${Number(seg.start)}" data-end="${Number(seg.end)}"><span class="segment-log-name">${escapeHtml(seg.name)}</span><span class="segment-log-range segment-log-irig"></span><span class="segment-log-range"></span></button>
-                                    <button type="button" class="btn segment-modify-btn" data-id="${Number(seg.id)}">Modify</button>
-                                    <button type="button" class="btn segment-delete-btn" data-id="${Number(seg.id)}" data-name="${escapeHtml(seg.name)}" aria-label="Delete log">Delete</button>
-                                </div>`
-                            ).join('');
-                            popup.querySelector('.time-log-body').appendChild(listDiv);
-                            updateTimeLogPopupTime();
-                            // 닫기 버튼
-                            popup.querySelector('.close-btn').onclick = () => {
-                                popup.style.display = 'none';
-                                form.style.display = '';
-                                // 팝업 타이틀 원복
-                                popup.querySelector('.popup-header h3').textContent = 'Set Log';
-                                listDiv.remove();
-                            };
-                            // 선택 버튼 핸들러
-                            listDiv.querySelectorAll('.segment-select-btn').forEach(btn => {
-                                btn.onclick = () => {
-                                    if(undoBlocked())return;
-                                    const start = Number(btn.dataset.start);
-                                    const end = Number(btn.dataset.end);
-                                    const next=validTimeRange(start,end);
-                                    if(!next)return;
-                                    rememberRangeUndo('Move to Log',currentUndoRange(),next);
-                                    synchronizeChartRange(next).catch(error=>showNotification(error.message,'error'));
-                                    popup.style.display = 'none';
-                                    form.style.display = '';
-                                    // 팝업 타이틀 원복
-                                    popup.querySelector('.popup-header h3').textContent = 'Set Log';
-                                    listDiv.remove();
-                                };
-                            });
-                            listDiv.querySelectorAll('.segment-modify-btn').forEach(btn=>{
-                                btn.onclick=()=>openTimeLogEditor(segments.find(s=>Number(s.id)===Number(btn.dataset.id)),listDiv);
-                            });
-                            listDiv.querySelectorAll('.segment-delete-btn').forEach(btn=>{
-                                btn.onclick=async()=>{
-                                    if(undoBlocked())return;
-                                    const epoch=beginUndoWork();
-                                    try{
-                                        const res=await fetch('/api/time_segment/'+Number(btn.dataset.id)+'?track_undo=1',{method:'DELETE'});
-                                        const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Delete failed');
-                                        rememberDatabaseUndo('Delete Time Log',data,null,epoch);
-                                        await refreshTimeSegments();btn.closest('.segment-item').remove();
-                                        if(!listDiv.querySelector('.segment-item')){popup.style.display='none';form.style.display='';listDiv.remove();}
-                                    }catch(e){showNotification(e.message,'error');}
-                                    finally{endUndoWork();}
-                                };
-                            });
-                        });
-                    }
-                    dropdownContent.style.display = 'none';
-                });
-            });
+        // One public action, with hidden legacy aliases for integrations.
+        if(!document.getElementById('time-segment-btn')){
+            timeSegmentBtn=document.createElement('button');timeSegmentBtn.type='button';timeSegmentBtn.id='time-segment-btn';timeSegmentBtn.className='btn';timeSegmentBtn.textContent='Test Log';timeSegmentBtn.onclick=()=>openUnifiedTestLog();
+            dataToolbarGroup.insertBefore(timeSegmentBtn,dataToolbarGroup.children[1]||null);
+            const aliases=document.createElement('div');aliases.id='time-segment-dropdown';aliases.hidden=true;aliases.style.display='none';
+            for(const key of ['set','select']){const b=document.createElement('button');b.type='button';b.dataset.segment=key;b.onclick=()=>openUnifiedTestLog();aliases.append(b);}dataToolbarGroup.append(aliases);
         }
     } else {
         // 이미 존재하는 경우에도 참조
@@ -2240,7 +2039,7 @@ function updateChartReadout(chart,u=chart?.plot){
     }
     if(!valid&&!chart.firstReadoutCache)chart.firstReadoutCache=new WeakMap();
     footer.querySelectorAll('.readout-value').forEach(el=>{
-        const i=Number(el.dataset.index),sample=u.cursor?.idxs?.[i+1]??index;
+        const i=Number(el.dataset.index),sample=index;
         const name=chart.parameters[i];
         const cached=chart.rawDataByParameter?.get(name);
         const source=chart.readoutSources?.get(name);
@@ -2254,6 +2053,7 @@ function updateChartReadout(chart,u=chart?.plot){
         el.textContent=formatted;
         el.parentElement.title=(name||'')+': '+formatted+norm+(valid?(isFiniteChartValue(raw)?(isRawSampleAt(u,i+1,sample)?' [Raw]':' [Aligned]'):''):(first?' [First raw sample at '+formatCursorTime(u,first.time)+']':' [No valid sample in visible range]'))+(chart.displaySampled?' · Envelope display':'');
     });
+    updateCursorValueBox(chart,u,valid,timestamp,footer);
 }
 function refreshChartChrome(chart){
     const tile=document.getElementById(chart.id);if(!tile)return;
@@ -2263,7 +2063,7 @@ function refreshChartChrome(chart){
         const active=b.dataset.mode===display.mode;
         b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));b.disabled=!chart.parameters.length;
     });
-    const key=JSON.stringify(display);
+    const key=JSON.stringify([display,isShowDescription,(window.configData||[]).filter(r=>chart.parameters.includes(r.parameter_name)).map(r=>r.description)]);
     if(footer.dataset.state!==key){
         footer.dataset.state=key;footer.replaceChildren();
         const time=document.createElement('span');time.className='readout-time';time.textContent='T —';footer.append(time);
@@ -2274,7 +2074,8 @@ function refreshChartChrome(chart){
             chip.setAttribute('aria-label','Focus '+s.name);chip.setAttribute('aria-pressed',String(s.name===display.focus));
             const dot=document.createElement('span');dot.className='readout-dot';const value=document.createElement('span');value.className='readout-value';value.dataset.index=i;value.textContent='—';
             const short=document.createElement('span');short.className='readout-index';short.textContent=String(i+1)+(display.mode==='dual'?(s.axis==='right'?'R':'L'):'');
-            chip.append(dot,short,value);
+            const label=document.createElement('span');label.className='readout-label';label.textContent=isShowDescription?((window.configData||[]).find(r=>r.parameter_name===s.name)?.description||s.name):s.name;label.title=s.name;
+            chip.append(dot,label,short,value);
             chip.onclick=e=>{e.stopPropagation();changeChartDisplay(chart.id,d=>{d.focus=d.focus===s.name?null:s.name;const row=d.series.find(x=>x.name===s.name);if(row)row.hidden=false;},'Focus series');};
             chip.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();openSeriesManager(chart);};
             strip.append(chip);
@@ -2394,8 +2195,8 @@ function chartDisplayOptions(chartId,display,width,height){
                 space: () => isIrigTime ? 90 : 50,
                 values: formatXAxisValues
             },
-            { scale: 'y', label: '', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: 0, labelGap: 0, padding: 0, values: (u,ticks)=>display.mode==='normalized'?ticks.map(v=>v+'%'):WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) },
-            ...(display.mode==='dual'?[{scale:'yRight',side:1,stroke:'#B45309',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat)}]:[])
+            { scale: 'y', label: charts.find(c=>c.id===chartId)?.labels?.y||'', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: charts.find(c=>c.id===chartId)?.labels?.y?18:0, labelGap: 2, padding: 0, values: (u,ticks)=>display.mode==='normalized'?ticks.map(v=>v+'%'):WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) },
+            ...(display.mode==='dual'?[{scale:'yRight',label:charts.find(c=>c.id===chartId)?.labels?.right||'',labelSize:charts.find(c=>c.id===chartId)?.labels?.right?18:0,side:1,stroke:'#B45309',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat)}]:[])
         ],
         series: [
             { label: 'Time', value: formatCursorTime },
@@ -2445,7 +2246,7 @@ function createChart(restoredId=null) {
 
     // Double-click resets every populated chart to the same global range.
     chartContainer.addEventListener('dblclick', e => {
-        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout,.wl-chart-expand'))return;
+        if(e.target.closest('.chart-mode-switch,.chart-drag-handle,.chart-readout,.wl-chart-expand,.chart-title'))return;
         resetAllChartsToGlobalRange().catch(error => {
             console.error('Unable to reset all chart ranges:', error);
             showNotification('전체 차트 시간축 초기화 실패: ' + error.message, 'error');
@@ -2456,6 +2257,7 @@ function createChart(restoredId=null) {
     chartTitle.className = 'chart-title';
     chartTitle.textContent = 'Click to select, then choose a parameter';
 
+    chartTitle.title='Double-click to edit chart title and Y-axis labels';chartTitle.tabIndex=0;chartTitle.addEventListener('dblclick',e=>{e.stopPropagation();editChartLabels(chartId);});chartTitle.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();editChartLabels(chartId);}});
     const chartHeader = document.createElement('div');
     chartHeader.className = 'chart-header';
     const dragHandle = document.createElement('span');
@@ -2607,6 +2409,7 @@ function showContextMenu(event, chartId) {
     };
 
     const hasParams = chart.parameters.length > 0;
+    menu.appendChild(createMenuItem('Chart title / Y-axis labels',()=>editChartLabels(chartId)));
     menu.appendChild(createMenuItem('Delete All Param', () => deleteParameter(chartId, 'all'), hasParams));
     
     const divider = document.createElement('div');
@@ -3549,15 +3352,15 @@ async function fetchChartData(parameter, start, end) {
     return new Promise(resolve=>{
         const dlg=document.createElement('dialog');dlg.className='wl-analysis-picker';
         Object.assign(dlg.style,{width:'min(540px,92vw)',maxHeight:'85vh',padding:'20px',border:'1px solid #a8becd',borderRadius:'10px',background:'#fff',color:'#203448',boxShadow:'0 12px 48px #0005'});
-        const chosen=new Set(initial.filter(x=>names.includes(x)).slice(0,n));
+        const multiple=n<0,limit=multiple?10:n;const chosen=new Set(initial.filter(x=>names.includes(x)).slice(0,limit));
         const make=(tag,text)=>{const el=document.createElement(tag);if(text)el.textContent=text;return el;};
         const heading=make('h3',title),info=make('p'),search=make('input'),list=make('div'),actions=make('div'),cancel=make('button','Cancel'),apply=make('button','Analyze');
         search.type='search';search.placeholder='Search parameter name';search.setAttribute('aria-label','Search parameter');Object.assign(search.style,{width:'100%',padding:'8px',marginBottom:'8px'});
         Object.assign(list.style,{height:'min(340px,45vh)',overflow:'auto',border:'1px solid #d7e0e8',borderRadius:'5px',padding:'5px'});
         Object.assign(actions.style,{display:'flex',gap:'8px',justifyContent:'flex-end',marginTop:'12px'});cancel.className='btn';apply.className='btn primary';
-        function status(){info.textContent=(n===2?'Select exactly two · first X, second Y: ':'Select one: ')+[...chosen].join(' / ');apply.disabled=chosen.size!==n;}
-        function render(){list.replaceChildren();const q=search.value.toLowerCase();for(const name of names.filter(x=>x.toLowerCase().includes(q))){const label=make('label'),box=make('input');box.type='checkbox';box.checked=chosen.has(name);Object.assign(label.style,{display:'flex',gap:'8px',padding:'5px',alignItems:'center',overflowWrap:'anywhere'});label.append(box,make('span',name));box.onchange=()=>{if(box.checked){if(n===1)chosen.clear();else if(chosen.size>=n){box.checked=false;return;}chosen.add(name);}else chosen.delete(name);status();if(n===1)render();};list.append(label);}status();}
-        let result=null;cancel.onclick=()=>dlg.close();apply.onclick=()=>{if(chosen.size===n){result=[...chosen];dlg.close();}};dlg.addEventListener('close',()=>{dlg.remove();resolve(result);},{once:true});dlg.addEventListener('keydown',e=>e.stopPropagation());search.oninput=render;actions.append(cancel,apply);dlg.append(heading,info,search,list,actions);document.body.append(dlg);render();dlg.showModal();search.focus();
+        function status(){info.textContent=(multiple?'Select 1–10 channels: ':n===2?'Select exactly two · first X, second Y: ':'Select one: ')+[...chosen].join(' / ');apply.disabled=multiple?chosen.size<1:chosen.size!==n;}
+        function render(){list.replaceChildren();const q=search.value.toLowerCase();for(const name of names.filter(x=>x.toLowerCase().includes(q))){const label=make('label'),box=make('input');box.type='checkbox';box.checked=chosen.has(name);Object.assign(label.style,{display:'flex',gap:'8px',padding:'5px',alignItems:'center',overflowWrap:'anywhere'});label.append(box,make('span',name));box.onchange=()=>{if(box.checked){if(n===1)chosen.clear();else if(chosen.size>=limit){box.checked=false;return;}chosen.add(name);}else chosen.delete(name);status();if(n===1)render();};list.append(label);}status();}
+        let result=null;cancel.onclick=()=>dlg.close();apply.onclick=()=>{if(multiple?chosen.size>0:chosen.size===n){result=[...chosen];dlg.close();}};dlg.addEventListener('close',()=>{dlg.remove();resolve(result);},{once:true});dlg.addEventListener('keydown',e=>e.stopPropagation());search.oninput=render;actions.append(cancel,apply);dlg.append(heading,info,search,list,actions);document.body.append(dlg);render();dlg.showModal();search.focus();
     });
  }
  function analysisChannelNames(){return [...new Set(parameters.map(p=>typeof p==='string'?p:p?.name??p?.parameter).filter(x=>typeof x==='string'&&x))];}
@@ -3565,11 +3368,13 @@ async function fetchChartData(parameter, start, end) {
  function analysisRange(selected=analysisSelected()){const relevant=selected.length?selected:charts.filter(c=>c.parameters.length&&c.plot);const ranges=relevant.map(c=>validTimeRange(c.plot.scales.x.min,c.plot.scales.x.max)).filter(Boolean);if(!ranges.length)return null;return validTimeRange(Math.max(...ranges.map(r=>r.min)),Math.min(...ranges.map(r=>r.max)));}
  async function performFFTAnalysis(chartId) {
     const selected=analysisSelected();if(!selected.length)return;
-    const names=[...new Set(selected.flatMap(c=>c.parameters))],range=analysisRange(selected);
-    if(!range){showNotification('No common visible time range','error');return;}
-    const generation=configGeneration,picked=names.length===1?names:await chooseAnalysisParameters('FFT · Select parameter',1,names);
-    if(generation!==configGeneration||!picked||!analysisChannelNames().includes(picked[0]))return;
-    window.WaveLabExtendedAnalysis?.openFrequency({parameter:picked[0],start:range.min,end:range.max});
+    const generation=configGeneration,names=[...new Set(selected.flatMap(c=>c.parameters))];
+    const picked=names.length===1?names:await chooseAnalysisParameters('FFT / PSD · Select channels',-1,names,names);
+    if(generation!==configGeneration||!picked||!picked.every(n=>analysisChannelNames().includes(n)))return;
+    const range=await requireAnalysisInterval();
+    if(!range||generation!==configGeneration)return;
+    const series=picked.map(name=>({parameter:name,color:selected.flatMap(c=>c.display?.series||[]).find(s=>s.name===name)?.color||baseSeriesColors[names.indexOf(name)%baseSeriesColors.length]}));
+    window.WaveLabExtendedAnalysis?.openFrequency({parameter:series[0].parameter,series,start:range.min,end:range.max,require_complete:true});
  }
 
 function simpleFFT(real, imag) {
@@ -3766,6 +3571,7 @@ document.addEventListener('click',e=>{
 function updateButtonStates() {
     updateStatisticsToggle();
     const chart=selectedCharts.length===1 ? charts.find(c=>c.id===selectedCharts[0]) : null;
+    const ready=parameters.length>0;for(const id of ['db-test-log','db-new-derived','time-segment-btn']){const b=document.getElementById(id);if(b)b.disabled=!ready;}
     const single=Boolean(chart && chart.parameters.length===1);
     const fftAvailable=analysisSelected().length>0;
     const scatterAvailable=analysisChannelNames().length>=2;
@@ -3841,6 +3647,9 @@ function tooltipPlugin() {
 async function createScatterChart(param1, param2, start, end, requestVersion = scatterRequestVersion) {
     try {
         if(!param1||!param2||param1===param2||!validTimeRange(start,end))throw Error('Invalid parameter pair or range');
+        // Bound raw reads rather than silently clipping the requested interval.
+        const counts=await Promise.all([param1,param2].map(async p=>{const r=await fetch('/api/data_count?parameter='+encodeURIComponent(p)+'&start='+start+'&end='+end);if(!r.ok)throw Error('Sample count unavailable');return (await r.json()).count;}));
+        if(counts.some(n=>!Number.isFinite(n)||n>1000000))throw Error('Scatter supports up to 1,000,000 raw samples per channel; select a shorter interval');
         // 데이터 요청
         const [data1, data2] = await Promise.all([
             fetchChartData(param1, start, end, 2000),
@@ -4013,6 +3822,7 @@ async function createScatterChart(param1, param2, start, end, requestVersion = s
         const equation = `y = ${slope.toFixed(6)}x + ${intercept.toFixed(6)}`;
         statsDiv.innerHTML = `
             <h4>Statistics</h4>
+            <p>Interval (DB s): ${start.toFixed(6)} – ${end.toFixed(6)}</p>
             <p>Number of points: ${paired.length}</p>
             <p>Regression equation: ${equation}</p>
             <p>R²: ${r2.toFixed(6)}</p>
@@ -4046,9 +3856,9 @@ scatterBtn.addEventListener('click', async () => {
     const direct=selected.length===2&&selected.every(c=>c.parameters.length===1)&&selected[0].parameters[0]!==selected[1].parameters[0];
     const chosen=direct?selected.map(c=>c.parameters[0]):await chooseAnalysisParameters('Scatter · X / Y',2,names,[...new Set(selected.flatMap(c=>c.parameters))]);
     if(generation!==configGeneration||!chosen||!chosen.every(x=>analysisChannelNames().includes(x)))return;
-    const range=analysisRange(selected)||(!selected.length?await getGlobalChartRange():null);
+    const range=await requireAnalysisInterval();
     if(generation!==configGeneration)return;
-    if(!range){showNotification('No available time range','error');return;}
+    if(!range)return;
     closeScatterPopup();
     const requestVersion=++scatterRequestVersion;
     scatterPopup.style.display='flex';document.getElementById('scatterStats').textContent='Loading…';
@@ -4181,7 +3991,7 @@ document.getElementById('apply-filter').addEventListener('click', async () => {
             // Update chart title with filter information
             const chartContainer = document.getElementById(chart.id);
             const titleElement = chartContainer.querySelector('.chart-title');
-            titleElement.textContent = `${chart.parameters[0]}${filterTitle}`;
+            updateChartTitle(chart);
             
             // Update existing chart with filtered data
             await updateChart(chart.id, result.parameter,false);
@@ -4806,6 +4616,7 @@ function extractParameterNamesFromCode(code, availableParams) {
 
 // Time segment 캐시 초기화 함수
 function clearTimeSegmentCache() {
+    clearAnalysisInterval();
     ++segmentRequestVersion;
     timeSegments = [];
     sourceClockStart = null;sourceClockBasis=null;
@@ -5331,7 +5142,7 @@ function collectChartInfo() {
                 chart_id: chart.id,
                 chart_order: chartOrder,
                 parameters: chart.parameters,
-                scale_info: {...scaleInfo, display:chart.display, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale,yAxisFormat:chart.yAxisFormat||'auto'}
+                scale_info: {...scaleInfo, labels:chart.labels,display:chart.display, referenceLines: chart.referenceLines || [], statsPosition: chart.statsPosition, segmentScopeKey:chart.segmentScopeKey||chart.id, manualYScale:chart.manualYScale,yAxisFormat:chart.yAxisFormat||'auto'}
             });
             
             console.log(`Collected chart info for ${chart.id}:`, {
@@ -5389,7 +5200,7 @@ async function restoreChartLayout(chartLayout) {
             if (chartInfo.scale_info) {
                 try {
                     const scaleInfo = chartInfo.scale_info;
-                    chart.segmentScopeKey=scaleInfo.segmentScopeKey||chartInfo.chart_id||chart.id;
+                    chart.labels=normalizeChartLabels(scaleInfo.labels);chart.segmentScopeKey=scaleInfo.segmentScopeKey||chartInfo.chart_id||chart.id;
                     chart.referenceLines=normalizeReferenceLines(scaleInfo.referenceLines);
                     chart.yAxisFormat=WaveLabAxisFormat.normalize(scaleInfo.yAxisFormat);
                     chart.display=WaveLabMultiChart.sanitize(scaleInfo.display,chart.parameters);rebuildChartDisplay(chart);
@@ -6367,38 +6178,8 @@ function updateChartTitle(chart) {
         countElement.textContent = chart.parameters.length ? `${chart.parameters.length} CH${chart.displaySampled?' · E':''}` : 'EMPTY';
     }
 
-    if (chart.parameters.length === 0) {
-        titleElement.textContent = 'Select chart, then choose a channel';
-        return;
-    }
-    
-    if (isShowDescription) {
-        // Description 표시 모드
-        const seriesColors = chart.display?.series.map(s=>s.color)||baseSeriesColors; // 라인 색상 배열
-        const coloredTitle = chart.parameters.map((param, index) => {
-            const color = seriesColors[index % seriesColors.length];
-            
-            // Config에서 Description 찾기
-            const config = (window.configData || []).find(c => c.parameter_name === param);
-            const description = config ? config.description : '';
-            
-            // Description이 있으면 Description 사용, 없으면 파라미터 이름 사용
-            const displayText = description && description.trim() !== '' ? description : param;
-            
-            return `<span style="color: ${color}">${escapeHtml(displayText)}</span>`;
-        }).join(', ');
-        
-        titleElement.innerHTML = coloredTitle;
-    } else {
-        // 파라미터 이름 표시 모드 (기본)
-        const seriesColors = chart.display?.series.map(s=>s.color)||baseSeriesColors; // 라인 색상 배열
-        const coloredTitle = chart.parameters.map((param, index) => {
-            const color = seriesColors[index % seriesColors.length];
-            return `<span style="color: ${color}">${escapeHtml(param)}</span>`;
-        }).join(', ');
-        
-        titleElement.innerHTML = coloredTitle;
-    }
+    titleElement.textContent=chart.labels?.title||(chart.parameters.length?'Chart '+(charts.indexOf(chart)+1):'Select chart, then choose a channel');
+    titleElement.title='Double-click to edit chart title and axis labels';
 }
 
 // 모든 차트 타이틀 업데이트 함수
@@ -6775,4 +6556,169 @@ function pasteToSelectedRow() {
     });
     updateConfigTable();
     showNotification('Row pasted!');
+}
+
+
+// Shared chart presentation and Test Log workspace.
+function normalizeChartLabels(v){return Object.fromEntries(['title','y','right'].map(k=>[k,typeof v?.[k]==='string'?v[k].slice(0,200):'']));}
+function editChartLabels(id){
+ const chart=charts.find(c=>c.id===id);if(!chart||undoBlocked())return;
+ const dlg=makeChartDialog('Chart labels'),form=document.createElement('form'),labels=normalizeChartLabels(chart.labels),inputs={};
+ for(const [key,label] of [['title','Chart title'],['y','Left Y axis / unit'],['right','Right Y axis / unit']]){
+  const row=document.createElement('label'),input=document.createElement('input');row.textContent=label;input.value=labels[key];input.maxLength=200;input.style.width='100%';input.style.margin='5px 0 12px';row.append(input);form.append(row);inputs[key]=input;
+ }
+ const save=document.createElement('button');save.className='btn primary';save.textContent='Apply';form.append(save);form.onsubmit=e=>{e.preventDefault();if(undoBlocked()||!charts.includes(chart))return;rememberChartUndo('Chart labels');chart.labels=normalizeChartLabels(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])));rebuildChartDisplay(chart);updateChartTitle(chart);dlg.close();};dlg.append(form);dlg.showModal();
+}
+function updateCursorValueBox(chart,u,valid,timestamp,footer){
+ if(!u.over)return;let tip=u.over.querySelector('.wl-cursor-values');if(!tip){tip=document.createElement('div');tip.className='wl-cursor-values';tip.style.cssText='position:absolute;pointer-events:none;z-index:4;background:#13283aeb;color:white;border-radius:5px;padding:6px 9px;font:11px sans-serif;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere';u.over.append(tip);}
+ tip.hidden=!valid||!u.over.matches(':hover');if(tip.hidden)return;
+ const rows=[formatCursorTime(u,timestamp)];for(const [i,n] of chart.parameters.entries()){if(chart.display?.series[i]?.hidden)continue;rows.push((isShowDescription?((window.configData||[]).find(r=>r.parameter_name===n)?.description||n):n)+': '+(footer.querySelector('.readout-value[data-index="'+i+'"]')?.textContent||'—'));}
+ tip.textContent=rows.join('\n');tip.style.left=Math.max(0,Math.min(u.over.clientWidth-tip.offsetWidth,(u.cursor.left||0)+14))+'px';tip.style.top=Math.max(0,Math.min(u.over.clientHeight-tip.offsetHeight,(u.cursor.top||0)+12))+'px';
+}
+let unifiedLogId=null;
+function openUnifiedTestLog(record=null){
+ if(!parameters.length&&!timeSegments.length){showNotification('Open a data file first','error');return;}
+ const $=id=>document.getElementById(id),popup=$('time-segment-popup'),form=$('time-segment-form'),body=popup.querySelector('.time-log-body');
+ if(!popup||!form)return;
+ popup.dataset.unified='true';popup.querySelector('.segment-list')?.remove();popup.querySelector('.popup-header h3').textContent='Test Log';popup.style.display='flex';form.style.display='';
+ let list=body.querySelector('.wl-testlog-list');if(!list){
+  list=document.createElement('aside');list.className='wl-testlog-list';list.innerHTML='<div class="wl-testlog-top"><strong>Saved logs</strong><button type="button" class="btn" data-log-new>+ New</button></div><input type="search" placeholder="Search ID / description / condition" aria-label="Search logs"><div class="wl-testlog-rows"></div>';body.prepend(list);
+  list.querySelector('[data-log-new]').onclick=()=>{if(!undoBlocked())openUnifiedTestLog();};list.querySelector('input').oninput=renderUnifiedTestLogs;
+  const tools=document.createElement('div');tools.className='time-log-actions wl-testlog-tools';tools.innerHTML='<button type="button" class="btn" id="testlog-move">Move to Log</button><button type="button" class="btn" id="testlog-delete">Delete Log</button>';form.append(tools);
+ }
+ const batch=$('log-batch-dialog');if(batch?.open)batch.close();
+ const r=record&&timeSegments.find(x=>String(x.id)===String(record.id))||null;unifiedLogId=r?.id??null;
+ const range=currentTimeLogRange(charts,selectedChart,globalChartRange);
+ $('segment-name').value=r?.log_id||r?.name||'';$('segment-description').value=r?.description||'';$('segment-condition').value=r?.test_condition||'';
+ $('segment-start').value=r?.start??range?.min??'';$('segment-end').value=r?.end??range?.max??'';$('segment-all-charts').checked=!Array.isArray(r?.chart_ids);setSegmentColor(r?.color||'#808080');updateTimeLogPopupTime();
+ $('log-batch-open').hidden=false;$('log-save-action').textContent=r?'Save Changes':'Save Log';$('testlog-move').disabled=!r;$('testlog-delete').disabled=!r;
+ popup.querySelector('.close-btn').onclick=()=>{if(undoBlocked())return;if(batch?.open)batch.close();popup.style.display='none';unifiedLogId=null;};
+ form.onsubmit=async e=>{
+  e.preventDefault();if(undoBlocked()||!form.reportValidity())return;
+  const start=$('segment-start').value,end=$('segment-end').value;if(!start||!end||!validTimeRange(start,end)){showNotification('Enter a valid time range','error');return;}
+  const scope=$('segment-all-charts').checked?null:(Array.isArray(r?.chart_ids)?r.chart_ids:charts.filter(c=>selectedCharts.includes(c.id)&&c.parameters.length).map(c=>c.segmentScopeKey||c.id));if(scope&&!scope.length){showNotification('Select chart(s) or all charts','error');return;}
+  const epoch=beginUndoWork();try{const response=await fetch('/api/time_segment'+(r?'/'+encodeURIComponent(r.id):''),{method:r?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('segment-name').value,description:$('segment-description').value,test_condition:$('segment-condition').value,irig_time:r&&Number(start)===Number(r.start)?r.irig_time||$('log-irig-start').value:$('log-irig-start').value,start:Number(start),end:Number(end),color:$('segment-color').value,chart_ids:scope,track_undo:true})});const data=await response.json();if(!response.ok||!data.success)throw Error(data.error||'Save failed');rememberDatabaseUndo(r?'Modify Test Log':'Add Test Log',data,null,epoch);await refreshTimeSegments();openUnifiedTestLog(r||timeSegments.find(x=>String(x.id)===String(data.id)));showNotification('Test Log saved');}catch(error){showNotification(error.message,'error');}finally{endUndoWork();}
+ };
+ $('testlog-delete').onclick=async()=>{if(!r||undoBlocked()||!confirm('Delete '+(r.log_id||r.name)+'?'))return;const epoch=beginUndoWork();try{const response=await fetch('/api/time_segment/'+encodeURIComponent(r.id)+'?track_undo=1',{method:'DELETE'}),data=await response.json();if(!response.ok||!data.success)throw Error(data.error||'Delete failed');rememberDatabaseUndo('Delete Test Log',data,null,epoch);await refreshTimeSegments();openUnifiedTestLog();}catch(e){showNotification(e.message,'error');}finally{endUndoWork();}};
+ $('testlog-move').onclick=async()=>{if(!r||undoBlocked())return;const next=validTimeRange(Number(r.start),Number(r.end));if(!next)return;if(!charts.some(c=>c.parameters.length)){showNotification('Plot a channel before moving to a log','error');return;}popup.style.display='none';if(!document.querySelector('[data-tab=plot].active'))document.querySelector('[data-tab=plot]').click();rememberRangeUndo('Move to Test Log',currentUndoRange(),next);try{await synchronizeChartRange(next);}catch(e){showNotification(e.message,'error');}};
+ renderUnifiedTestLogs();
+}
+function renderUnifiedTestLogs(){
+ const list=document.querySelector('.wl-testlog-list');if(!list)return;
+ const q=list.querySelector('input').value.toLowerCase(),rows=list.querySelector('.wl-testlog-rows');rows.replaceChildren();
+ const matches=timeSegments.filter(r=>[r.log_id,r.name,r.description,r.test_condition].join(' ').toLowerCase().includes(q));
+ for(const r of matches.slice(0,1000)){const b=document.createElement('button');b.type='button';b.className='wl-testlog-row';b.classList.toggle('active',String(r.id)===String(unifiedLogId));const title=document.createElement('strong'),sub=document.createElement('small');title.textContent=r.log_id||r.name;sub.textContent=(r.description||'')+' · '+formatLogTime(r.start,true,sourceClockStart)+' · '+Number(r.start).toFixed(3)+' s';b.append(title,sub);b.onclick=()=>{if(!undoBlocked())openUnifiedTestLog(r);};rows.append(b);}
+ if(!matches.length)rows.textContent='No matching logs';else if(matches.length>1000)rows.append(document.createTextNode('First 1,000 matches — refine search'));
+}
+
+// Two explicit chart clicks define the analysis interval; zoom never changes it.
+let analysisPickedRange=null,analysisFirst=null,analysisPicking=false,analysisRangeResolver=null;
+function updateIntervalButton(){const b=document.getElementById('analysis-interval-btn');if(!b)return;b.textContent=analysisPicking?(analysisFirst===null?'Pick start':'Pick end'):analysisPickedRange?'Interval ✓':'Select Interval';b.setAttribute('aria-pressed',String(analysisPicking));b.title=analysisPickedRange?analysisPickedRange.min.toFixed(6)+' – '+analysisPickedRange.max.toFixed(6)+' s; click to reselect':'Select two chart times';}
+function clearAnalysisInterval(){analysisPickedRange=null;analysisFirst=null;analysisPicking=false;const resolve=analysisRangeResolver;analysisRangeResolver=null;resolve?.(null);updateIntervalButton();}
+function finishInterval(range){analysisPickedRange=range;analysisPicking=false;analysisFirst=null;const resolve=analysisRangeResolver;analysisRangeResolver=null;updateIntervalButton();for(const c of charts)c.plot?.redraw(false,true);resolve?.(range);}
+function startInterval(){if(analysisPicking){finishInterval(null);return false;}if(!charts.some(c=>c.parameters.length&&c.plot)){showNotification('Plot a channel to select two times','error');return false;}analysisPickedRange=null;analysisFirst=null;analysisPicking=true;updateIntervalButton();for(const c of charts)c.plot?.redraw(false,true);showNotification('Click two points on a chart · Esc cancels');return true;}
+function requireAnalysisInterval(){if(analysisPickedRange)return Promise.resolve({...analysisPickedRange});if(analysisPicking)return Promise.resolve(null);if(!startInterval())return Promise.resolve(null);return new Promise(resolve=>analysisRangeResolver=resolve);}
+function drawAnalysisInterval(u){
+ const a=analysisPickedRange?.min??analysisFirst,b=analysisPickedRange?.max;if(!Number.isFinite(a))return;const {left,top,width,height}=u.bbox,ctx=u.ctx;ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();const x=u.valToPos(a,'x',true),y=Number.isFinite(b)?u.valToPos(b,'x',true):null;if(y!==null){ctx.fillStyle='rgba(36,139,176,.12)';ctx.fillRect(x,top,y-x,height);}ctx.strokeStyle='#087e9c';ctx.lineWidth=2;ctx.setLineDash([5,3]);for(const v of [x,y])if(v!==null){ctx.beginPath();ctx.moveTo(v,top);ctx.lineTo(v,top+height);ctx.stroke();}ctx.restore();
+}
+document.addEventListener('DOMContentLoaded',()=>{
+ const $=id=>document.getElementById(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=async()=>{if(undoBlocked())return;document.querySelector('[data-tab=plot]').click();await loadParameters();if(!parameters.length){showNotification('Open data first','error');return;}$('new-derived-action')?.click();};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
+ $('plot-code-open').onclick=()=>document.querySelector('[data-tab=code]').click();$('cp-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();
+ $('analysis-interval-btn').onclick=startInterval;$('plot-export-open').onclick=openChartExport;
+ const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
+ area.addEventListener('click',e=>{if(!analysisPicking)return;const over=e.target.closest('.u-over'),chart=charts.find(c=>c.plot?.over===over);if(!chart||!chart.parameters.length)return;e.preventDefault();e.stopImmediatePropagation();const r=over.getBoundingClientRect(),t=chart.plot.posToVal(e.clientX-r.left,'x');if(!Number.isFinite(t))return;if(analysisFirst===null){analysisFirst=t;updateIntervalButton();charts.forEach(c=>c.plot?.redraw(false,true));}else{const range=validTimeRange(Math.min(t,analysisFirst),Math.max(t,analysisFirst));if(range)finishInterval(range);}},true);
+ document.addEventListener('keydown',e=>{if(analysisPicking&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finishInterval(null);}},true);
+ document.addEventListener('wavelab-logs-changed',renderUnifiedTestLogs);
+});
+
+
+// Export a bounded snapshot of the rendered plot data, not an unlabelled raw-data export.
+function exportTrace(t,v,range,limit){
+ const points=[];let first=0,last=t.length;
+ while(first<last&&t[first]<range.min)first++;while(last>first&&t[last-1]>range.max)last--;
+ const n=last-first,step=Math.max(1,Math.ceil(n/Math.max(1,Math.floor(limit/5))));
+ const add=i=>{if(i>=first&&i<last&&Number.isFinite(t[i]))points.push([t[i],isFiniteChartValue(v[i])?Number(v[i]):null]);};
+ if(n<=limit){for(let i=first;i<last;i++)add(i);return {points,reduced:false};}
+ for(let a=first;a<last;a+=step){
+  const b=Math.min(last,a+step);let mn=-1,mx=-1,gap=-1;
+  for(let i=a;i<b;i++){if(!isFiniteChartValue(v[i])){if(gap<0)gap=i;continue;}if(mn<0||v[i]<v[mn])mn=i;if(mx<0||v[i]>v[mx])mx=i;}
+  for(const i of [...new Set([a,mn,mx,gap,b-1])].filter(i=>i>=a).sort((x,y)=>x-y))add(i);
+ }
+ return {points,reduced:true};
+}
+function buildChartExportModel(){
+ const ordered=charts.slice(),populated=ordered.filter(c=>c.parameters.length&&validTimeRange(c.plot?.scales.x.min,c.plot?.scales.x.max));
+ if(!populated.length)throw Error('No populated charts to export');
+ const total=populated.reduce((n,c)=>n+c.parameters.length,0),limit=Math.max(1000,Math.min(12000,Math.floor(300000/total))),panels=[];
+ for(const c of ordered){
+  const u=c.plot,x=validTimeRange(u?.scales.x.min,u?.scales.x.max);if(!c.parameters.length||!x)continue;
+  const labels=normalizeChartLabels(c.labels),series=[];
+  for(const [i,name] of c.parameters.entries()){
+   const d=c.display?.series[i];if(d?.hidden)continue;
+   const axis=c.display?.mode==='dual'&&d?.axis==='right'?'right':'left',r=exportTrace(u.data[0],u.data[i+1]||[],x,limit);
+   series.push({name:isShowDescription?((window.configData||[]).find(r=>r.parameter_name===name)?.description||name):name,color:d?.color||baseSeriesColors[i%baseSeriesColors.length],axis,points:r.points,reduced:r.reduced});
+  }
+  const left=validTimeRange(u.scales.y.min,u.scales.y.max)||{min:0,max:1},right=validTimeRange(u.scales.yRight?.min,u.scales.yRight?.max)||left;
+  const logs=visibleTimeLogs(timeSegments,c,x.min,x.max,hideAllLogs).map(r=>({start:Number(r.start),end:Number(r.end),name:logLabel(r),color:safeSegmentColor(r.color)}));
+  const refs=c.display?.mode==='normalized'?[]:[...(c.referenceLines||[]),...profileLinesForAxis(c,'left'),...(c.display?.mode==='dual'?profileLinesForAxis(c,'right'):[])].map(r=>({value:r.value,name:r.showLabel?r.name||'':'',color:r.color,axis:r.axis==='yRight'?'right':'left'}));
+  panels.push({title:labels.title||'Chart '+(ordered.indexOf(c)+1),y:labels.y||(c.display?.mode==='normalized'?'Normalized (%)':''),rightLabel:labels.right,x,left,right,series,logs,refs,interval:analysisPickedRange,origin:relativeXOrigin(u),irig:isIrigTime&&Number.isFinite(sourceClockStart)?sourceClockStart:null});
+ }
+ const grid=chartGridSpec(ordered.length,chartLayoutMode);
+ return {panels,cols:Math.max(1,Math.min(grid.cols,panels.length)),source:document.getElementById('status-file-name').textContent,created:new Date().toISOString(),reduced:panels.some(p=>p.series.some(s=>s.reduced))};
+}
+// Self-contained vector renderer; reused unchanged inside the exported HTML.
+function chartExportSvg(panel,range=panel.x,id='p'){
+ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+ const col=x=>/^#[0-9a-f]{6}$/i.test(x||'')?x:'#4680a8',f=x=>Number.isFinite(x)?Number(x.toPrecision(7)).toString():'—';
+ const W=700,L=78,R=panel.series.some(s=>s.axis==='right')?78:20,T=43,B=242,plotW=W-L-R,H=310+Math.ceil(panel.series.length/2)*22;
+ const px=t=>L+(t-range.min)/(range.max-range.min)*plotW,py=(v,a)=>B-(v-a.min)/(a.max-a.min)*(B-T),n=v=>Number.isFinite(v)?v.toFixed(2):'0';
+ const text=(x,y,v,extra='')=>'<text x="'+x+'" y="'+y+'" '+extra+'>'+esc(v)+'</text>';
+ function timeLabel(t){if(panel.irig===null)return f(t-(panel.origin||0));const x=panel.irig+t,day=Math.floor(x/86400),sec=((x%86400)+86400)%86400;return String(Math.floor(sec/3600)).padStart(2,'0')+':'+String(Math.floor(sec%3600/60)).padStart(2,'0')+':'+(sec%60).toFixed(2).padStart(5,'0');}
+ let svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" font-family="Arial,sans-serif" font-size="12" fill="#263b4c"><rect width="'+W+'" height="'+H+'" fill="white" stroke="#cbd7e1"/><defs><clipPath id="'+id+'"><rect x="'+L+'" y="'+T+'" width="'+plotW+'" height="'+(B-T)+'"/></clipPath></defs>';
+ svg+=text(16,25,panel.title,'font-size="16" font-weight="600"');
+ for(let i=0;i<=4;i++){const y=T+(B-T)*i/4,x=L+plotW*i/4;svg+='<path d="M'+L+' '+y+'H'+(W-R)+' M'+x+' '+T+'V'+B+'" stroke="#dce5ec" fill="none"/>';svg+=text(L-8,y+4,f(panel.left.max-(panel.left.max-panel.left.min)*i/4),'text-anchor="end"');if(R===78)svg+=text(W-R+8,y+4,f(panel.right.max-(panel.right.max-panel.right.min)*i/4));svg+=text(x,B+20,timeLabel(range.min+(range.max-range.min)*i/4),'text-anchor="middle" font-size="10"');}
+ svg+=text(17,(T+B)/2,panel.y,'transform="rotate(-90 17 '+(T+B)/2+')" text-anchor="middle"');
+ if(R===78)svg+=text(W-15,(T+B)/2,panel.rightLabel,'transform="rotate(90 '+(W-15)+' '+(T+B)/2+')" text-anchor="middle"');
+ svg+='<g clip-path="url(#'+id+')">';
+ for(const log of panel.logs){const a=px(log.start),b=px(log.end);if(b<L||a>W-R)continue;svg+='<rect x="'+n(a)+'" y="'+T+'" width="'+n(Math.max(1,b-a))+'" height="'+(B-T)+'" fill="'+col(log.color)+'" opacity=".15"/>'+text(n(Math.max(L+2,a+2)),T+13,log.name,'font-size="10"');}
+ if(panel.interval){const a=px(panel.interval.min),b=px(panel.interval.max);svg+='<rect x="'+n(a)+'" y="'+T+'" width="'+n(b-a)+'" height="'+(B-T)+'" fill="#1689a7" opacity=".09"/>';}
+ for(const ref of panel.refs){if(!Number.isFinite(ref.value))continue;const y=py(ref.value,ref.axis==='right'?panel.right:panel.left);svg+='<path d="M'+L+' '+n(y)+'H'+(W-R)+'" fill="none" stroke="'+col(ref.color)+'" stroke-dasharray="5 3"/>'+text(W-R-4,n(y-4),ref.name,'text-anchor="end" font-size="10"');}
+ for(const s of panel.series){let d='',pen=false,prev=null;const axis=s.axis==='right'?panel.right:panel.left;
+  for(const p of s.points){if(!Number.isFinite(p[1])){pen=false;prev=null;continue;}if(p[0]<range.min){prev=p;pen=false;continue;}if(p[0]>range.max){if(pen)d+='L'+n(px(p[0]))+' '+n(py(p[1],axis));break;}if(!pen&&prev&&prev[0]<range.min){d+='M'+n(px(prev[0]))+' '+n(py(prev[1],axis));pen=true;}d+=(pen?'L':'M')+n(px(p[0]))+' '+n(py(p[1],axis));pen=true;prev=p;}
+  svg+='<path d="'+d+'" fill="none" stroke="'+col(s.color)+'" stroke-width="1.4" vector-effect="non-scaling-stroke"/>';
+ }
+ svg+='</g><rect x="'+L+'" y="'+T+'" width="'+plotW+'" height="'+(B-T)+'" fill="none" stroke="#9aafbd"/>'+text((L+W-R)/2,B+39,panel.irig===null?'Time (s)':'Source clock (HH:MM:SS.ss)','text-anchor="middle" font-size="11"');
+ panel.series.forEach((s,i)=>{const x=24+(i%2)*340,y=B+64+Math.floor(i/2)*22;svg+='<path d="M'+x+' '+(y-4)+'h18" stroke="'+col(s.color)+'" stroke-width="3"/>'+text(x+24,y,(s.name.length>46?s.name.slice(0,45)+'…':s.name)+(s.axis==='right'?' [R]':''),'font-size="11"');});
+ if(panel.series.some(s=>s.reduced))svg+=text(16,H-9,'Display envelope exported · not raw samples','font-size="10" fill="#946526"');
+ return svg+'</svg>';
+}
+function exportAllSvg(model){
+ const w=700,h=430,cols=model.cols,rows=Math.ceil(model.panels.length/cols);
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="'+(cols*w)+'" height="'+(rows*h+34)+'" viewBox="0 0 '+cols*w+' '+(rows*h+34)+'"><rect width="100%" height="100%" fill="#e8eef3"/><text x="12" y="23" font-family="Arial" font-size="15" fill="#203448">WaveLab · exported chart data (visible interval)</text>'+model.panels.map((p,i)=>'<g transform="translate('+((i%cols)*w)+' '+(34+Math.floor(i/cols)*h)+')">'+chartExportSvg(p,p.x,'p'+i)+'</g>').join('')+'</svg>';
+}
+function exportStandaloneHtml(model){
+ const json=JSON.stringify(model).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+ const render=chartExportSvg.toString();
+ return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WaveLab · Chart Snapshot</title><style>body{font:14px system-ui;margin:16px;color:#233849;background:#eff4f8}header{display:flex;flex-wrap:wrap;gap:12px;align-items:center}button{padding:7px 12px;border:1px solid #a5bac9;border-radius:6px;background:white;cursor:pointer}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}.tile{min-width:0;background:white;border-radius:6px;overflow:hidden}.tile svg{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}.tile small{display:block;padding:6px 12px;color:#5c7283}</style><header><strong>WaveLab · Interactive chart snapshot</strong><button id="reset">Reset all zoom</button><span id="source"></span></header><p>Scroll over a chart to zoom the exported time range; drag to pan. The file is self-contained, uses the exported visible data only, and does not reconstruct omitted raw samples. Y scale remains as exported.</p><div id="grid"></div><script>const model='+json+';const render='+render+';document.getElementById("source").textContent=model.source+" · "+model.created+(model.reduced?" · display envelope":"");const states=model.panels.map(p=>({...p.x}));const grid=document.getElementById("grid");const nodes=model.panels.map((p,i)=>{const el=document.createElement("div");el.className="tile";grid.append(el);let drag=null;function draw(){el.innerHTML=render(p,states[i],"p"+i);const s=document.createElement("small");s.textContent="DB time: "+states[i].min.toFixed(6)+" – "+states[i].max.toFixed(6)+" s";el.append(s);}function zoom(a,b){const full=p.x.max-p.x.min,span=Math.min(full,Math.max(full/10000,b-a));a=Math.max(p.x.min,Math.min(p.x.max-span,a));states[i]={min:a,max:a+span};draw();}el.addEventListener("wheel",e=>{const svg=el.querySelector("svg");if(!svg||!svg.contains(e.target))return;e.preventDefault();const r=svg.getBoundingClientRect(),q=Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*700-78)/(700-78-(p.series.some(s=>s.axis==="right")?78:20)))),v=states[i],span=(v.max-v.min)*Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.002),center=v.min+(v.max-v.min)*q;zoom(center-span*q,center+span*(1-q));},{passive:false});el.addEventListener("pointerdown",e=>{if(e.button!==0||!el.querySelector("svg")?.contains(e.target))return;drag={x:e.clientX,a:states[i].min,b:states[i].max,width:el.querySelector("svg").getBoundingClientRect().width*(700-78-(p.series.some(s=>s.axis==="right")?78:20))/700};el.setPointerCapture(e.pointerId);});el.addEventListener("pointermove",e=>{if(!drag)return;const dt=(drag.x-e.clientX)/drag.width*(drag.b-drag.a);zoom(drag.a+dt,drag.b+dt);});el.addEventListener("pointerup",()=>drag=null);el.addEventListener("pointercancel",()=>drag=null);el.addEventListener("dblclick",()=>{states[i]={...p.x};draw();});draw();return draw;});document.getElementById("reset").onclick=()=>{model.panels.forEach((p,i)=>{states[i]={...p.x};nodes[i]();});};<\/script></html>';
+}
+function downloadChartFile(content,type,extension){
+ const blob=content instanceof Blob?content:new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='WaveLab_Charts_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+extension;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function captureFullPlotPng(){
+ const area=document.getElementById('plot-area');if(!area||!charts.some(c=>c.parameters.length))throw Error('No chart data');
+ const expanded=expandedChartId;if(expanded){toggleExpandedChart(expanded);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}
+ try{
+ const w=area.scrollWidth,h=area.scrollHeight,scale=Math.min(2,Math.sqrt(40000000/Math.max(1,w*h)));
+ if(scale<.5)throw Error('Chart area is too large; use SVG or HTML');
+ const canvas=await html2canvas(area,{scale,width:w,height:h,logging:false,useCORS:false,backgroundColor:'#ffffff',onclone:doc=>{const el=doc.getElementById('plot-area');el.style.height=h+'px';el.style.maxHeight='none';el.style.overflow='visible';el.scrollTop=0;el.querySelectorAll('.wl-cursor-values,.wl-log-detail').forEach(n=>n.style.display='none');el.querySelectorAll('.selected,.multi-selected').forEach(n=>n.classList.remove('selected','multi-selected'));}});
+ const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed')),'image/png'));downloadChartFile(blob,'image/png','png');
+ }finally{if(expanded&&charts.some(c=>c.id===expanded))toggleExpandedChart(expanded);}
+}
+function openChartExport(){
+ if(!charts.some(c=>c.parameters.length)){showNotification('Plot channels before exporting','error');return;}
+ const dlg=makeChartDialog('Export all charts'),note=document.createElement('p');note.textContent='All populated tiles, including offscreen scroll rows. PNG captures the chart area. SVG and standalone HTML use vector traces from the current rendered time range (bounded display data, not raw archive).';dlg.append(note);
+ for(const [name,run] of [['PNG · full chart capture',captureFullPlotPng],['SVG · scalable vector',()=>downloadChartFile(exportAllSvg(buildChartExportModel()),'image/svg+xml','svg')],['HTML · offline zoom / pan',()=>downloadChartFile(exportStandaloneHtml(buildChartExportModel()),'text/html','html')]]){
+  const b=document.createElement('button');b.type='button';b.className='btn';b.style.cssText='display:block;width:100%;margin:8px 0;text-align:left;padding:12px';b.textContent=name;b.onclick=async()=>{b.disabled=true;try{await run();showNotification('Chart export requested');}catch(e){showNotification(e.message,'error');}finally{b.disabled=false;}};dlg.append(b);
+ }
+ dlg.showModal();
 }

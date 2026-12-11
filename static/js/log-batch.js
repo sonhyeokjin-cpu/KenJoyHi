@@ -94,7 +94,7 @@ function append(raw){
 }
 $('log-batch-open').onclick=async()=>{
  if(busy||undoBlocked())return;
- rows=[];clock=null;$('log-batch-paste').value='';render();dialog.showModal();setBusy(true);status('원본 시각 기준 확인 중…');
+ rows=[];clock=null;$('log-batch-paste').value='';render();const popup=$('time-segment-popup');if(popup.dataset.unified==='true'){popup.querySelector('.time-log-body').append(dialog);dialog.classList.add('wl-inline-batch');$('time-segment-form').style.display='none';dialog.show();}else dialog.showModal();setBusy(true);status('원본 시각 기준 확인 중…');
  try{
   const response=await fetch('/api/time_segment/clock',{cache:'no-store'}),data=await response.json();
   if(!response.ok)throw Error(data.error||'원본 시각 기준을 확인할 수 없습니다.');
@@ -103,6 +103,7 @@ $('log-batch-open').onclick=async()=>{
 };
 $('log-batch-close').onclick=()=>{if(!busy)dialog.close();};
 dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+dialog.addEventListener('close',()=>{$('time-segment-form').style.display='';});
 dialog.addEventListener('keydown',e=>e.stopPropagation());
 dialog.addEventListener('paste',e=>{
  if(busy)return;
@@ -130,7 +131,7 @@ $('log-batch-save').onclick=async()=>{
   const response=await fetch('/api/time_segment/batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),data=await response.json();
   if(!response.ok||!data.success)throw Error(data.error||'일괄 등록 실패');
   rememberDatabaseUndo('Import '+data.count+' IADS Logs',data,null,epoch);
-  await refreshTimeSegments();dialog.close();$('time-segment-popup').style.display='none';showNotification(data.count+'개 Time Log 등록 완료');
+  await refreshTimeSegments();dialog.close();if(typeof openUnifiedTestLog==='function'&&$('time-segment-popup').dataset.unified==='true')openUnifiedTestLog();else $('time-segment-popup').style.display='none';showNotification(data.count+'개 Time Log 등록 완료');
  }catch(e){status(e.message);}finally{endUndoWork();setBusy(false);}
 };
 })();

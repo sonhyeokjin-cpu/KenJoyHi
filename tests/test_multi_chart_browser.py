@@ -82,7 +82,7 @@ def main():
                     new Set(chips.map(r=>Math.round(r.top))).size>1 &&
                     tile.getBoundingClientRect().height===document.getElementById(charts[1].id).getBoundingClientRect().height &&
                     tile.getBoundingClientRect().height>document.getElementById(charts[3].id).getBoundingClientRect().height &&
-                    tile.querySelector('.chart-title').textContent.includes(', ');
+                    tile.querySelectorAll('.readout-label').length===10 && tile.querySelector('.chart-title').textContent.startsWith('Chart ');
             }""")
             page.evaluate("setChartXRange(charts[0],{min:2,max:6})")
             page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6")

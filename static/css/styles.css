@@ -3335,3 +3335,22 @@ th {
 .wl-log-detail .wl-log-modify:hover{background:#cce8fa;}
 
 .sidebar #log-label-mode{color:#334b63;}
+
+/* Workspace v2: names belong in the legend; keep the plot usable with many long labels. */
+.chart-container .chart-readout .readout-chip{max-width:100%;white-space:normal;flex-shrink:1;text-align:left}
+.chart-container .readout-label{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.chart-container .readout-value,.chart-container .readout-index{flex:none;white-space:nowrap}
+#log-batch-dialog.wl-inline-batch{position:static;inset:auto;width:100%;max-width:100%;margin:0;padding:8px;box-sizing:border-box;box-shadow:none;max-height:60vh;background:#f7fafc;overflow:auto}
+#log-batch-dialog.wl-inline-batch:not([open]){display:none}
+#log-batch-dialog.wl-inline-batch .batch-scroll{max-width:100%;max-height:38vh}
+#log-batch-dialog.wl-inline-batch table{min-width:720px}
+#time-segment-popup[data-unified=true] #time-segment-form{min-width:0}
+.sidebar .tab[data-tab=replay]{white-space:normal;line-height:1.2}
+
+/* 2D/3D workspace redesign: keep titles legible and bottom legend bounded. */
+.sidebar .tab{min-width:0;line-height:1.2;text-align:center;white-space:normal;padding-left:5px;padding-right:5px;font-size:11px}
+.sidebar .tab.wl-code-parent{color:#12688b;background:#e4f2f8}
+.chart-container .readout-label{min-width:0;max-width:min(190px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--trace-color);font-weight:600}
+.chart-container .readout-chip .readout-index{display:none}
+.chart-container .readout-strip{max-height:66px;overflow-y:auto;overflow-x:hidden}
+#analysis-interval-btn[aria-pressed=true]{background:#d9eff4;color:#12617a;border-color:#1590b0}

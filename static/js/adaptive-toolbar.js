@@ -7,9 +7,9 @@ const control=(text,fn)=>{const b=node('button',text,'wl-command');b.type='butto
 const groups={
  signal:['fft','lpf','bpf','ma','rms'],
  engineering:['scatter','rotor','derived'],
- flight:['review','replay','event','setlog','movelog','timeline'],
+ flight:['review','replay','event','setlog','timeline'],
  data:['compare','diagnostics','unit','bit'],
- view:['workspace','layout','alignment'],
+ view:['workspace','layout','alignment','code','export','interval'],
  ai:['ai']
 };
 const specs={
@@ -26,9 +26,11 @@ const specs={
  derived:['New Derived','파생 파라미터 수식','derived-para-btn'],
  event:['Event Finder','이벤트 찾기 복수 조건 구간 검색','diagnostics-launch'],
  review:['Flight Review','시험카드 시험점 비행시험','flight-review-open'],
- replay:['Flight Replay','3D 항공기 자세 GPS 궤적 재생','flight-replay-open'],
- setlog:['Set Log','타임 로그 등록','time-segment-btn'],
- movelog:['Move to Log','로그 이동 수정 삭제','time-segment-btn'],
+ replay:['3D Flight Replay','3D 항공기 자세 GPS 궤적 재생','flight-replay-open'],
+ setlog:['Test Log','타임 로그 등록','time-segment-btn'],
+ code:['Code Plotting','코드 플로팅','plot-code-open'],
+ export:['Export Charts','차트 이미지 SVG HTML 내보내기','plot-export-open'],
+ interval:['Select Interval','분석 구간 두 점 선택','analysis-interval-btn'],
  timeline:['Flight Timeline','비행 타임라인 로그 이벤트',''],
  compare:['Data Comparison','데이터 비교','data-comparison-btn'],
  diagnostics:['Diagnostics','진단 데이터 품질 이벤트 찾기','diagnostics-launch'],
@@ -40,12 +42,12 @@ const specs={
  ai:['AI 분석','기존 이미지 기반 AI 해석','ai-analysis-btn']
 };
 const titles={signal:'Signal',engineering:'Engineering',flight:'Flight Test',data:'Data',view:'View',ai:'AI'};
-const primary=['add','undo','minmax','review','ai'];
-const fixed=new Set(['add','undo','minmax']);
+const primary=['add','undo','minmax','setlog','interval','review','ai'];
+const fixed=new Set(['add','undo','minmax','setlog','interval']);
 let toolbar,strip,menu,palette,search,list,anchor=null,activeGroup='',favorites=[],favoriteBox,contextBox,timeline,timelineShown=false,resizeFrame=0,timelinePage=0;
 const current=id=>$(specs[id]?.[2]);
 function enabled(id){const target=current(id);if(id==='timeline')return document.querySelector('[data-tab=plot]')?.classList.contains('active');return !!target&&!target.disabled&&!(['lpf','bpf','ma','rms'].includes(id)&&!document.querySelector('[data-filter='+id+']'));}
-function reason(id){if(enabled(id))return '';if(id==='fft')return '파라미터가 표시된 차트를 선택하세요.';if(['lpf','bpf','ma','rms'].includes(id))return '파라미터 하나가 표시된 차트 1개를 선택하세요.';if(id==='scatter')return 'DB에 파라미터가 2개 이상 필요합니다.';if(id==='timeline')return 'Parameters 탭을 여세요.';return '데이터 또는 선택 상태를 먼저 확인하세요.';}
+function reason(id){if(enabled(id))return '';if(id==='fft')return '파라미터가 표시된 차트를 선택하세요.';if(['lpf','bpf','ma','rms'].includes(id))return '파라미터 하나가 표시된 차트 1개를 선택하세요.';if(id==='scatter')return 'DB에 파라미터가 2개 이상 필요합니다.';if(id==='timeline')return '2D Plotting 탭을 여세요.';return '데이터 또는 선택 상태를 먼저 확인하세요.';}
 function invoke(id){
  if(!enabled(id))return;
  closeMenu();if(palette?.open)palette.close();
@@ -54,7 +56,7 @@ function invoke(id){
  if(['lpf','bpf','ma','rms'].includes(id)){document.querySelector('[data-filter='+id+']')?.click();return;}
  if(id==='event'){current(id)?.click();document.querySelector('[data-diagnostic-tab=event]')?.click();return;}
  if(id==='derived'){$('new-derived-action')?.click();return;}
- if(id==='setlog'||id==='movelog'){document.querySelector('[data-segment='+(id==='setlog'?'set':'select')+']')?.click();return;}
+ if(id==='setlog'){current(id)?.click();return;}
  current(id)?.click();
 }
 function readFavorites(){try{const v=JSON.parse(localStorage.getItem('wavelab-command-pins')||'[]');return Array.isArray(v)?[...new Set(v.filter(x=>specs[x]&&!primary.includes(x)&&!['layout','alignment'].includes(x)))].slice(0,4):[];}catch{return [];}}

@@ -1,0 +1,26 @@
+/* Pure regression checks for export, native frequency bins and workspace label persistence. */
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const main=fs.readFileSync(path.join(__dirname,'../static/js/main.js'),'utf8');
+const extended=fs.readFileSync(path.join(__dirname,'../static/js/extended-analysis.js'),'utf8');
+const workspace=fs.readFileSync(path.join(__dirname,'../static/js/workspace.js'),'utf8');
+const get=(src,a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+const pure=new Function('function isFiniteChartValue(v){return v!=null&&Number.isFinite(v);}\n'+get(main,'function exportTrace','function buildChartExportModel')+'\n'+get(main,'function chartExportSvg','function downloadChartFile')+'\nreturn {exportTrace,chartExportSvg,exportAllSvg,exportStandaloneHtml};')();
+const t=Array.from({length:1000},(_,i)=>i),v=t.map(i=>i===501?900:i===502?-900:i===503?null:0);
+const r=pure.exportTrace(t,v,{min:100,max:800},100);
+assert(r.reduced);assert(r.points.length<=100);
+assert(r.points.some(p=>p[1]===900));assert(r.points.some(p=>p[1]===-900));assert(r.points.some(p=>p[1]===null));
+const panel={title:'<script>alert(1)</script>',x:{min:0,max:1},left:{min:0,max:5},right:{min:0,max:10},y:'Acceleration (g)',rightLabel:'Torque',series:[{name:'<svg>',color:'#123456',axis:'left',points:[[0,1],[.2,3],[.3,null],[.6,2],[1,4]],reduced:false},{name:'B',color:'#abcdef',axis:'right',points:[[0,2],[1,5]],reduced:false}],logs:[],refs:[],interval:null,irig:null,origin:0};
+const model={panels:[panel,panel],cols:2,source:'</script><script>alert(1)</script>',created:'test',reduced:false};
+const svg=pure.exportAllSvg(model),html=pure.exportStandaloneHtml(model);
+assert(svg.includes('&lt;script&gt;'));assert(!svg.includes('<script>'));
+assert(svg.includes('clipPath id="p0"')&&svg.includes('clipPath id="p1"'));
+assert(svg.includes('M78.00')&&svg.includes('#123456'));
+assert(html.includes('\\u003c/script>'));assert(!html.includes('<script src='));
+new Function(html.slice(html.indexOf('<script>')+8,html.lastIndexOf('</script>')));
+const bins=new Function('freqResults','freqResult','freqBounds','$',get(extended,'function frequencyMax','function harmonicMarks')+'\nreturn spectralRange();')([{frequencies:[0,1,2],magnitudes:[1,2,3]},{frequencies:[0,.5,1.5],magnitudes:[4,5,6]}],null,[0,2],()=>({checked:false}));
+assert.deepEqual(bins,[[0,.5,1,1.5,2],[1,null,2,null,3],[4,5,null,6,null]]);
+const ws=new Function(workspace.slice(workspace.indexOf('const KEY='),workspace.indexOf('const recipes=new Map()'))+'\nreturn {sanitizeTemplate,buildChartState};')();
+const template=ws.sanitizeTemplate({format:'wavelab-workspace',version:1,name:'Labels',charts:[{parameters:['A'],labels:{title:'Pull-up',y:'Nz (g)',right:'Torque'}}],options:{}});
+assert.equal(template.charts[0].labels.title,'Pull-up');
+assert.equal(ws.buildChartState(template,['A'],{min:0,max:1},()=> 'x').items[0].labels.y,'Nz (g)');
+console.log('Workspace v2 pure regression checks passed');

@@ -24,7 +24,7 @@ import traceback
 import stat
 import time
 from datetime import datetime
-from backend.loader import process_file, validate_import_name_map
+from backend.loader import process_file, validate_import_name_map, detect_file_type
 from backend.csv_loader import parse_original_name_map
 from backend.db import (init_db, get_parameters, get_timeseries_data, 
                       debug_database, save_timeseries_data, cleanup_database,
@@ -463,6 +463,13 @@ def upload_file():
                 logger.error(traceback.format_exc())
                 return jsonify({'error': f'Error replacing database: {str(e)}'}), 500
         else:
+            if file_type == 'auto':
+                try:
+                    file_type = detect_file_type(filename)
+                except Exception as e:
+                    try: os.remove(filename)
+                    except OSError: pass
+                    return jsonify({'error': str(e)}), 400
             # Validate explicit original names before resetting the active dataset.
             if original_name_map:
                 try:

@@ -30,6 +30,22 @@ def _h5_flat_slice(dataset, start, end):
         return np.asarray(dataset[start:end, :]).reshape(-1)
     raise ValueError(f"Expected a vector dataset, got shape {shape}")
 
+def detect_file_type(filepath):
+    """Detect existing export conventions by paired names, not aircraft identity."""
+    if os.path.splitext(filepath)[1].lower() not in ('.mat', '.matlab'):
+        return 'regular'
+    if h5py.is_hdf5(filepath):
+        with h5py.File(filepath, 'r') as f:
+            keys = set(f.keys())
+    else:
+        keys = {name for name, _, _ in sio.whosmat(filepath)}
+    regular = any(k.endswith('_time') and k[:-5]+'_data' in keys for k in keys)
+    fixed = any(k.endswith('_X') and k[:-2]+'_Y' in keys for k in keys)
+    if regular == fixed:
+        raise ValueError('MAT format ambiguous: both paired conventions present' if regular else 'No supported MAT time/data or X/Y channel pairs')
+    return 'regular' if regular else 'fixed_wing'
+
+
 def validate_import_name_map(filepath, file_type, original_name_map):
     """Preflight the explicit mapping without changing the live database."""
     if not original_name_map:
