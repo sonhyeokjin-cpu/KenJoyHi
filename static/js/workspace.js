@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const KEY='wavelab-analysis-workspaces-v1',LIMIT=30,MAX_BYTES=1024*1024;
-const $=id=>document.getElementById(id);
+const $=id=>(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))(id);
 const oneOf=(v,values,fallback)=>values.includes(v)?v:fallback;
 const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const text=(v,max)=>typeof v==='string'?v.slice(0,max):'';
@@ -492,7 +492,7 @@ async function applyTemplate(t){
   layoutStarted=true;isRestoringLayout=true;
   const range=await getGlobalChartRange();
   if(!range)throw Error('Unable to determine current dataset time range.');
-  if(!document.querySelector('[data-tab="plot"].active'))document.querySelector('[data-tab="plot"]').click();
+  if(!(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="plot"].active'))(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="plot"]').click();
   const next=buildChartState(t,parameters,range,()=> 'chart-'+Date.now()+'-'+(++chartIdSequence));
   await restoreState({charts:next,options:t.options});
   plotArea.scrollTop=0;
@@ -539,11 +539,12 @@ window.WaveLabWorkspace={open,recordRecipe,clearRecipes,forgetRecipe,restoreStat
 // Optional distraction-free chart view; no animation on canvas size.
 const focusButton=$('wl-sidebar-toggle'),shell=document.querySelector('.app-container');
 focusButton.onclick=()=>{
+ if(globalThis.WaveLabDOM?.isDetached()){globalThis.WaveLabDOM.dock();return;}
  const collapsed=shell.classList.toggle('wl-sidebar-collapsed');
  focusButton.setAttribute('aria-pressed',String(collapsed));focusButton.title=collapsed?'Show sidebar':'Hide sidebar';
  updateGridLayout();
 };
-for(const tab of document.querySelectorAll('.sidebar-tabs .tab')){
+for(const tab of (globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('.sidebar-tabs .tab')){
  tab.setAttribute('tabindex','0');tab.setAttribute('role','button');
  tab.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();tab.click();}});
 }

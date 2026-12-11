@@ -3435,3 +3435,13 @@ th {
 #derived-panel .help-button,#derived-panel .close-btn{color:#45667d}
 
 .sidebar .parameter-item.wl-parameter-selected{background:#dcecf6!important;border-color:#79a9c5;color:#153c55;outline:1px solid #79a9c5;outline-offset:-1px}.sidebar .parameter-item.wl-parameter-selected::before{background:#2677a3;opacity:1}#wl-parameter-selection{display:flex;align-items:center;justify-content:space-between;gap:5px;font:11px 'Segoe UI',sans-serif;padding:4px 6px;color:#41677d;background:#eaf3f8;border-radius:4px}#wl-parameter-selection[hidden]{display:none!important}#wl-clear-parameter-selection{border:0;background:transparent;color:#45657a;cursor:pointer}
+
+/* The sidebar is one live DOM tree, docked or in a same-origin window. */
+.wl-window-control{display:grid;place-items:center;flex:0 0 auto;width:27px;height:26px;border:1px solid transparent;border-radius:6px;background:transparent;color:#476783;cursor:pointer}
+.wl-window-control:hover,.wl-window-control[aria-pressed=true]{background:#e0edf9;border-color:#bfd3e7;color:#205e90}
+.wl-window-control[hidden]{display:none!important}
+.app-container.wl-sidebar-detached>.main-content,.app-container.wl-sidebar-collapsed>.main-content{width:100%;flex:1 1 100%}
+body.wl-detached-sidebar{margin:0;width:100vw;height:100vh;overflow:hidden}
+body.wl-detached-sidebar>.app-container{display:flex!important;visibility:visible!important;opacity:1!important;width:100%;height:100%}
+body.wl-detached-sidebar .app-container>.sidebar{width:100%;min-width:0;max-width:none;height:100%;border:0;flex:1 1 auto}
+body.wl-detached-sidebar #wl-sidebar-dock{margin-left:auto;border-color:#bfd3e7}

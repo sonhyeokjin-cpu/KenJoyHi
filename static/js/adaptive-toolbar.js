@@ -1,7 +1,7 @@
 /* Adaptive command surface. Original controls remain the single execution authority. */
 (()=>{
 'use strict';
-const $=id=>document.getElementById(id);
+const $=id=>(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const control=(text,fn)=>{const b=node('button',text,'wl-command');b.type='button';b.onclick=fn;return b;};
 const groups={
@@ -44,14 +44,14 @@ const primary=['add','undo','capture'];
 const standalone=['review','workspace','code','ai'];
 let toolbar,strip,menu,palette,search,list,anchor=null,activeGroup='',timeline,timelineShown=false,resizeFrame=0,timelinePage=0;
 const current=id=>$(specs[id]?.[2]);
-function enabled(id){const target=current(id);if(id==='timeline')return document.querySelector('[data-tab=plot]')?.classList.contains('active');return !!target&&!target.disabled&&!(['lpf','bpf','ma','rms'].includes(id)&&!document.querySelector('[data-filter='+id+']'));}
+function enabled(id){const target=current(id);if(id==='timeline')return (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]')?.classList.contains('active');return !!target&&!target.disabled&&!(['lpf','bpf','ma','rms'].includes(id)&&!document.querySelector('[data-filter='+id+']'));}
 function reason(id){if(enabled(id))return '';if(id==='fft')return '파라미터가 표시된 차트를 선택하세요.';if(['lpf','bpf','ma','rms'].includes(id))return '파라미터 하나가 표시된 차트 1개를 선택하세요.';if(id==='scatter')return 'DB에 파라미터가 2개 이상 필요합니다.';if(id==='timeline')return '2D Plotting 탭을 여세요.';return '데이터 또는 선택 상태를 먼저 확인하세요.';}
 function invoke(id){
  if(!enabled(id))return;
  const fromDatabase=anchor?.id==='db-new-derived';
  closeMenu();if(palette?.open)palette.close();
  // Only enter plotting when an actual Derived action is chosen.
- if(fromDatabase&&groups.derived.includes(id))document.querySelector('[data-tab=plot]')?.click();
+ if(fromDatabase&&groups.derived.includes(id))(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]')?.click();
  if(id==='timeline'){toggleTimeline();return;}
  if(['layout','alignment'].includes(id)){openMenu($('wl-group-view'),'view');return;}
  if(['lpf','bpf','ma','rms'].includes(id)){document.querySelector('[data-filter='+id+']')?.click();return;}
@@ -73,9 +73,9 @@ function renderMenu(group){
  if(!group)return;menu.replaceChildren(node('div',titles[group],'wl-menu-title'));
  for(const id of groups[group]||[])menu.append(entry(id));
 }
-function positionMenu(){if(!anchor||menu.hidden)return;const r=anchor.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(r.left,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.min(r.bottom+5,Math.max(8,innerHeight-menu.offsetHeight-8))+'px';}
-function openMenu(b,g){if(!b)return;if(anchor===b&&!menu.hidden){closeMenu();return;}closeMenu();anchor=b;activeGroup=g;b.setAttribute('aria-expanded','true');renderMenu(g);menu.hidden=false;positionMenu();menu.querySelector('button:not(:disabled),select')?.focus({preventScroll:true});}
-function closeMenu(){if(anchor)anchor.setAttribute('aria-expanded','false');anchor=null;activeGroup='';if(menu)menu.hidden=true;}
+function positionMenu(){if(!anchor||menu.hidden)return;const r=anchor.getBoundingClientRect(),win=anchor.ownerDocument.defaultView||window;menu.style.left=Math.max(8,Math.min(r.left,win.innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.min(r.bottom+5,Math.max(8,win.innerHeight-menu.offsetHeight-8))+'px';}
+function openMenu(b,g){if(!b)return;if(anchor===b&&!menu.hidden){closeMenu();return;}closeMenu();anchor=b;if(menu.ownerDocument!==b.ownerDocument)b.ownerDocument.body.append(menu);activeGroup=g;b.setAttribute('aria-expanded','true');renderMenu(g);menu.hidden=false;positionMenu();menu.querySelector('button:not(:disabled),select')?.focus({preventScroll:true});}
+function closeMenu(){if(anchor)anchor.setAttribute('aria-expanded','false');anchor=null;activeGroup='';if(menu){menu.hidden=true;if(menu.ownerDocument!==document)document.body.append(menu);}}
 function refresh(){
  if(!strip)return;
  if(activeGroup)renderMenu(activeGroup);
@@ -148,8 +148,8 @@ function init(){
  const track=node('div',undefined,'wl-timeline-track');track.id='wl-timeline-track';const items=node('div',undefined,'wl-timeline-items');items.id='wl-timeline-items';timeline.append(top,track,items);$('plot-area').after(timeline);
  document.addEventListener('wavelab-review-changed',()=>queueMicrotask(renderTimeline));
  document.addEventListener('wavelab-logs-changed',renderTimeline);
- document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{timeline.hidden=t.dataset.tab!=='plot'||!timelineShown;closeMenu();refresh();}));
- globalThis.WaveLabAdaptive={refresh,renderTimeline,closeMenu,openPalette,openDerivedMenu:button=>openMenu(button,'derived')};
+ (globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('.tab').forEach(t=>t.addEventListener('click',()=>{timeline.hidden=t.dataset.tab!=='plot'||!timelineShown;closeMenu();refresh();}));
+ globalThis.WaveLabAdaptive={refresh,renderTimeline,closeMenu,openPalette,openDerivedMenu:button=>openMenu(button,'derived'),outsidePointer:e=>{if(menu&&!menu.hidden&&!menu.contains(e.target)&&!anchor?.contains(e.target))closeMenu();},escapeMenu:()=>{if(menu&&!menu.hidden){const b=anchor;closeMenu();b?.focus();return true;}return false;},positionMenu};
  refresh();fit();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

@@ -119,7 +119,7 @@ async function undoLastAction(){
 }
 function workspaceUndoKey(e){
     if(!e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||e.key.toLowerCase()!=='z'||e.repeat)return;
-    if(isTextEditingTarget(e.target)||isTextEditingTarget(document.activeElement)||!document.querySelector('[data-tab="plot"].active')||configEditorVisible()||
+    if(isTextEditingTarget(e.target)||isTextEditingTarget(document.activeElement)||!(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="plot"].active')||configEditorVisible()||
        document.querySelector('dialog[open]')||['comparison-popup','fft-popup','scatter-popup','bit-extractor-popup'].some(id=>document.getElementById(id)?.style.display==='flex'))return;
     e.preventDefault();e.stopImmediatePropagation();void undoLastAction();
 }
@@ -521,8 +521,8 @@ function openReferenceLineEditor(chart) {
     refresh(); if(!dialog.open)dialog.showModal();
     if(dialog.style.left){const r=dialog.getBoundingClientRect();dialog.style.left=Math.max(0,Math.min(innerWidth-r.width,r.left))+'px';dialog.style.top=Math.max(0,Math.min(innerHeight-r.height,r.top))+'px';}
 }
-function logLabel(seg){return String((document.getElementById('log-label-mode')?.value==='description'?seg.description:null)||seg.log_id||seg.name||'');}
-document.addEventListener('change',e=>{if(e.target.id==='log-label-mode')redrawRelativeXAxis();});
+function logLabel(seg){return String(((globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('log-label-mode')?.value==='description'?seg.description:null)||seg.log_id||seg.name||'');}
+(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('log-label-mode')?.addEventListener('change',redrawRelativeXAxis);
 // DOM labels receive pointer events without moving the chart time coordinate.
 // Both chart detail and Move to Log use the same edit form and undo path.
 function openTimeLogEditor(seg){if(!undoBlocked()&&seg)openUnifiedTestLog(seg);}
@@ -815,23 +815,23 @@ function arrayMax(arr) {
 }
 
 // DOM Elements
-const fileInput = document.getElementById('file-input');
-const uploadBtn = document.getElementById('upload-btn');
-const uploadFixedWingBtn = document.getElementById('upload-fixed-wing-btn');
-const uploadStatus = document.getElementById('upload-status');
+const fileInput = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('file-input');
+const uploadBtn = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('upload-btn');
+const uploadFixedWingBtn = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('upload-fixed-wing-btn');
+const uploadStatus = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('upload-status');
 const addChartBtn = document.getElementById('addChartBtn');
-const minmaxBtn = document.getElementById('minMaxBtn');
+const minmaxBtn = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('minMaxBtn');
 const fftBtn = document.getElementById('fft-btn');
 const scatterBtn = document.getElementById('scatter-btn');
 const plotArea = document.getElementById('plot-area');
-const parametersList = document.getElementById('parameters-list');
+const parametersList = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('parameters-list');
 
 const fftPopup = document.getElementById('fft-popup');
 const fftChartElement = document.getElementById('fft-chart');
 const scatterPopup = document.getElementById('scatter-popup');
 const scatterChartElement = document.getElementById('scatter-chart');
-const parameterSearchInput = document.getElementById('parameter-search-input');
-const clearParameterSearchBtn = document.getElementById('clear-parameter-search');
+const parameterSearchInput = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('parameter-search-input');
+const clearParameterSearchBtn = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('clear-parameter-search');
 const unitConvertBtn = document.getElementById('unit-convert-btn');
 
 function setDatasetStatus(fileName, state = 'ready') {
@@ -848,7 +848,7 @@ function setDatasetStatus(fileName, state = 'ready') {
 }
 
 function updateParameterResultCount(visible, total) {
-    const count = document.getElementById('parameter-result-count');
+    const count = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('parameter-result-count');
     const statusCount = document.getElementById('status-channel-count');
     if (count) count.textContent = visible === total ? `${total}` : `${visible} / ${total}`;
     if (statusCount) statusCount.textContent = `${total.toLocaleString()} CH`;
@@ -1116,13 +1116,13 @@ document.getElementById('apply-unit-conversion')?.addEventListener('click', asyn
 });
 
 // Tab switching
-document.querySelectorAll('.tab').forEach(tab => {
+(globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active','wl-code-parent'));
-        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        (globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('.tab').forEach(t => t.classList.remove('active','wl-code-parent'));
+        (globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('.tab-pane').forEach(p => p.classList.remove('active'));
         
         tab.classList.add('active');
-        document.getElementById(`${tab.dataset.tab}-tab`).classList.add('active');
+        (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))(`${tab.dataset.tab}-tab`).classList.add('active');
 
         const plotArea = document.getElementById('plot-area');
         const notepadArea = document.getElementById('notepad-area');
@@ -1134,7 +1134,7 @@ document.querySelectorAll('.tab').forEach(tab => {
         if(analysisToolbar)analysisToolbar.style.display=codeActive?'none':'';
         if(tab.dataset.tab==='replay'){plotArea.style.display='grid';notepadArea.style.display='none';document.getElementById('flight-replay-open').click();return;}
         if(codeActive){
-            document.querySelector('[data-tab=plot]').classList.add('wl-code-parent');
+            (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]').classList.add('wl-code-parent');
             plotArea.style.display='none';refreshScrollHints();
             notepadArea.style.display='none';
             document.dispatchEvent(new Event('wavelab-code-tab-open'));
@@ -1161,8 +1161,8 @@ document.querySelectorAll('.tab').forEach(tab => {
 });
 
 // Explicit original-name sidecar; source data remains untouched.
-const originalNameInput=document.getElementById('original-name-map');
-document.getElementById('original-name-clear')?.addEventListener('click',()=>{if(originalNameInput)originalNameInput.value='';});
+const originalNameInput=(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('original-name-map');
+(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('original-name-clear')?.addEventListener('click',()=>{if(originalNameInput)originalNameInput.value='';});
 async function appendOriginalNameMap(formData,file){
     const mapping=originalNameInput?.files?.[0];
     if(!mapping)return;
@@ -1210,7 +1210,7 @@ fileInput.addEventListener('change', async (e) => {
             uploadStatus.className = 'success';
             
             // 업로드된 파일명 표시
-            const currentFileDiv = document.getElementById('current-file');
+            const currentFileDiv = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('current-file');
             currentFileDiv.innerHTML = `<strong>Current File:</strong><br>${escapeHtml(file.name)}`;
             currentFileDiv.style.display = 'block';
             setDatasetStatus(file.name);
@@ -1226,7 +1226,7 @@ fileInput.addEventListener('change', async (e) => {
                     console.log('Restoring chart layout from database');
                     isRestoringLayout = true;
                     // Plot 탭으로 전환하여 차트 복원 준비
-                    document.querySelector('[data-tab="plot"]').click();
+                    (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="plot"]').click();
                     
                     // 차트 레이아웃 복원 (DOM 렌더링 후 실행)
                     setTimeout(async () => {
@@ -1235,7 +1235,7 @@ fileInput.addEventListener('change', async (e) => {
                     }, 100);
                 } else {
                     // 복원할 레이아웃이 없으면 파일 탭으로 이동
-                    document.querySelector('[data-tab="file"]').click();
+                    (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="file"]').click();
                 }
             } else {
                 uploadStatus.textContent = channelAuditText(result,'File uploaded successfully!');
@@ -1245,7 +1245,7 @@ fileInput.addEventListener('change', async (e) => {
                     sessionNotesTextarea.value = '';
                 }
                 // 파일 탭으로 이동
-                document.querySelector('[data-tab="file"]').click();
+                (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="file"]').click();
             }
             
             // 공통 성공 로직
@@ -1310,7 +1310,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                 uploadStatus.className = 'success';
                 
                 // 업로드된 파일명 표시
-                const currentFileDiv = document.getElementById('current-file');
+                const currentFileDiv = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('current-file');
                 currentFileDiv.innerHTML = `<strong>Current File (Fixed-wing):</strong><br>${escapeHtml(file.name)}`;
                 currentFileDiv.style.display = 'block';
                 setDatasetStatus(file.name);
@@ -1326,7 +1326,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                         console.log('Restoring chart layout from fixed-wing database');
                         isRestoringLayout = true;
                         // Plot 탭으로 전환하여 차트 복원 준비
-                        document.querySelector('[data-tab="plot"]').click();
+                        (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="plot"]').click();
                         
                         // 차트 레이아웃 복원 (DOM 렌더링 후 실행)
                         setTimeout(async () => {
@@ -1335,7 +1335,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                         }, 100);
                     } else {
                         // 복원할 레이아웃이 없으면 파일 탭으로 이동
-                        document.querySelector('[data-tab="file"]').click();
+                        (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="file"]').click();
                     }
                 } else {
                     uploadStatus.textContent = channelAuditText(result,'Fixed-wing file uploaded successfully!');
@@ -1345,7 +1345,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
                         sessionNotesTextarea.value = '';
                     }
                     // 파일 탭으로 이동
-                    document.querySelector('[data-tab="file"]').click();
+                    (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="file"]').click();
                 }
                 
                 // 공통 성공 로직
@@ -1380,15 +1380,16 @@ uploadFixedWingBtn.addEventListener('click', () => {
 
 // Load parameters from backend
 const selectedParameterNames=new Set();
+let activeParameterDrag=null;
 function paintParameterSelection(){
- for(const item of document.querySelectorAll('#parameters-list .parameter-item')){
+ for(const item of (globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('#parameters-list .parameter-item')){
   const on=selectedParameterNames.has(item.dataset.parameter);
   item.classList.toggle('wl-parameter-selected',on);item.setAttribute('aria-selected',String(on));
  }
- const note=document.getElementById('wl-parameter-selection');
+ const note=(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('wl-parameter-selection');
  if(note){note.hidden=!selectedParameterNames.size;note.querySelector('span').textContent=selectedParameterNames.size+' selected · Drag to chart';}
 }
-function clearParameterSelection(){selectedParameterNames.clear();paintParameterSelection();}
+function clearParameterSelection(){activeParameterDrag=null;selectedParameterNames.clear();paintParameterSelection();}
 async function loadParameters() {
     invalidateChannelCache();
     const generation=configGeneration;
@@ -1467,14 +1468,16 @@ async function loadParameters() {
         applyParameterFilter();paintParameterSelection();
         
         // Add click handlers for parameters
-        document.querySelectorAll('.parameter-item').forEach(item => {
+        (globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('.parameter-item').forEach(item => {
             // Drag start handler
             item.addEventListener('dragstart', (e) => {
                 const names=selectedParameterNames.has(item.dataset.parameter)?[...selectedParameterNames]:[item.dataset.parameter];
+                activeParameterDrag={anchor:item.dataset.parameter,names};
                 e.dataTransfer.setData('application/x-wavelab-channels',JSON.stringify(names));
                 e.dataTransfer.setData('text/plain', item.dataset.parameter);
                 e.dataTransfer.effectAllowed = 'copy';
             });
+            item.addEventListener('dragend',()=>{activeParameterDrag=null;});
 
             item.setAttribute('role','option');
             item.addEventListener('click', (e) => {
@@ -1858,7 +1861,7 @@ addChartBtn.addEventListener('click', () => {
 
 // 차트 삭제 시 빈 타일 유지 (DOM에서만 제거, grid cell은 유지)
 window.addEventListener('keydown', (e) => {
-    if(!document.querySelector('[data-tab=plot].active')||configEditorVisible()||document.querySelector('dialog[open]')||[...document.querySelectorAll('.popup')].some(p=>getComputedStyle(p).display!=='none')||isTextEditingTarget(e.target)||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+    if(!(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot].active')||configEditorVisible()||document.querySelector('dialog[open]')||[...document.querySelectorAll('.popup')].some(p=>getComputedStyle(p).display!=='none')||isTextEditingTarget(e.target)||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
     if (undoBlocked()) return;
     if (e.key === 'Delete' && (selectedChart || selectedCharts.length > 0)) {
         if(!charts.some(c=>c.id===selectedChart||selectedCharts.includes(c.id)))return;
@@ -2168,26 +2171,20 @@ function refreshScrollHints(){
     scrollHints.forEach((el,i)=>{const n=i?counts.below:counts.above;el.hidden=!active||!n;if(!el.hidden){el.textContent=(i?'▼ ':'▲ ')+n+' more chart'+(n===1?'':'s');el.style.left=(r.left+r.width/2)+'px';el.style.top=(i?r.bottom-25:r.top+3)+'px';}});
 }
 
-// Keep the last promoted curve on top even when its temporary focus is cleared.
-function drawFocusedTrace(u,chartId){
- const chart=charts.find(c=>c.id===chartId),name=chart?.display?.topSeries||chart?.display?.focus;
- const i=chart?.parameters.indexOf(name)??-1;
- if(i<0||chart.display.series[i]?.hidden||!u.series[i+1]?.show)return;
- const t=u.data?.[0],v=u.data?.[i+1],range=undoScale(u.scales.x),b=u.bbox;
- if(!range||!t?.length||!v||!b.width||!b.height)return;
- const scale=u.series[i+1].scale||'y',ctx=u.ctx,ratio=u.pxRatio||window.devicePixelRatio||1;
- const first=Math.max(0,sampleTimeBound(t,range.min)-1),end=Math.min(t.length,sampleTimeBound(t,range.max,true)+1);
- ctx.save();ctx.beginPath();ctx.rect(b.left,b.top,b.width,b.height);ctx.clip();
- ctx.strokeStyle=chart.display.series[i].color;ctx.lineWidth=(chart.display.focus===name?2:1)*ratio;ctx.globalAlpha=1-lineAlphaPercent/100;ctx.lineJoin='round';
- ctx.beginPath();let pen=false;
- for(let j=first;j<end;j++){if(!isFiniteChartValue(v[j])){pen=false;continue;}const x=u.valToPos(t[j],'x',true),y=u.valToPos(v[j],scale,true);if(!Number.isFinite(x)||!Number.isFinite(y)){pen=false;continue;}if(pen)ctx.lineTo(x,y);else ctx.moveTo(x,y);pen=true;}
- ctx.stroke();ctx.restore();
+// Native uPlot draw order uses original indices: data, cursor, axis and legend
+// bindings remain unchanged; every series is painted exactly once.
+function nativeChartSeriesOrder(display){
+ const order=baseSeriesColors.map((_,i)=>i+1),name=display.topSeries||display.focus;
+ const top=display.series.findIndex(s=>s.name===name&&!s.hidden)+1;
+ if(top>0)return order.filter(i=>i!==top).concat(top);
+ return order;
 }
 function chartDisplayOptions(chartId,display,width,height){
     return {
         width: Math.max(1,width),
         height: Math.max(1,height),
         legend:{show:false},
+        seriesDrawOrder:nativeChartSeriesOrder(display),
         title: '',
         cursor: {
             show: true,
@@ -2248,7 +2245,7 @@ function chartDisplayOptions(chartId,display,width,height){
         hooks: {
             setCursor:[u=>updateChartReadout(charts.find(c=>c.id===chartId),u)],
             drawClear: [u => drawChartAnnotations(u, chartId, true)],
-            draw: [u => {drawFocusedTrace(u,chartId);drawChartAnnotations(u, chartId, false);}],
+            draw: [u => drawChartAnnotations(u, chartId, false)],
             setScale: [(u, scaleKey) => {
                 if (scaleKey === 'x') { const chart=charts.find(c=>c.id===chartId); updateChartReadout(chart,u); scheduleChartRangeReload(chartId, u); queueStatisticsRefresh(chart); }
             }]
@@ -3633,7 +3630,7 @@ document.addEventListener('click',e=>{
 function updateButtonStates() {
     updateStatisticsToggle();
     const chart=selectedCharts.length===1 ? charts.find(c=>c.id===selectedCharts[0]) : null;
-    const ready=parameters.length>0;for(const id of ['db-test-log','db-new-derived','time-segment-btn']){const b=document.getElementById(id);if(b)b.disabled=!ready;}
+    const ready=parameters.length>0;for(const id of ['db-test-log','db-new-derived','time-segment-btn']){const b=(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))(id);if(b)b.disabled=!ready;}
     const single=Boolean(chart && chart.parameters.length===1);
     const fftAvailable=analysisSelected().length>0;
     const scatterAvailable=analysisChannelNames().length>=2;
@@ -3646,7 +3643,7 @@ function updateButtonStates() {
     // Utility Apps 버튼 활성화 (파일이 업로드되면 항상 활성화)
     const utilityAppsBtn = document.getElementById('utility-apps-btn');
     if (utilityAppsBtn) {
-        const hasData = charts.length > 0 || document.getElementById('parameters-list').children.length > 0;
+        const hasData = charts.length > 0 || (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('parameters-list').children.length > 0;
         utilityAppsBtn.disabled = !hasData;
         if (hasData) {
             utilityAppsBtn.classList.remove('disabled');
@@ -4477,13 +4474,13 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // 모바일인 경우 업로드 버튼 비활성화
-    const uploadBtn = document.getElementById('upload-btn');
+    const uploadBtn = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('upload-btn');
     if (uploadBtn && isMobile()) {
         uploadBtn.style.display = 'none';
     }
 
     // Save database button handler
-    const saveDbBtn = document.getElementById('save-db-btn');
+    const saveDbBtn = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('save-db-btn');
     if(saveDbBtn)saveDbBtn.addEventListener('click',saveDatabaseToFile);
 
     // Restore database button handler
@@ -4509,7 +4506,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     // 글로벌 타임 갱신
                     if (typeof updateGlobalTimeInfo === 'function') updateGlobalTimeInfo();
                     // File 탭으로 전환
-                    document.querySelector('[data-tab="file"]').click();
+                    (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="file"]').click();
                 } else {
                     alert('오류: ' + data.error);
                 }
@@ -4521,7 +4518,7 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // File 탭을 명시적으로 클릭하여 초기 상태 확실히 설정
     setTimeout(() => {
-        const fileTab = document.querySelector('[data-tab="file"]');
+        const fileTab = (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="file"]');
         if (fileTab) {
             fileTab.click();
         }
@@ -4606,16 +4603,16 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     
     // Default tab state
-    const fileTab = document.querySelector('[data-tab="file"]');
+    const fileTab = (globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab="file"]');
     if (fileTab) {
         fileTab.click();
     }
 });
 
 function plotShortcutKey(e){
- if(e.defaultPrevented||e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||isTextEditingTarget(e.target)||isTextEditingTarget(document.activeElement)||!document.querySelector('[data-tab=plot].active')||configEditorVisible()||document.querySelector('dialog[open]')||[...document.querySelectorAll('.popup')].some(p=>getComputedStyle(p).display!=='none'))return;
+ if(e.defaultPrevented||e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||isTextEditingTarget(e.target)||isTextEditingTarget(document.activeElement)||!(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot].active')||configEditorVisible()||document.querySelector('dialog[open]')||[...document.querySelectorAll('.popup')].some(p=>getComputedStyle(p).display!=='none'))return;
  const key=e.key.toLowerCase();
- const actions={a:()=>addChartBtn.click(),h:()=>resetAllChartsToGlobalRange(),l:()=>document.getElementById('time-segment-btn')?.click(),f:()=>fftBtn.click(),s:()=>scatterBtn.click(),c:()=>document.getElementById('plot-capture-open')?.click(),m:()=>minmaxBtn.click(),v:()=>document.getElementById('sync-values-toggle')?.click(),y:()=>openSelectedScale(),k:()=>globalThis.WaveLabAdaptive?.openPalette(),escape:()=>clearParameterSelection()};
+ const actions={a:()=>addChartBtn.click(),h:()=>resetAllChartsToGlobalRange(),l:()=>document.getElementById('time-segment-btn')?.click(),f:()=>fftBtn.click(),s:()=>scatterBtn.click(),c:()=>document.getElementById('plot-capture-open')?.click(),m:()=>minmaxBtn.click(),v:()=>(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('sync-values-toggle')?.click(),y:()=>openSelectedScale(),k:()=>globalThis.WaveLabAdaptive?.openPalette(),escape:()=>clearParameterSelection()};
  if(!actions[key]||key==='escape'&&!selectedParameterNames.size||undoBlocked())return;
  e.preventDefault();actions[key]();
 }
@@ -4930,7 +4927,7 @@ async function addDroppedChannels(id,names){
  }catch(e){if(generation===channelCacheGeneration&&charts.includes(chart)){chart.parameters=previous;chart.display=WaveLabMultiChart.sanitize(chart.display,previous);try{await restoreUndoCharts(before);}catch{}showNotification(e.message,'error');}}finally{endUndoWork();}
 }
 function handleDrop(e){
-    if(!draggedChartId){let names=[];try{const raw=e.dataTransfer.getData('application/x-wavelab-channels');if(raw)names=JSON.parse(raw);}catch{}if(!Array.isArray(names)||!names.length)names=[e.dataTransfer.getData('text/plain')];names=names.filter(n=>typeof n==='string'&&parameters.includes(n));if(names.length&&!undoBlocked()){e.preventDefault();e.stopPropagation();void addDroppedChannels(this.id,names);}return;}
+    if(!draggedChartId){let names=[];try{const raw=e.dataTransfer.getData('application/x-wavelab-channels');if(raw)names=JSON.parse(raw);}catch{}if(!Array.isArray(names)||!names.length){const plain=e.dataTransfer.getData('text/plain');names=activeParameterDrag?.anchor===plain?activeParameterDrag.names.slice():[plain];}activeParameterDrag=null;names=names.filter(n=>typeof n==='string'&&parameters.includes(n));if(names.length&&!undoBlocked()){e.preventDefault();e.stopPropagation();void addDroppedChannels(this.id,names);}return;}
     e.preventDefault();e.stopPropagation();
     const from=draggedChartId,intent=chartDropIntent(e,this.id);handleDragEnd();
     if(!intent)return;
@@ -5085,8 +5082,8 @@ function databaseFileName(name) {
     return /\.db$/i.test(base)?base:base+'.db';
 }
 async function saveDatabaseToFile() {
-    const button=document.getElementById('save-db-btn');
-    const fileLabel=document.getElementById('current-file')?.textContent||'WaveLab';
+    const button=(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('save-db-btn');
+    const fileLabel=(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('current-file')?.textContent||'WaveLab';
     let suggested=databaseFileName(fileLabel.replace(/^Current File(?: \(Fixed-wing\))?:\s*/i,'').replace(/\.(mat|matlab|csv)$/i,''));
     if(suggested.toLowerCase()==='timeseries.db')suggested='WaveLab-export.db';
     let handle=null,writable=null;
@@ -5265,7 +5262,7 @@ function isTextEditingTarget(target){return Boolean(target?.closest?.('input, te
 function resetConfigurationForDataset(){
     ++configGeneration; ++configEditorRequest;
     window.configData=[];window.copiedRowData=null;window.clipboardData=null;
-    parameters=[];document.getElementById('parameters-list')?.replaceChildren();
+    parameters=[];(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('parameters-list')?.replaceChildren();
     hideConfigEditor(true);resetConfigEditor();
 }
 function commitConfigCell(){if(isEditing)finishCellEditing();}
@@ -6042,7 +6039,7 @@ async function applyConfig() {
 // 토글 버튼 이벤트 리스너 설정
 function setupToggleEventListeners() {
     // Show Description 토글
-    const showDescriptionToggle = document.getElementById('show-description-toggle');
+    const showDescriptionToggle = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('show-description-toggle');
     if (showDescriptionToggle) {
         showDescriptionToggle.addEventListener('change', function() {
             isShowDescription = this.checked;
@@ -6056,7 +6053,7 @@ function setupToggleEventListeners() {
         });
     }
     // Fixed Scale 토글
-    const fixedScaleToggle = document.getElementById('fixed-scale-toggle');
+    const fixedScaleToggle = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('fixed-scale-toggle');
     if (fixedScaleToggle) {
         fixedScaleToggle.addEventListener('change', function() {
             isFixedScale = this.checked;
@@ -6066,7 +6063,7 @@ function setupToggleEventListeners() {
     }
 
     // Relative X 토글: 원본/조회 시간은 유지하고 표시값만 현재 구간 시작 기준으로 변환
-    const relativeXToggle = document.getElementById('relative-x-toggle');
+    const relativeXToggle = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('relative-x-toggle');
     if (relativeXToggle) {
         relativeXToggle.checked = isRelativeX;
         relativeXToggle.addEventListener('change', function() {
@@ -6082,7 +6079,7 @@ function setupToggleEventListeners() {
         document.getElementById('log-irig-' + bound)?.addEventListener('input', () => syncTimeLogBound(bound, true));
     }
     updateTimeLogPopupTime();
-    const irigToggle = document.getElementById('irig-time-toggle');
+    const irigToggle = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('irig-time-toggle');
     if (irigToggle) {
         irigToggle.checked = isIrigTime;
         irigToggle.addEventListener('change', () => {
@@ -6091,7 +6088,7 @@ function setupToggleEventListeners() {
             redrawRelativeXAxis();
         });
     }
-    const hideLogsToggle = document.getElementById('hide-all-logs-toggle');
+    const hideLogsToggle = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('hide-all-logs-toggle');
     if (hideLogsToggle) {
         hideLogsToggle.checked = hideAllLogs;
         hideLogsToggle.addEventListener('change', () => {
@@ -6103,8 +6100,8 @@ function setupToggleEventListeners() {
     }
 
     // Transparency 슬라이더 이벤트
-    const lineAlphaSlider = document.getElementById('line-alpha-slider');
-    const lineAlphaValue = document.getElementById('line-alpha-value');
+    const lineAlphaSlider = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('line-alpha-slider');
+    const lineAlphaValue = (globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('line-alpha-value');
     if (lineAlphaSlider) {
         const initial = parseFloat(lineAlphaSlider.value);
         lineAlphaPercent = isNaN(initial) ? 0 : Math.min(100, Math.max(0, initial));
@@ -6678,7 +6675,7 @@ function scheduleSyncValues(){
  if(!syncValueFrame)syncValueFrame=requestAnimationFrame(repaintSyncedValues);
 }
 function initSyncValues(){
- const toggle=document.getElementById('sync-values-toggle'),area=document.getElementById('plot-area');
+ const toggle=(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('sync-values-toggle'),area=document.getElementById('plot-area');
  if(!toggle||!area)return;
  toggle.addEventListener('change',()=>{syncValuesEnabled=toggle.checked;syncValueTime=null;scheduleSyncValues();});
  area.addEventListener('pointermove',e=>{
@@ -6691,14 +6688,14 @@ function initSyncValues(){
  area.addEventListener('pointerleave',()=>{if(syncValuesEnabled){syncValueTime=null;scheduleSyncValues();}});
  area.addEventListener('pointerout',e=>{if(syncValuesEnabled&&e.target.closest?.('.u-over')&&!e.relatedTarget?.closest?.('.u-over')){syncValueTime=null;scheduleSyncValues();}});
  document.addEventListener('wavelab-dataset-reset',()=>{syncValueTime=null;scheduleSyncValues();});
- document.querySelectorAll('.tab').forEach(tab=>tab.addEventListener('click',()=>{syncValueTime=null;scheduleSyncValues();}));
+ (globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('.tab').forEach(tab=>tab.addEventListener('click',()=>{syncValueTime=null;scheduleSyncValues();}));
 }
 let unifiedLogId=null;
 const selectedTestLogs=new Set();
 let testLogDeleting=false;
 function openUnifiedTestLog(record=null){
  if(!parameters.length&&!timeSegments.length){showNotification('Open a data file first','error');return;}
- const $=id=>document.getElementById(id),popup=$('time-segment-popup'),form=$('time-segment-form'),body=popup.querySelector('.time-log-body');
+ const $=id=>(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))(id),popup=$('time-segment-popup'),form=$('time-segment-form'),body=popup.querySelector('.time-log-body');
  if(!popup||!form)return;
  popup.dataset.unified='true';popup.querySelector('.segment-list')?.remove();popup.querySelector('.popup-header h3').textContent='Test Log';popup.style.display='flex';form.style.display='';
  let list=body.querySelector('.wl-testlog-list');if(!list){
@@ -6728,7 +6725,7 @@ async function moveUnifiedLog(r){
  if(undoBlocked())return;const next=validTimeRange(Number(r.start),Number(r.end));if(!next)return;
  if(!charts.some(c=>c.parameters.length)){showNotification('Plot a channel before moving to a log','error');return;}
  const batch=document.getElementById('log-batch-dialog');if(batch?.open)batch.close();document.getElementById('time-segment-popup').style.display='none';
- if(!document.querySelector('[data-tab=plot].active'))document.querySelector('[data-tab=plot]').click();
+ if(!(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot].active'))(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]').click();
  rememberRangeUndo('Move to Test Log',currentUndoRange(),next);try{await synchronizeChartRange(next);}catch(e){showNotification(e.message,'error');}
 }
 async function deleteUnifiedLogs(ids){
@@ -6777,10 +6774,10 @@ function drawAnalysisInterval(u){
  const a=analysisPickedRange?.min??analysisFirst,b=analysisPickedRange?.max;if(!Number.isFinite(a))return;const {left,top,width,height}=u.bbox,ctx=u.ctx;ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();const x=u.valToPos(a,'x',true),y=Number.isFinite(b)?u.valToPos(b,'x',true):null;if(y!==null){ctx.fillStyle='rgba(36,139,176,.12)';ctx.fillRect(x,top,y-x,height);}ctx.strokeStyle='#087e9c';ctx.lineWidth=2;ctx.setLineDash([5,3]);for(const v of [x,y])if(v!==null){ctx.beginPath();ctx.moveTo(v,top);ctx.lineTo(v,top+height);ctx.stroke();}ctx.restore();
 }
 document.addEventListener('DOMContentLoaded',()=>{
- const $=id=>document.getElementById(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=()=>{if(undoBlocked()||!parameters.length)return;globalThis.WaveLabAdaptive?.openDerivedMenu($('db-new-derived'));};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
- $('plot-code-open').onclick=()=>document.querySelector('[data-tab=code]').click();$('cp-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();
+ const $=id=>(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=()=>{if(undoBlocked()||!parameters.length)return;globalThis.WaveLabAdaptive?.openDerivedMenu($('db-new-derived'));};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
+ $('plot-code-open').onclick=()=>(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=code]').click();$('cp-return-2d').onclick=()=>(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]').click();
  $('plot-export-open').onclick=openChartExport;$('plot-capture-open').onclick=openChartExport;
- initSyncValues();installWheelZoom();document.getElementById('wl-clear-parameter-selection')?.addEventListener('click',clearParameterSelection);const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
+ initSyncValues();installWheelZoom();(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('wl-clear-parameter-selection')?.addEventListener('click',clearParameterSelection);const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
  area.addEventListener('click',e=>{if(!analysisPicking)return;const over=e.target.closest('.u-over'),chart=charts.find(c=>c.plot?.over===over);if(!chart||!chart.parameters.length)return;e.preventDefault();e.stopImmediatePropagation();const r=over.getBoundingClientRect(),t=chart.plot.posToVal(e.clientX-r.left,'x');if(!Number.isFinite(t))return;if(analysisFirst===null){analysisFirst=t;updateIntervalButton();charts.forEach(c=>c.plot?.redraw(false,true));}else{const range=validTimeRange(Math.min(t,analysisFirst),Math.max(t,analysisFirst));if(range)finishInterval(range);}},true);
  document.addEventListener('keydown',e=>{if(analysisPicking&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finishInterval(null);}},true);
  document.addEventListener('wavelab-logs-changed',renderUnifiedTestLogs);

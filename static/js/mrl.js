@@ -1,7 +1,7 @@
 /* Local MRL catalog; workbook bytes never leave the WaveLab server. */
 (()=>{
 'use strict';
-const $=id=>document.getElementById(id), dialog=$('mrl-dialog');
+const $=id=>(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))(id), dialog=$('mrl-dialog');
 if(!dialog)return;
 let file=null,rows=[],page=0,busy=false,mappingControls=[],libraryRows=[],libraryEpoch=null,librarySelected=null,stage='empty',preview=null,view='all';
 const checked=new Set();let libraryDraftDirty=false;

@@ -49,6 +49,45 @@ def main():
             page.get_by_label('Search commands').fill('Flight Timeline')
             page.locator('.wl-palette-list').get_by_role('button',name='Flight Timeline',exact=False).first.click()
             assert page.locator('#wl-timeline').is_visible()
+            # Move the actual controls to the child, change a toggle, and dock again.
+            before=page.locator('.main-content').bounding_box()['width']
+            with page.expect_popup() as opened:
+                page.locator('#wl-sidebar-popout').click()
+            child=opened.value
+            child.wait_for_selector('#parameters-list')
+            assert page.locator('.app-container > .sidebar').count()==0
+            assert page.locator('.main-content').bounding_box()['width']>before
+            child.locator('label[for=sync-values-toggle]').click()
+            assert page.evaluate('syncValuesEnabled')
+            # Native custom drag MIME can be stripped by browser/OS boundaries.
+            # Exercise the fallback using the live shared drag state.
+            child.locator('.parameter-item[data-parameter=A]').click(modifiers=['Control'])
+            child.locator('.parameter-item[data-parameter=B]').click(modifiers=['Control'])
+            child.locator('.parameter-item[data-parameter=A]').evaluate("""e=>{
+                const d=new DataTransfer();e.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:d}));
+            }""")
+            assert page.evaluate("activeParameterDrag.names.join(',')==='A,B'")
+            result=page.evaluate("""()=>{
+                const original=addDroppedChannels;let names=null;
+                try{addDroppedChannels=(_id,p)=>{names=p;};const d=new DataTransfer();d.setData('text/plain','A');const tile=document.querySelector('.chart-container');tile.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:d}));return names;}
+                finally{addDroppedChannels=original;clearParameterSelection();}
+            }""")
+            assert result==['A','B']
+            child.locator('[data-tab=file]').click()
+            child.locator('#db-new-derived').click()
+            assert child.locator('.wl-command-menu .wl-menu-row strong').all_text_contents()==['Unit Conversion','New Derived (Python)','BIT Extractor','Rotor / Helicopter']
+            child.keyboard.press('Escape')
+            child.locator('[data-tab=plot]').click()
+            child.locator('#wl-sidebar-dock').click()
+            page.wait_for_selector('.app-container > .sidebar')
+            assert page.locator('#sync-values-toggle').is_checked()
+            with page.expect_popup() as reopened:
+                page.locator('#wl-sidebar-popout').click()
+            second=reopened.value
+            second.wait_for_selector('#parameters-list')
+            second.close()
+            page.wait_for_selector('.app-container > .sidebar')
+            assert page.locator('#sync-values-toggle').is_checked()
             page.set_viewport_size({'width':900,'height':700})
             for group in ['signal','derived','flight','view']:
                 assert page.locator('#wl-group-'+group).is_visible()
