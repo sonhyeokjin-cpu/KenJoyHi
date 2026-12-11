@@ -1380,6 +1380,7 @@ uploadFixedWingBtn.addEventListener('click', () => {
 
 // Load parameters from backend
 const selectedParameterNames=new Set();
+let activeParameterDrag=null;
 function paintParameterSelection(){
  for(const item of (globalThis.WaveLabDOM?.queryAll||document.querySelectorAll.bind(document))('#parameters-list .parameter-item')){
   const on=selectedParameterNames.has(item.dataset.parameter);
@@ -1388,7 +1389,7 @@ function paintParameterSelection(){
  const note=(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))('wl-parameter-selection');
  if(note){note.hidden=!selectedParameterNames.size;note.querySelector('span').textContent=selectedParameterNames.size+' selected · Drag to chart';}
 }
-function clearParameterSelection(){selectedParameterNames.clear();paintParameterSelection();}
+function clearParameterSelection(){activeParameterDrag=null;selectedParameterNames.clear();paintParameterSelection();}
 async function loadParameters() {
     invalidateChannelCache();
     const generation=configGeneration;
@@ -1471,10 +1472,12 @@ async function loadParameters() {
             // Drag start handler
             item.addEventListener('dragstart', (e) => {
                 const names=selectedParameterNames.has(item.dataset.parameter)?[...selectedParameterNames]:[item.dataset.parameter];
+                activeParameterDrag={anchor:item.dataset.parameter,names};
                 e.dataTransfer.setData('application/x-wavelab-channels',JSON.stringify(names));
                 e.dataTransfer.setData('text/plain', item.dataset.parameter);
                 e.dataTransfer.effectAllowed = 'copy';
             });
+            item.addEventListener('dragend',()=>{activeParameterDrag=null;});
 
             item.setAttribute('role','option');
             item.addEventListener('click', (e) => {
@@ -4924,7 +4927,7 @@ async function addDroppedChannels(id,names){
  }catch(e){if(generation===channelCacheGeneration&&charts.includes(chart)){chart.parameters=previous;chart.display=WaveLabMultiChart.sanitize(chart.display,previous);try{await restoreUndoCharts(before);}catch{}showNotification(e.message,'error');}}finally{endUndoWork();}
 }
 function handleDrop(e){
-    if(!draggedChartId){let names=[];try{const raw=e.dataTransfer.getData('application/x-wavelab-channels');if(raw)names=JSON.parse(raw);}catch{}if(!Array.isArray(names)||!names.length)names=[e.dataTransfer.getData('text/plain')];names=names.filter(n=>typeof n==='string'&&parameters.includes(n));if(names.length&&!undoBlocked()){e.preventDefault();e.stopPropagation();void addDroppedChannels(this.id,names);}return;}
+    if(!draggedChartId){let names=[];try{const raw=e.dataTransfer.getData('application/x-wavelab-channels');if(raw)names=JSON.parse(raw);}catch{}if(!Array.isArray(names)||!names.length){const plain=e.dataTransfer.getData('text/plain');names=activeParameterDrag?.anchor===plain?activeParameterDrag.names.slice():[plain];}activeParameterDrag=null;names=names.filter(n=>typeof n==='string'&&parameters.includes(n));if(names.length&&!undoBlocked()){e.preventDefault();e.stopPropagation();void addDroppedChannels(this.id,names);}return;}
     e.preventDefault();e.stopPropagation();
     const from=draggedChartId,intent=chartDropIntent(e,this.id);handleDragEnd();
     if(!intent)return;

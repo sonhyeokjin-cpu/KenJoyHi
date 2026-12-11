@@ -4,7 +4,7 @@
 const root=window,doc=document;
 let child=null,sidebar=null,shell=null,closing=false;
 const main=id=>doc.getElementById(id);
-function other(){return child&&!child.closed?child.document:null;}
+function other(){try{return child&&!child.closed?child.document:null;}catch{return null;}}
 function byId(id){return main(id)||other()?.getElementById(id)||null;}
 function query(sel){return doc.querySelector(sel)||other()?.querySelector(sel)||null;}
 function queryAll(sel){const list=doc.querySelectorAll(sel),d=other();return d?[...list,...d.querySelectorAll(sel)]:list;}
@@ -22,6 +22,7 @@ function dock(close=true){
  closing=true;const win=child;
  try{
   root.WaveLabAdaptive?.closeMenu();
+  if(typeof activeParameterDrag!=='undefined')activeParameterDrag=null;
   const list=sidebar.querySelector('#parameters-list'),scroll=list?.scrollTop||0;
   shell.prepend(sidebar);child=null;state(false);if(list)list.scrollTop=scroll;
   if(close&&!win.closed)win.close();
