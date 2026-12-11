@@ -15,7 +15,7 @@ const svg=pure.exportAllSvg(model),html=pure.exportStandaloneHtml(model);
 assert(svg.includes('&lt;script&gt;'));assert(!svg.includes('<script>'));
 assert(svg.includes('clipPath id="p0"')&&svg.includes('clipPath id="p1"'));
 assert(svg.includes('M78.00')&&svg.includes('#123456'));
-assert(html.includes('\\u003c/script>'));assert(!html.includes('<script src='));
+assert(html.includes('\\u003c/script>'));assert(html.includes('id="time-sync"'));assert(html.includes('비행시험 데이터 분석 보고서'));assert(!svg.includes('Display envelope exported'));assert(!html.includes('<script src='));
 new Function(html.slice(html.indexOf('<script>')+8,html.lastIndexOf('</script>')));
 const bins=new Function('freqResults','freqResult','freqBounds','$',get(extended,'function frequencyMax','function harmonicMarks')+'\nreturn spectralRange();')([{frequencies:[0,1,2],magnitudes:[1,2,3]},{frequencies:[0,.5,1.5],magnitudes:[4,5,6]}],null,[0,2],()=>({checked:false}));
 assert.deepEqual(bins,[[0,.5,1,1.5,2],[1,null,2,null,3],[4,5,null,6,null]]);

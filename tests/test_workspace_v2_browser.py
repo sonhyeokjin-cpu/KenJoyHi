@@ -85,6 +85,8 @@ def main():
                 standalone=browser.new_page()
                 standalone.goto(file.as_uri())
                 standalone.wait_for_selector('.tile svg')
+                assert standalone.get_by_role('heading',name='비행시험 데이터 분석 보고서').is_visible()
+                assert standalone.locator('#time-sync').is_checked()
                 before=standalone.locator('.tile small').first.text_content()
                 standalone.locator('.tile svg').first.hover()
                 standalone.mouse.wheel(0,-200)
@@ -99,6 +101,32 @@ def main():
             assert raw['raw'] and raw['sampleCount']==12
             assert raw['panels'][0]['series'][0]['points'][1]==[0.012345,9]
             page.evaluate("fetchBinaryChartData=window.savedBinaryFetch")
+            page.locator('dialog[open]').press('Escape')
+            # Exercise a two-panel offline report independently of the live DB.
+            report=page.evaluate("(()=>{const m=buildChartExportModel();m.panels=[m.panels[0],{...m.panels[0],title:'Second'}];m.cols=2;return exportStandaloneHtml(m);})()")
+            with tempfile.TemporaryDirectory() as d:
+                file=Path(d)/'sync.html';file.write_text(report,encoding='utf-8')
+                standalone=browser.new_page();standalone.goto(file.as_uri())
+                standalone.wait_for_selector('.tile svg')
+                initial=standalone.locator('.tile small').all_text_contents()
+                standalone.locator('.tile svg').first.hover();standalone.mouse.wheel(0,-200)
+                standalone.wait_for_function("document.querySelector('.tile small').textContent!=="+repr(initial[0]))
+                both=standalone.locator('.tile small').all_text_contents()
+                assert both[0]==both[1]
+                standalone.locator('#time-sync').uncheck()
+                standalone.locator('.tile svg').first.hover();standalone.mouse.wheel(0,-200)
+                standalone.wait_for_function("document.querySelector('.tile small').textContent!=="+repr(both[0]))
+                assert standalone.locator('.tile small').nth(1).text_content()==both[1]
+                standalone.close()
+            # Wheel zoom stays within the cached viewport and records a single undo.
+            page.evaluate("globalChartRange={min:0,max:10};charts[0].initialScale={min:0,max:10}")
+            page.locator('.chart-container .u-over').first.hover()
+            page.keyboard.down('Shift');page.mouse.wheel(0,-120);page.mouse.wheel(0,-120);page.keyboard.up('Shift')
+            page.wait_for_function("charts[0].plot.scales.x.max-charts[0].plot.scales.x.min<10 && wheelZoomBefore===null")
+            page.locator('#plot-code-open').click()
+            assert page.locator('#cp-return-2d').is_visible()
+            page.locator('#cp-return-2d').click()
+            assert page.locator('#plot-area').is_visible()
             assert not errors,errors
             browser.close()
     finally:server.shutdown()
