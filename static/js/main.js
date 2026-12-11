@@ -2441,6 +2441,8 @@ function showContextMenu(event, chartId) {
 
     const hasParams = chart.parameters.length > 0;
     menu.appendChild(createMenuItem('Chart settings…',()=>editChartLabels(chartId)));
+    const copyValues=hasParams?snapshotChartCopyValues(chart):null;
+    menu.appendChild(createMenuItem('Copy Chart…',()=>openCopyChartDialog(chart,copyValues),hasParams&&!!chart.plot));
     menu.appendChild(createMenuItem('Remove all channel', () => deleteParameter(chartId, 'all'), hasParams));
     
     if(hasParams){
@@ -6784,6 +6786,107 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 
+// Capture values at context-menu invocation, before pointer-out clears the tooltip.
+function snapshotChartCopyValues(chart){
+ const tile=document.getElementById(chart.id),u=chart.plot;
+ if(!tile||!u)return [];
+ const tip=u.over?.querySelector('.wl-cursor-values');
+ if(tip&&!tip.hidden&&tip.textContent.trim())return tip.textContent.split('\n').map(s=>s.trim()).filter(Boolean);
+ const footer=tile.querySelector('.chart-readout');
+ if(!footer)return [];
+ const time=footer.querySelector('.readout-time')?.textContent||'';
+ const rows=time?[time.startsWith('T₀')?'Range start (first valid sample per channel): '+time:time]:[];
+ for(const [i,name] of chart.parameters.entries()){
+  if(chart.display?.series[i]?.hidden)continue;
+  const value=footer.querySelector('.readout-value[data-index="'+i+'"]')?.textContent;
+  rows.push(chartChannelLabel(name)+': '+(value||'—'));
+ }
+ return rows;
+}
+// Split without truncation; also handle a single very long channel code.
+function wrapChartCopyRows(rows,fits){
+ const lines=[];
+ for(const row of rows){
+  let line='';
+  for(const ch of row){if(line&&!fits(line+ch)){lines.push(line);line='';}line+=ch;}
+  if(line)lines.push(line);
+ }
+ return lines;
+}
+async function copyChartPng(chart,rows=[]){
+ const tile=document.getElementById(chart.id);
+ if(!tile||!chart.parameters.length||!chart.plot)throw Error('Chart is no longer available');
+ const rect=tile.getBoundingClientRect(),w=Math.ceil(rect.width),h=Math.ceil(rect.height);
+ if(!(w>0&&h>0))throw Error('Chart is not visible');
+ const scale=Math.min(3,Math.sqrt(24000000/(w*h)));
+ if(scale<1)throw Error('Chart is too large to copy');
+ const shot=await html2canvas(tile,{scale,logging:false,useCORS:false,backgroundColor:'#ffffff',onclone:doc=>{
+  const el=doc.getElementById(chart.id);if(!el)return;
+  el.classList.remove('selected','multi-selected');
+  el.querySelectorAll('.wl-cursor-values,.u-cursor-x,.u-cursor-y,.u-cursor-pt,.u-select,.readout-value,.readout-time').forEach(n=>n.style.setProperty('visibility','hidden','important'));
+  el.querySelectorAll('.chart-drag-handle,.wl-chart-expand,.readout-settings').forEach(n=>n.style.setProperty('visibility','hidden','important'));
+ }});
+ let image=shot;
+ if(rows.length){
+  const ratio=shot.width/w,probe=shot.getContext('2d'),font=Math.max(12,Math.round(13*ratio)),pad=Math.round(12*ratio),lineH=Math.ceil(font*1.5);
+  probe.font=font+'px Arial, sans-serif';
+  const lines=wrapChartCopyRows(rows,s=>probe.measureText(s).width<=Math.max(1,shot.width-2*pad));
+  const height=shot.height+pad*2+lineH*(lines.length+1);
+  if(shot.width*height>40000000)throw Error('Chart plus value list is too large');
+  image=document.createElement('canvas');image.width=shot.width;image.height=height;
+  const ctx=image.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,image.width,image.height);ctx.drawImage(shot,0,0);
+  ctx.fillStyle='#d9e3eb';ctx.fillRect(0,shot.height,image.width,Math.max(1,ratio));
+  ctx.fillStyle='#263b4c';ctx.font='bold '+font+'px Arial, sans-serif';ctx.textBaseline='top';ctx.fillText('Data values',pad,shot.height+pad);
+  ctx.font=font+'px Arial, sans-serif';lines.forEach((s,i)=>ctx.fillText(s,pad,shot.height+pad+(i+1)*lineH));
+ }
+ return new Promise((resolve,reject)=>image.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed')),'image/png'));
+}
+// The existing report renderer is a real vector renderer, not a canvas image
+// wrapped in SVG. It is intentionally offered as a different layout.
+function copyChartSvg(chart,rows=[]){
+ const panel=buildChartExportModel([chart]).panels[0];
+ if(!panel)throw Error('No chart data');
+ const base=chartExportSvg(panel,panel.x,'copy-chart');
+ if(!rows.length)return base;
+ const h=310+Math.ceil(panel.series.length/2)*22,lines=wrapChartCopyRows(rows,s=>s.length<=78),extra=30+lines.length*19;
+ const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="700" height="'+(h+extra)+'" viewBox="0 0 700 '+(h+extra)+'">'+base+
+  '<rect y="'+h+'" width="700" height="'+extra+'" fill="white" stroke="#cbd7e1"/><g font-family="Arial,sans-serif" font-size="12" fill="#263b4c"><text x="16" y="'+(h+20)+'" font-weight="bold">Data values</text>'+
+  lines.map((s,i)=>'<text x="16" y="'+(h+39+i*19)+'">'+esc(s)+'</text>').join('')+'</g></svg>';
+}
+function openCopyChartDialog(chart,values){
+ if(!chart.parameters.length||!chart.plot)return;
+ const rows=Array.isArray(values)?values:snapshotChartCopyValues(chart);
+ const dialog=makeChartDialog('Copy Chart');
+ const note=document.createElement('p');note.className='chart-dialog-note';note.textContent='Copy only this chart. Values, if included, appear below the plot so they never cover data.';dialog.append(note);
+ const label=document.createElement('label'),include=document.createElement('input');include.type='checkbox';include.checked=false;include.disabled=!rows.length;label.append(include,document.createTextNode(' Include data values'));dialog.append(label);
+ const formatLabel=document.createElement('label');formatLabel.textContent='Format: ';const format=document.createElement('select');format.setAttribute('aria-label','Copy format');
+ const png=document.createElement('option');png.value='png';png.textContent='PNG · current chart appearance';format.append(png);
+ if(typeof ClipboardItem!=='undefined'&&ClipboardItem.supports?.('image/svg+xml')){
+  const svg=document.createElement('option');svg.value='svg';svg.textContent='SVG · vector report layout';format.append(svg);
+ }
+ formatLabel.append(format);dialog.append(formatLabel);
+ const hint=document.createElement('p');hint.className='chart-dialog-note';
+ const updateHint=()=>{hint.textContent=format.value==='svg'?'Vector report layout: axes, traces, logs and reference lines are reconstructed. Screen-only markers, styling and overlays may differ. Paste support depends on the receiving app.':'High-resolution PNG preserves the current chart layout; it is not an infinitely scalable vector.';};
+ format.onchange=updateHint;updateHint();dialog.append(hint);
+ const actions=document.createElement('div');actions.className='chart-dialog-actions';
+ const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.onclick=()=>dialog.close();
+ const copy=document.createElement('button');copy.type='button';copy.className='primary';copy.textContent='Copy';
+ copy.onclick=async()=>{
+  const selected=include.checked?rows:[],mode=format.value;
+  dialog.close();
+  try{
+   if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('Image clipboard is not available in this browser');
+   const mime=mode==='svg'?'image/svg+xml':'image/png';
+   const blob=mode==='svg'?Promise.resolve(new Blob([copyChartSvg(chart,selected)],{type:mime})):copyChartPng(chart,selected);
+   // Register the promise while the user click still grants clipboard activation.
+   await navigator.clipboard.write([new ClipboardItem({[mime]:blob})]);
+   showNotification('Chart copied ('+mode.toUpperCase()+')');
+  }catch(e){showNotification('Copy Chart failed: '+e.message,'error');}
+ };
+ actions.append(cancel,copy);dialog.append(actions);dialog.showModal();
+}
+
 // Export a bounded snapshot of the rendered plot data, not an unlabelled raw-data export.
 function exportTrace(t,v,range,limit){
  const points=[];let first=0,last=t.length;
@@ -6798,8 +6901,8 @@ function exportTrace(t,v,range,limit){
  }
  return {points,reduced:true};
 }
-function buildChartExportModel(){
- const ordered=charts.slice(),populated=ordered.filter(c=>c.parameters.length&&validTimeRange(c.plot?.scales.x.min,c.plot?.scales.x.max));
+function buildChartExportModel(selection=charts){
+ const ordered=selection.slice(),populated=ordered.filter(c=>c.parameters.length&&validTimeRange(c.plot?.scales.x.min,c.plot?.scales.x.max));
  if(!populated.length)throw Error('No populated charts to export');
  const total=populated.reduce((n,c)=>n+c.parameters.length,0),limit=Math.max(1000,Math.min(12000,Math.floor(300000/total))),panels=[];
  for(const c of ordered){
@@ -6813,7 +6916,7 @@ function buildChartExportModel(){
   const left=validTimeRange(u.scales.y.min,u.scales.y.max)||{min:0,max:1},right=validTimeRange(u.scales.yRight?.min,u.scales.yRight?.max)||left;
   const logs=visibleTimeLogs(timeSegments,c,x.min,x.max,hideAllLogs).map(r=>({start:Number(r.start),end:Number(r.end),name:logLabel(r),color:safeSegmentColor(r.color)}));
   const refs=c.display?.mode==='normalized'?[]:[...(c.referenceLines||[]),...profileLinesForAxis(c,'left'),...(c.display?.mode==='dual'?profileLinesForAxis(c,'right'):[])].map(r=>({value:r.value,name:r.showLabel?r.name||'':'',color:r.color,axis:r.axis==='yRight'?'right':'left'}));
-  panels.push({title:labels.title||'Chart '+(ordered.indexOf(c)+1),y:[labels.y||(c.display?.mode==='normalized'?'Normalized (%)':''),...axisChannelLabels(c,c.display,'left').map(x=>x.label)].filter(Boolean).join(' · '),rightLabel:[labels.right,...axisChannelLabels(c,c.display,'right').map(x=>x.label)].filter(Boolean).join(' · '),x,left,right,series,logs,refs,interval:analysisPickedRange,origin:relativeXOrigin(u),irig:isIrigTime&&Number.isFinite(sourceClockStart)?sourceClockStart:null});
+  panels.push({title:labels.title||'Chart '+(charts.indexOf(c)+1),y:[labels.y||(c.display?.mode==='normalized'?'Normalized (%)':''),...axisChannelLabels(c,c.display,'left').map(x=>x.label)].filter(Boolean).join(' · '),rightLabel:[labels.right,...axisChannelLabels(c,c.display,'right').map(x=>x.label)].filter(Boolean).join(' · '),x,left,right,series,logs,refs,interval:analysisPickedRange,origin:relativeXOrigin(u),irig:isIrigTime&&Number.isFinite(sourceClockStart)?sourceClockStart:null});
  }
  const grid=chartGridSpec(ordered.length,chartLayoutMode);
  return {panels,cols:Math.max(1,Math.min(grid.cols,panels.length)),source:document.getElementById('status-file-name').textContent,created:new Date().toISOString(),reduced:panels.some(p=>p.series.some(s=>s.reduced))};
