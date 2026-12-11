@@ -5,12 +5,15 @@ async function runUndoTests(source){
  const a=source.indexOf('function scheduleChartRangeReload('),b=source.indexOf('\n}',a);
  if(a<0||b<0)throw Error('Zoom hook missing');
  const zoomSource=source.slice(a,b+2);
+ const labelStart=source.indexOf('function normalizeChartLabels(v)'),labelEnd=source.indexOf('\n}',labelStart);
+ if(labelStart<0||labelEnd<0)throw Error('Chart label normalization missing');
+ const labelSource=source.slice(labelStart,labelEnd+2);
  const calls=[],els=new Map(),button={disabled:true};
  const el=id=>{if(!els.has(id))els.set(id,{style:{display:'none'},classList:{toggle(){}},remove(){calls.push(['remove',id]);}});return els.get(id);};
  let activeText=false,plotActive=true,modal=false,apiFail=false;
  const document={getElementById:id=>id==='undo-action-btn'?button:id==='time-segment-popup'?null:el(id),
    querySelector:q=>q==='[data-tab="plot"].active'?(plotActive?{}:null):q==='dialog[open]'?(modal?{}:null):null,activeElement:{}};
- const env=new Function('document','calls','fetch','el','textEditing',
+ const env=new Function('document','calls','fetch','el','textEditing','requireAxisFormat',
    'let charts=[],selectedChart=null,selectedCharts=[],isRestoringLayout=false,isFixedScale=false,filterInfoPanel={hidden:false},suppressChartRangeReload=false;const RANGE_RELOAD_DEBOUNCE_MS=100;'+
    'const setTimeout=()=>1;const clearTimeout=()=>{};'+
    'const sameRange=(a,b)=>a.min===b.min&&a.max===b.max;const configEditorVisible=()=>false;const isTextEditingTarget=textEditing;'+
@@ -20,9 +23,9 @@ async function runUndoTests(source){
    'function setChartXRange(c,r){c.plot.setScale("x",r);c.lastZoom=r;}async function synchronizeChartRange(r){calls.push(["range",r]);charts.forEach(c=>setChartXRange(c,r));}'+
    'async function updateChartData(id,p,a,b,strict){calls.push(["load",id,p.slice(),a,b,strict]);}async function deleteParameter(id,index){const c=charts.find(x=>x.id===id);if(index==="all")c.parameters=[];else c.parameters.splice(index,1);}'+
    'function invalidateChannelCache(){calls.push(["invalidate"]);}async function loadParameters(){calls.push(["parameters"]);}async function refreshTimeSegments(){calls.push(["logs"]);}'+
-   source.slice(i,j)+zoomSource+'\n'+
+   'const MAX_CHART_PARAMETERS=10;const WaveLabAxisFormat=requireAxisFormat;'+source.slice(i,j)+zoomSource+'\n'+labelSource+'\n'+
    'return {scheduleChartRangeReload,pushUndo,clearUndoHistory,rememberRangeUndo,captureUndoCharts,rememberChartUndo,rememberDatabaseUndo,undoLastAction,workspaceUndoKey,beginUndoWork,endUndoWork,history:()=>undoHistory,setCharts(v){charts=v},getCharts:()=>charts,make,select(id){selectedChart=id;selectedCharts=[id]}};'
- )(document,calls,async(url,options)=>{calls.push(['api',JSON.parse(options.body).token]);return {ok:!apiFail,json:async()=>apiFail?{error:'stale'}:{success:true,kind:'created_channel',parameter:'NEW-X'}};},el,()=>activeText);
+ )(document,calls,async(url,options)=>{calls.push(['api',JSON.parse(options.body).token]);return {ok:!apiFail,json:async()=>apiFail?{error:'stale'}:{success:true,kind:'created_channel',parameter:'NEW-X'}};},el,()=>activeText,require('../static/js/axis-format.js'));
  let n=0;const check=(v,m)=>{if(!v)throw Error(m);n++;};
  env.setCharts([env.make('a',['RAW-X']),env.make('b',['RAW-X'])]);env.select('a');
  const c=env.getCharts()[0];c.lastZoom={min:0,max:100};c.plot.scales.x={min:20,max:40};

@@ -58,7 +58,7 @@ def main():
                 const u=charts[0].plot,r=u.over.getBoundingClientRect();
                 u.over.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:r.left+u.valToPos(4,'x'),clientY:r.top+10}));
             }""")
-            page.wait_for_function("!charts[1].plot.over.querySelector('.wl-cursor-values').hidden && charts[1].plot.over.querySelector('.wl-cursor-values').textContent.includes('SYNC_TEST: 8')")
+            page.wait_for_function("!charts[1].plot.over.querySelector('.wl-cursor-values').hidden && Math.abs(Number(charts[1].plot.over.querySelector('.wl-cursor-values').textContent.split('SYNC_TEST: ')[1])-8)<0.05")
             page.locator('label[for=sync-values-toggle]').click()
             page.wait_for_function("charts[1].plot.over.querySelector('.wl-cursor-values').hidden")
             page.evaluate("deleteParameter(charts[1].id,'all',false)")
