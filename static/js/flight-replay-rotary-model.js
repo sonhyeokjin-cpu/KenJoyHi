@@ -11,14 +11,14 @@ function createMesh(asset,spec){
  const vertices=asset.vertices,faces=[],lines=[],ghostLines=[];
  const skin=[174,199,211],glass=[72,151,189],dark=[105,136,154];
  const edgeColor='rgba(204,231,244,.88)';
- for(const [name,indices] of asset.groups){
+ for(const [groupIndex,[name,indices]] of asset.groups.entries()){
   const edges=new Map(),color=/Canopy|cockpit_glazing/i.test(name)?glass:/Engine|Frame|Hub|Landing|Tail_Rotor|Intakes|Pylons/.test(name)?dark:skin;
   // Weld coincident coordinates within a part for feature-edge detection only.
   const unique=new Map(),key=i=>{const p=vertices[i],s=p.join(',');if(!unique.has(s))unique.set(s,i);return unique.get(s);};
   for(let i=0;i<indices.length;i+=3){
    const ids=indices.slice(i,i+3),p=ids.map(j=>vertices[j]),normal=unit(cross(sub(p[1],p[0]),sub(p[2],p[0])));
    if(!normal)continue;
-   faces.push({p,c:color,n:normal,part:name});
+   faces.push({p,c:asset.colors?.[groupIndex]?.[i/3]||color,n:normal,part:name});
    for(let k=0;k<3;k++){
     const a=key(ids[k]),b=key(ids[(k+1)%3]);if(a===b)continue;
     const id=Math.min(a,b)+':'+Math.max(a,b);
@@ -31,7 +31,7 @@ function createMesh(asset,spec){
    const n=e.normals,sharp=n.length!==2||Math.abs(dot(n[0],n[1]))<Math.cos(Math.PI/6);
    if(!sharp)continue;
    const length=Math.hypot(...sub(e.a,e.b));if(length<.008)continue;
-   lines.push({a:e.a,b:e.b,c:edgeColor,w:.72});features.push({a:e.a,b:e.b,length});
+   lines.push({a:e.a,b:e.b,c:edgeColor,w:.72,part:name});features.push({a:e.a,b:e.b,length});
   }
   // Per-component bounded ghost LOD; preserve long feature edges and major parts.
   const budget=/Fuselage|Main_Rotor_Blades|Tail_Boom|Canopy|Stub_Wings|Tail_Stabilizers|MainWings|HorizontalTails|VerticalTails/.test(name)?48:14;
