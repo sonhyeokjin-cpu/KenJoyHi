@@ -7,9 +7,9 @@
     <link rel="preload" as="image" href="{{ url_for('static', filename='images/startup-sky-4k.webp', v='cloud4k') }}">
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261211-ui-refinement') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261211-toolbar-sync') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/channel-ui.css', v='1') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='3') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
     <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/html2canvas.min.js') }}"></script>
@@ -1170,6 +1170,16 @@
                                 <span class="toggle-label">IRIG Time Format</span>
                             </div>
                         </div>
+                        <div class="time-toggle-row wl-readout-toggles">
+                            <div class="toggle-item">
+                                <label class="toggle-switch"><input type="checkbox" id="minMaxBtn" aria-label="Min/Max"><span class="toggle-slider"></span></label>
+                                <label class="toggle-label" for="minMaxBtn" title="Min/Max statistics (Alt+3)">Min/Max</label>
+                            </div>
+                            <div class="toggle-item">
+                                <label class="toggle-switch"><input type="checkbox" id="sync-values-toggle" aria-label="Sync Values"><span class="toggle-slider"></span></label>
+                                <label class="toggle-label" for="sync-values-toggle" title="Show values on every chart at the same cursor time">Sync Values</label>
+                            </div>
+                        </div>
                         <div class="toggle-item" style="gap:10px; align-items:center;">
                             <span class="toggle-label" title="Line transparency for time-series plots">Transparency</span>
                             <input type="range" id="line-alpha-slider" min="0" max="100" step="1" value="0" style="width:70%; border-radius:999px; appearance:none; height:6px; background:#e0e7ef; outline:none;" />
@@ -1216,7 +1226,7 @@
                     <button id="ai-analysis-btn" class="btn" title="Local AI Time Log analysis">✦ AI 분석</button>
                     <button id="flight-review-open" class="btn" type="button" title="시험카드 및 원본 수치 기반 비행시험 검토">Flight Review</button>
                     <button id="flight-replay-open" type="button" hidden>Flight Replay</button>
-                    <button id="minMaxBtn" class="btn btn-primary" aria-pressed="false"><span class="shortcut-badge" style="display:none;">3</span><span class="stats-switch" aria-hidden="true"></span>Min/Max</button>
+                    
                     <button id="fft-btn" class="btn" title="FFT Analysis (Alt+4)"><span class="shortcut-badge" style="display:none;">4</span>FFT</button>
                     <button id="plot-code-open" class="btn" type="button">Code Plotting</button><button id="plot-export-open" class="btn" type="button">Export Charts</button><button id="plot-capture-open" class="btn" type="button" title="Capture all charts · PNG / SVG / HTML">Capture</button>
                     <button id="scatter-btn" class="btn disabled" disabled title="Scatter Plot (Alt+5)"><span class="shortcut-badge" style="display:none;">5</span>Scatter</button>
@@ -1614,7 +1624,7 @@
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261211-ui-refinement') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261211-toolbar-sync') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='20261211-multi') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2644,7 +2654,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-ui-refinement') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-toolbar-sync') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}
@@ -2812,12 +2822,12 @@
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
     <script src="{{ url_for('static', filename='js/mrl.js', v='8') }}"></script>
-    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-ui-refinement') }}"></script>
+    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-toolbar-sync') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-replay.css', v='15') }}">
     <script src="{{ url_for('static', filename='js/flight-replay-rotary-model.js', v='5') }}"></script>
     <script src="{{ url_for('static', filename='js/flight-replay-fixed-model.js', v='3') }}"></script>
-    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-ui-refinement') }}"></script>
-    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-ui-refinement') }}"></script>
+    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-toolbar-sync') }}"></script>
+    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-toolbar-sync') }}"></script>
     <script src="{{ url_for('static', filename='js/popup-drag.js', v='2') }}"></script>
 </body>
 </html>

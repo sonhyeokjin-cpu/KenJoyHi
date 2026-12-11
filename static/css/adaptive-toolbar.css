@@ -46,3 +46,18 @@
 @media(prefers-reduced-motion:reduce){.wl-command-menu{animation:none}}
 
 .wl-context.wl-command{margin-left:auto;flex:0 1 auto;font-size:11px;overflow:hidden;text-overflow:ellipsis}.wl-timeline-track{height:39px}.wl-timeline-track .wl-timeline-mark{height:10px;top:2px}.wl-timeline-track .wl-timeline-mark.point{top:14px}.wl-timeline-track .wl-timeline-mark.event{top:26px}
+
+/* Fixed command hierarchy; wrap rather than hide commands on narrow displays. */
+.app-container .toolbar.wl-adaptive-ready{height:auto;min-height:40px;overflow:visible}
+.wl-adaptive-toolbar{flex-wrap:wrap;gap:6px 9px;white-space:normal}
+.wl-direct,.wl-groups,.wl-standalone{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;flex:0 1 auto}
+.wl-standalone{margin-left:auto}
+.wl-standalone .btn,.wl-direct .btn,.wl-command{font:600 12px/1.4 'Segoe UI','Malgun Gothic',sans-serif;border:1px solid #c5d4df;border-radius:5px;background:#fff;color:#34536c;padding:6px 9px;white-space:nowrap;min-width:0}
+.wl-direct .btn.wl-icon-action{position:relative;width:32px;height:30px;padding:5px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.wl-icon-action svg{width:18px;height:18px;flex:none}
+.wl-icon-action .shortcut-badge{position:absolute;right:-3px;top:-4px;margin:0;font-size:9px}
+.wl-direct .btn:not(:disabled):hover,.wl-standalone .btn:not(:disabled):hover{background:#e2eef7;border-color:#8bb7d0}
+.wl-standalone .btn:disabled,.wl-direct .btn:disabled{opacity:.45}
+.wl-standalone #ai-analysis-btn{color:#12658e}
+.wl-groups .wl-command{min-height:30px}
+@media(max-width:1100px){.wl-standalone{margin-left:0}.wl-standalone .btn,.wl-groups .wl-command{font-size:11px;padding:5px 7px}}

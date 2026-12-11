@@ -3402,3 +3402,10 @@ th {
 .wl-replay-playhead{position:absolute;top:0;bottom:0;width:12px;transform:translateX(-50%);background:rgba(14,116,144,.18);border-left:1px solid #0e7490;border-right:1px solid #0e7490;pointer-events:none;z-index:2}
 .wl-replay-playhead[hidden]{display:none!important}
 .sidebar .tab[data-tab=replay]{font-size:11px;white-space:nowrap}
+
+/* Paired sidebar controls use identical native switch geometry. */
+.sidebar .wl-readout-toggles{display:grid;grid-template-columns:1fr 1fr;gap:7px;align-items:center}
+.sidebar .wl-readout-toggles>.toggle-item{min-width:0;gap:5px;white-space:nowrap}
+.sidebar .wl-readout-toggles .toggle-switch{flex:0 0 30px;width:30px}
+.sidebar .wl-readout-toggles .toggle-label{font-size:11px;line-height:1.3}
+.sidebar .wl-readout-toggles .toggle-switch input:disabled+.toggle-slider{opacity:.45;cursor:not-allowed}
