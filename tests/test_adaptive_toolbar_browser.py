@@ -36,6 +36,9 @@ def main():
             for group,expected in [('signal',['Scatter','FFT','LPF','BPF','MA','RMS']),('derived',['Unit Conversion','New Derived (Python)','BIT Extractor','Rotor / Helicopter']),('flight',['Test Log','Event Finder','Data Comparison','Diagnostics'])]:
                 page.locator('#wl-group-'+group).click()
                 assert page.locator('.wl-command-menu .wl-menu-row strong').all_text_contents()==expected
+                assert page.locator('.wl-command-menu .wl-menu-row kbd').count()==0
+                if group=='flight':
+                    assert page.locator('.wl-command-menu [data-wl-command=setlog]').get_attribute('title').endswith('(L)')
                 page.keyboard.press('Escape')
             page.locator('#wl-group-view').click()
             assert page.locator('.wl-command-menu select').count()==2

@@ -60,13 +60,12 @@ function invoke(id){
  if(id==='setlog'){current(id)?.click();return;}
  current(id)?.click();
 }
-function proxy(id){const b=control(specs[id][0],()=>invoke(id));b.dataset.wlCommand=id;b.disabled=!enabled(id);b.title=reason(id)||specs[id][1];return b;}
+function proxy(id){const b=control(specs[id][0],()=>invoke(id));b.dataset.wlCommand=id;b.disabled=!enabled(id);b.title=reason(id)||specs[id][1]+(specs[id][3]?' ('+specs[id][3]+')':'');return b;}
 function selectProxy(id){const source=current(id),wrap=node('label',undefined,'wl-menu-select');wrap.append(node('span',specs[id][0]));if(!source)return wrap;const s=source.cloneNode(true);s.removeAttribute('id');s.value=source.value;s.setAttribute('aria-label',specs[id][0]);s.onchange=()=>{source.value=s.value;source.dispatchEvent(new Event('change',{bubbles:true}));};wrap.append(s);return wrap;}
 function entry(id){
  if(['layout','alignment'].includes(id))return selectProxy(id);
  const row=node('div',undefined,'wl-menu-row'),b=proxy(id);
  const caption=node('small',reason(id)||specs[id][1]);b.replaceChildren(node('strong',specs[id][0]),caption);
- if(specs[id][3])b.append(node('kbd',specs[id][3]));
  row.append(b);return row;
 }
 function renderMenu(group){
