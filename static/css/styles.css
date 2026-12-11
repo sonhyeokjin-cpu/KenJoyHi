@@ -3445,3 +3445,10 @@ body.wl-detached-sidebar{margin:0;width:100vw;height:100vh;overflow:hidden}
 body.wl-detached-sidebar>.app-container{display:flex!important;visibility:visible!important;opacity:1!important;width:100%;height:100%}
 body.wl-detached-sidebar .app-container>.sidebar{width:100%;min-width:0;max-width:none;height:100%;border:0;flex:1 1 auto}
 body.wl-detached-sidebar #wl-sidebar-dock{margin-left:auto;border-color:#bfd3e7}
+
+/* Comparison folder path is readable, selectable and wraps on narrow windows. */
+#comparison-popup .cmp-folder-field{display:flex;align-items:center;flex:1 1 280px;min-width:0;gap:8px}
+#comparison-popup .cmp-folder-field>span{flex:none;font-weight:600}
+#comparison-last-folder{flex:1;min-width:0;overflow-wrap:anywhere;user-select:text;border:1px solid #c9d6e1;border-radius:5px;background:white;padding:6px 9px;color:#405b70;font-size:12px}
+#fr-log-prefix{width:130px;max-width:100%}
+#fr-log-example{color:#627d91;white-space:nowrap}

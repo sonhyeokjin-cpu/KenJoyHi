@@ -79,7 +79,7 @@ function sourceClock(d){
   return String(day).padStart(3,'0')+' '+date.toISOString().slice(11,16);
  };
 }
-let cmpVersion=0,cmpBusy=false,scan=null,page=0,pageData=new Map(),chosen=new Map(),gridPlots=[],overlayPlot=null,channelNames=[];
+let cmpVersion=0,cmpBusy=false,scan=null,page=0,pageData=new Map(),chosen=new Map(),gridPlots=[],overlayPlot=null,channelNames=[],lastComparisonFolder=null;
 const pageSize=9;
 function cmpStatus(s){$('comparison-status').textContent=s;}
 function clearPlots(){
@@ -103,14 +103,15 @@ function syncSelection(replot=true){
  if(chosen.size){const data=[...chosen.values()];data.forEach((d,i)=>{const label=node('span','',d.name);label.style.color=colors[i];$('comparison-legend').append(label);});overlayPlot=independentPlot($('comparison-overplot'),data,280,null);}
 }
 function fillChannels(){
- const filter=$('comparison-search').value.toLowerCase(),select=$('comparison-parameter'),previous=select.value;
- select.replaceChildren();for(const name of channelNames.filter(n=>globalThis.WaveLabChannelUI?.matches(n,filter)??n.toLowerCase().includes(filter))){const o=node('option','',globalThis.WaveLabChannelUI?.label(name)||name);o.value=name;select.append(o);}
+ const select=$('comparison-parameter'),previous=select.value;
+ select.replaceChildren();for(const name of channelNames){const o=node('option','',globalThis.WaveLabChannelUI?.label(name)||name);o.value=name;select.append(o);}
  if([...select.options].some(o=>o.value===previous))select.value=previous;
  $('comparison-folder').disabled=cmpBusy||!select.value;
 }
 function cmpControls(){
  $('comparison-folder').disabled=cmpBusy||!$('comparison-parameter').value;
- $('comparison-search').disabled=$('comparison-parameter').disabled=cmpBusy;
+ $('comparison-parameter').disabled=cmpBusy;
+ $('comparison-proceed').disabled=cmpBusy||!lastComparisonFolder||!$('comparison-parameter').value;
  $('comparison-prev').disabled=cmpBusy||page===0;
  $('comparison-next').disabled=cmpBusy||!scan||(page+1)*pageSize>=scan.matches.length;
 }
@@ -123,25 +124,36 @@ function refreshComparisonChannels(){
  fillChannels();
  if(!channelNames.length&&!scan)cmpStatus('먼저 시험 데이터를 불러오세요.');
 }
-function openComparison(){
- closeComparison();$('comparison-search').value='';$('comparison-results').hidden=true;$('comparison-popup').style.display='flex';
- cmpStatus('비교할 파라미터를 선택한 후 폴더를 지정하세요.');refreshComparisonChannels();cmpControls();
+function showComparisonFolder(path){
+ lastComparisonFolder=typeof path==='string'&&path?path:null;
+ const out=$('comparison-last-folder');out.textContent=lastComparisonFolder||'선택된 폴더 없음';out.title=lastComparisonFolder||'';cmpControls();
+}
+async function openComparison(){
+ closeComparison();$('comparison-results').hidden=true;$('comparison-popup').style.display='flex';
+ refreshComparisonChannels();
+ const selected=typeof charts!=='undefined'&&typeof selectedCharts!=='undefined'&&selectedCharts.length===1?charts.find(c=>c.id===selectedCharts[0]):null;
+ if(selected?.parameters.length===1&&channelNames.includes(selected.parameters[0]))$('comparison-parameter').value=selected.parameters[0];
+ const v=++cmpVersion;cmpBusy=true;showComparisonFolder(null);cmpStatus('마지막 비교 폴더 확인 중…');
+ try{const result=await api('last-folder',{});if(v!==cmpVersion)return;showComparisonFolder(result.folder);cmpStatus(lastComparisonFolder?'진행을 누르면 마지막 폴더에서 검색합니다.':'비교할 파라미터와 폴더를 선택하세요.');}
+ catch(e){if(v===cmpVersion)cmpStatus(e.message);}finally{if(v===cmpVersion){cmpBusy=false;cmpControls();}}
 }
 $('data-comparison-btn').onclick=openComparison;
 $('comparison-popup').querySelector('.close-btn').onclick=closeComparison;
-$('comparison-search').oninput=fillChannels;$('comparison-parameter').onchange=cmpControls;
-$('comparison-folder').onclick=async()=>{
+$('comparison-parameter').onchange=cmpControls;
+async function runComparison(mode){
  if(cmpBusy)return;const name=$('comparison-parameter').value;if(!name)return;
- const v=++cmpVersion;cmpBusy=true;cmpControls();cmpStatus('Windows 폴더 선택 창에서 폴더를 지정하세요.');
+ const v=++cmpVersion;cmpBusy=true;cmpControls();cmpStatus(mode==='choose'?'Windows 탐색기에서 비교 폴더를 선택하세요.':'선택된 폴더에서 채널을 검색 중…');
  try{
-  const result=await api('scan',{parameter:name});if(v!==cmpVersion)return;
+  const result=await api('scan',{parameter:name,mode});if(v!==cmpVersion)return;
   if(result.cancelled){cmpStatus('폴더 선택 취소됨.');return;}
-  scan=result;page=0;chosen.clear();pageData.clear();clearPlots();
+  showComparisonFolder(result.folder);scan=result;page=0;chosen.clear();pageData.clear();clearPlots();
   $('comparison-results').hidden=false;
   const errors=$('comparison-errors');errors.hidden=!result.errors.length;errors.querySelector('pre').textContent=result.errors.map(e=>e.name+': '+e.error).join('\n');
   await loadPage(v);
  }catch(e){if(v===cmpVersion)cmpStatus(e.message);}finally{if(v===cmpVersion){cmpBusy=false;cmpControls();}}
-};
+}
+$('comparison-folder').onclick=()=>runComparison('choose');
+$('comparison-proceed').onclick=()=>runComparison('last');
 async function loadPage(v){
  clearPlots();pageData.clear();syncSelection();
  const first=page*pageSize,rows=scan.matches.slice(first,first+pageSize);

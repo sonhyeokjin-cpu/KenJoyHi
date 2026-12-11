@@ -68,58 +68,76 @@ def remember_comparison_folder(folder, path=None):
                 pass
 
 def choose_folder(initial_folder=None):
-    """Windows native Shell folder picker; no arbitrary client-supplied paths."""
+    """Explorer-style IFileOpenDialog, restricted to existing filesystem folders."""
     import sys
     if sys.platform != 'win32':
         raise ValueError('Native folder selection is supported on Windows only.')
     import ctypes as c
     from ctypes import wintypes as w
-    BrowseCallback = c.WINFUNCTYPE(c.c_int, w.HWND, w.UINT, w.LPARAM, w.LPARAM)
-    class BrowseInfo(c.Structure):
-        _fields_ = [('owner', w.HWND), ('root', c.c_void_p), ('display', w.LPWSTR),
-                    ('title', w.LPCWSTR), ('flags', w.UINT), ('callback', BrowseCallback),
-                    ('param', w.LPARAM), ('image', c.c_int)]
-    shell, ole = c.windll.shell32, c.windll.ole32
+    from uuid import UUID
+
+    class GUID(c.Structure):
+        _fields_ = [('bytes', c.c_ubyte * 16)]
+
+    def guid(value):
+        return GUID.from_buffer_copy(UUID(value).bytes_le)
+
+    def method(obj, index, result, *args):
+        vtable = c.cast(obj, c.POINTER(c.POINTER(c.c_void_p)))[0]
+        return c.WINFUNCTYPE(result, c.c_void_p, *args)(vtable[index])
+
+    def check(hr, message):
+        if hr < 0:
+            raise OSError(f'{message} (0x{hr & 0xffffffff:08X})')
+
+    ole, shell, user = c.windll.ole32, c.windll.shell32, c.windll.user32
     ole.CoInitializeEx.argtypes = [c.c_void_p, w.DWORD]
     ole.CoInitializeEx.restype = c.c_long
+    ole.CoCreateInstance.argtypes = [c.POINTER(GUID), c.c_void_p, w.DWORD,
+                                     c.POINTER(GUID), c.POINTER(c.c_void_p)]
+    ole.CoCreateInstance.restype = c.c_long
     ole.CoTaskMemFree.argtypes = [c.c_void_p]
-    shell.SHBrowseForFolderW.argtypes = [c.POINTER(BrowseInfo)]
-    shell.SHBrowseForFolderW.restype = c.c_void_p
-    shell.SHGetPathFromIDListW.argtypes = [c.c_void_p, w.LPWSTR]
-    shell.SHGetPathFromIDListW.restype = w.BOOL
-    hr = ole.CoInitializeEx(None, 2)
-    if hr < 0:
-        raise OSError('Unable to initialize Windows folder dialog.')
-    user = c.windll.user32
+    shell.SHCreateItemFromParsingName.argtypes = [w.LPCWSTR, c.c_void_p,
+                                                  c.POINTER(GUID), c.POINTER(c.c_void_p)]
+    shell.SHCreateItemFromParsingName.restype = c.c_long
     user.GetForegroundWindow.restype = w.HWND
-    user.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
-    user.SendMessageW.restype = w.LPARAM
-    pidl = None
+    check(ole.CoInitializeEx(None, 2), 'Unable to initialize Windows folder dialog')
+    dialog, folder, result, display = (c.c_void_p() for _ in range(4))
     try:
+        clsid = guid('DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7')
+        iid = guid('D57C7288-D4AD-4768-BE02-9D969532D960')
+        shell_iid = guid('43826D1E-E718-42EE-BC55-A1E261C37BFE')
+        check(ole.CoCreateInstance(c.byref(clsid), None, 1, c.byref(iid),
+                                   c.byref(dialog)), 'Unable to open Explorer folder picker')
+        opts = w.DWORD()
+        check(method(dialog, 10, c.c_long, c.POINTER(w.DWORD))(dialog, c.byref(opts)), 'Get dialog options')
+        check(method(dialog, 9, c.c_long, w.DWORD)(dialog, opts.value | 0x20 | 0x40 | 0x800 | 0x8), 'Set folder options')
+        check(method(dialog, 17, c.c_long, w.LPCWSTR)(dialog, 'Select comparison data folder'), 'Set dialog title')
+        check(method(dialog, 18, c.c_long, w.LPCWSTR)(dialog, 'Select folder'), 'Set dialog button')
         initial = valid_initial_folder(initial_folder)
-        # Keep both the Unicode buffer and callback alive for the modal lifetime.
-        initial_buffer = c.create_unicode_buffer(str(initial)) if initial is not None else None
-        @BrowseCallback
-        def on_browse(hwnd, message, lparam, data):
-            # BFFM_INITIALIZED = 1; BFFM_SETSELECTIONW = WM_USER + 103.
-            # This sets the initial selection without restricting navigation.
-            if message == 1 and initial_buffer is not None:
-                user.SendMessageW(hwnd, 0x0400 + 103, 1, c.addressof(initial_buffer))
-            return 0
-        buf = c.create_unicode_buffer(260)
-        info = BrowseInfo(user.GetForegroundWindow(), None, c.cast(buf, w.LPWSTR),
-                          'Select the folder containing WaveLab DB / CSV / MATLAB files', 0x0041, on_browse, 0, 0)
-        pidl = shell.SHBrowseForFolderW(c.byref(info))
-        if not pidl:
+        if initial:
+            check(shell.SHCreateItemFromParsingName(str(initial), None, c.byref(shell_iid),
+                                                    c.byref(folder)), 'Open previous folder')
+            check(method(dialog, 12, c.c_long, c.c_void_p)(dialog, folder), 'Set previous folder')
+        hr = method(dialog, 3, c.c_long, w.HWND)(dialog, user.GetForegroundWindow())
+        if hr & 0xffffffff == 0x800704C7:
             return None
-        path = c.create_unicode_buffer(260)
-        if not shell.SHGetPathFromIDListW(pidl, path):
-            raise ValueError('Select a filesystem folder with a standard Windows path.')
-        return Path(path.value).resolve(strict=True)
+        check(hr, 'Folder selection failed')
+        check(method(dialog, 20, c.c_long, c.POINTER(c.c_void_p))(dialog, c.byref(result)), 'Get selected folder')
+        check(method(result, 5, c.c_long, w.DWORD, c.POINTER(c.c_void_p))(
+            result, 0x80058000, c.byref(display)), 'Get filesystem path')
+        path = valid_initial_folder(c.wstring_at(display))
+        if path is None:
+            raise ValueError('Select an existing filesystem folder.')
+        return path
     finally:
-        if pidl:
-            ole.CoTaskMemFree(pidl)
+        if display:
+            ole.CoTaskMemFree(display)
+        for obj in (result, folder, dialog):
+            if obj:
+                method(obj, 2, w.ULONG)(obj)
         ole.CoUninitialize()
+
 
 def read_connection(path):
     conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=3)

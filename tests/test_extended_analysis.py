@@ -41,6 +41,37 @@ class ComparisonTests(unittest.TestCase):
         with patch.dict('os.environ', {'WAVELAB_DATA_DIR': str(self.root)}):
             self.assertEqual(comparison_preferences_path(), self.root / 'data' / 'comparison_preferences.json')
 
+    def test_direct_comparison_folder_reuse(self):
+        from unittest.mock import patch
+        from flask import Flask
+        from backend.extended_analysis import register_extended_analysis
+        folder=self.root/'data'
+        folder.mkdir()
+        db=self.root/'active.db'
+        with closing(sqlite3.connect(db)) as conn,conn:
+            conn.execute('CREATE TABLE parameters(name TEXT)')
+            conn.execute("INSERT INTO parameters VALUES('ACC-X')")
+        (folder/'flight.csv').write_text('Time,ACC-X\n001 00:00:00.000000,1\n',encoding='utf-8')
+        app=Flask(__name__)
+        with patch.dict('os.environ',{'WAVELAB_DATA_DIR':str(self.root)}), patch('backend.db.DB_PATH',db), patch('backend.comparison.choose_folder',return_value=folder) as picker:
+            register_extended_analysis(app)
+            client=app.test_client()
+            url='http://127.0.0.1:9840'
+            token=client.get('/api/extended-analysis/session',base_url=url).json['token']
+            def post(path,body):
+                return client.post('/api/extended-analysis/'+path,json=body,base_url=url,headers={'X-WaveLab-Analysis-Token':token})
+            self.assertIsNone(post('last-folder',{}).json['folder'])
+            self.assertEqual(post('scan',{'parameter':'ACC-X','mode':'last'}).status_code,400)
+            first=post('scan',{'parameter':'ACC-X','mode':'choose'})
+            self.assertEqual(first.status_code,200,first.json)
+            self.assertEqual(first.json['folder'],str(folder.resolve()))
+            self.assertEqual(post('last-folder',{}).json['folder'],str(folder.resolve()))
+            reused=post('scan',{'parameter':'ACC-X','mode':'last','folder':'ignored'})
+            self.assertEqual(reused.status_code,200,reused.json)
+            self.assertEqual(reused.json['matches'],first.json['matches'])
+            picker.assert_called_once()
+            self.assertEqual(post('scan',{'parameter':'missing','mode':'last'}).status_code,400)
+
     def test_exact_label_and_read_only(self):
         p=self.root/'sample.csv'
         p.write_text('Time,ACC-X,ACC_X\n001 23:59:59.500000,1,10\n002 00:00:00.000000,4,20\n002 00:00:00.500000,3,30\n',encoding='utf-8')

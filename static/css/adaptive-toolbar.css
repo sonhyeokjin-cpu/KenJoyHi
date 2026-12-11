@@ -68,3 +68,13 @@
 
 /* Keep analysis commands consecutive; the help control alone uses remaining space. */
 .wl-adaptive-toolbar>.wl-shortcut-help{margin-left:auto;flex:none;align-self:center}
+
+/* Persistent favorites follow AI without crowding the main command groups. */
+.wl-adaptive-toolbar>.wl-favorites{display:flex;flex:0 1 auto;flex-wrap:wrap;min-width:0;gap:4px;padding-left:9px;margin-left:0;border-left:1px solid #cad8e3;align-items:center}
+.wl-adaptive-toolbar>.wl-favorites:empty{display:none}
+.wl-favorite-toggle.wl-command{flex:0 0 30px;width:30px;height:30px;padding:0;text-align:center;font-size:18px;line-height:1;color:#718697;border-color:transparent;background:transparent}
+.wl-favorite-toggle[aria-pressed=true]{color:#ad791b;background:#fff5db;border-color:#e8d4a0}
+.wl-menu-select-row>.wl-menu-select{flex:1;min-width:0}
+.wl-favorite-action.wl-command{background:#f5f9fc;border-color:#d4e0e9}
+.wl-timeline-track{height:16px}
+.wl-timeline-track .wl-timeline-mark.log{top:3px}

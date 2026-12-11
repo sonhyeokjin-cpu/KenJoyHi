@@ -40,6 +40,12 @@ def register_extended_analysis(app):
             return jsonify(error=str(exc)),400
         finally:
             lock.release()
+    @bp.post('/last-folder')
+    def comparison_folder():
+        def run():
+            folder = valid_initial_folder(last_folder) or read_last_comparison_folder()
+            return dict(folder=str(folder) if folder else None)
+        return execute(run)
     @bp.post('/scan')
     def scan():
         payload=request.get_json(silent=True) or {}
@@ -54,9 +60,17 @@ def register_extended_analysis(app):
                 if not conn.execute('SELECT 1 FROM parameters WHERE name=? COLLATE BINARY',(name,)).fetchone():
                     raise ValueError('Select a channel from the current dataset.')
             initial = valid_initial_folder(last_folder) or read_last_comparison_folder()
-            folder=choose_folder(initial)
-            if folder is None:
-                return dict(cancelled=True)
+            mode=payload.get('mode','choose')
+            if mode not in ('choose','last'):
+                raise ValueError('Invalid comparison folder mode.')
+            if mode=='last':
+                if initial is None:
+                    raise ValueError('Previous folder is no longer available. Select a folder first.')
+                folder=initial
+            else:
+                folder=choose_folder(initial)
+                if folder is None:
+                    return dict(cancelled=True)
             last_folder=folder
             # Remember the confirmed selection even when there are no matching channels.
             remember_comparison_folder(folder)
@@ -64,7 +78,7 @@ def register_extended_analysis(app):
             sid=secrets.token_urlsafe(24)
             session.clear()
             session.update(id=sid,parameter=name,paths=matches)
-            return dict(id=sid,folder=folder.name,parameter=name,total=total,errors=errors,
+            return dict(id=sid,folder=str(folder),parameter=name,total=total,errors=errors,
                         matches=[dict(id=i,name=p.name,format=p.suffix[1:].upper()) for i,p in enumerate(matches)])
         return execute(run)
     @bp.post('/channel')
