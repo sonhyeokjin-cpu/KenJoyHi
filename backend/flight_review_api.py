@@ -316,18 +316,9 @@ def register_flight_review(app,db_path,workflow_lock,epoch):
                 cols={r[1] for r in conn.execute('PRAGMA table_info(time_segments)')}
                 if 'color' not in cols:conn.execute("ALTER TABLE time_segments ADD COLUMN color TEXT NOT NULL DEFAULT '#808080'")
                 if 'chart_ids' not in cols:conn.execute('ALTER TABLE time_segments ADD COLUMN chart_ids TEXT')
-                # Allocate sequences inside the write transaction; repeated batches
-                # continue after the largest existing suffix for this prefix.
+                # Allocate sequences inside the write transaction.
                 import re
-                pattern=re.compile(re.escape(prefix)+r'-(\d+)
-                    saved.append((ident,*row))
-                receipt=log_receipt(conn,'created_logs',saved)
-            with lock:state['signature']=signature()
-            return jsonify(success=True,count=len(saved),undo_token=receipt)
-        except (ValueError,TypeError,KeyError) as e:return jsonify(error=str(e)),400
-        finally:workflow_lock.release()
-    app.register_blueprint(bp)
-,re.IGNORECASE)
+                pattern=re.compile(re.escape(prefix)+r'-([0-9]+)',re.IGNORECASE)
                 seq=0
                 for (name,) in conn.execute('SELECT name FROM time_segments'):
                     match=pattern.fullmatch(name)
