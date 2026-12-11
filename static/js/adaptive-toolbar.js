@@ -48,7 +48,10 @@ function enabled(id){const target=current(id);if(id==='timeline')return document
 function reason(id){if(enabled(id))return '';if(id==='fft')return '파라미터가 표시된 차트를 선택하세요.';if(['lpf','bpf','ma','rms'].includes(id))return '파라미터 하나가 표시된 차트 1개를 선택하세요.';if(id==='scatter')return 'DB에 파라미터가 2개 이상 필요합니다.';if(id==='timeline')return '2D Plotting 탭을 여세요.';return '데이터 또는 선택 상태를 먼저 확인하세요.';}
 function invoke(id){
  if(!enabled(id))return;
+ const fromDatabase=anchor?.id==='db-new-derived';
  closeMenu();if(palette?.open)palette.close();
+ // Only enter plotting when an actual Derived action is chosen.
+ if(fromDatabase&&groups.derived.includes(id))document.querySelector('[data-tab=plot]')?.click();
  if(id==='timeline'){toggleTimeline();return;}
  if(['layout','alignment'].includes(id)){openMenu($('wl-group-view'),'view');return;}
  if(['lpf','bpf','ma','rms'].includes(id)){document.querySelector('[data-filter='+id+']')?.click();return;}
@@ -146,7 +149,7 @@ function init(){
  document.addEventListener('wavelab-review-changed',()=>queueMicrotask(renderTimeline));
  document.addEventListener('wavelab-logs-changed',renderTimeline);
  document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{timeline.hidden=t.dataset.tab!=='plot'||!timelineShown;closeMenu();refresh();}));
- globalThis.WaveLabAdaptive={refresh,renderTimeline,closeMenu,openPalette};
+ globalThis.WaveLabAdaptive={refresh,renderTimeline,closeMenu,openPalette,openDerivedMenu:button=>openMenu(button,'derived')};
  refresh();fit();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

@@ -9,7 +9,10 @@ function sanitize(raw,names){
   const s=Array.isArray(raw?.series)?raw.series.find(x=>x?.name===name):null;
   return {name,color:color(s?.color)?s.color:colors[i],axis:s?.axis==='right'?'right':s?.axis==='left'?'left':i===0?'left':'right',hidden:s?.hidden===true};
  });
- return {mode,series,focus:series.some(s=>s.name===raw?.focus&&!s.hidden)?raw.focus:null};
+ const focus=series.some(s=>s.name===raw?.focus&&!s.hidden)?raw.focus:null;
+ // Focus is temporary styling; topSeries is the last promoted curve.
+ const topSeries=focus||(series.some(s=>s.name===raw?.topSeries)?raw.topSeries:null);
+ return {mode,series,focus,topSeries};
 }
 function bounds(values,from=0,to=values?.length||0){
  let min=Infinity,max=-Infinity;
