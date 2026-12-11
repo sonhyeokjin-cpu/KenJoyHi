@@ -3432,3 +3432,5 @@ th {
 #derived-panel .derived-panel-footer .btn{font:600 12px/1.4 'Segoe UI','Malgun Gothic',sans-serif;border:1px solid #c3d1dc;border-radius:5px;background:#fff;color:#385368;padding:7px 9px}
 #derived-panel .derived-panel-footer .btn.primary{background:#e2edf3;color:#234b60;border-color:#a4bfce}
 #derived-panel .help-button,#derived-panel .close-btn{color:#45667d}
+
+.sidebar .parameter-item.wl-parameter-selected{background:#dcecf6!important;border-color:#79a9c5;color:#153c55;outline:1px solid #79a9c5;outline-offset:-1px}.sidebar .parameter-item.wl-parameter-selected::before{background:#2677a3;opacity:1}#wl-parameter-selection{display:flex;align-items:center;justify-content:space-between;gap:5px;font:11px 'Segoe UI',sans-serif;padding:4px 6px;color:#41677d;background:#eaf3f8;border-radius:4px}#wl-parameter-selection[hidden]{display:none!important}#wl-clear-parameter-selection{border:0;background:transparent;color:#45657a;cursor:pointer}

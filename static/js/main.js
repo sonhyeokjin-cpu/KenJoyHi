@@ -1379,6 +1379,16 @@ uploadFixedWingBtn.addEventListener('click', () => {
 });
 
 // Load parameters from backend
+const selectedParameterNames=new Set();
+function paintParameterSelection(){
+ for(const item of document.querySelectorAll('#parameters-list .parameter-item')){
+  const on=selectedParameterNames.has(item.dataset.parameter);
+  item.classList.toggle('wl-parameter-selected',on);item.setAttribute('aria-selected',String(on));
+ }
+ const note=document.getElementById('wl-parameter-selection');
+ if(note){note.hidden=!selectedParameterNames.size;note.querySelector('span').textContent=selectedParameterNames.size+' selected · Drag to chart';}
+}
+function clearParameterSelection(){selectedParameterNames.clear();paintParameterSelection();}
 async function loadParameters() {
     invalidateChannelCache();
     const generation=configGeneration;
@@ -1400,6 +1410,7 @@ async function loadParameters() {
         }
         
         parameters = data;
+        for(const name of selectedParameterNames)if(!parameters.includes(name))selectedParameterNames.delete(name);
         console.log('Received parameters:', parameters);
         if (parameters.length > 0) {
             const fileLabel = document.getElementById('status-file-name');
@@ -1453,17 +1464,22 @@ async function loadParameters() {
                 return `<div class="parameter-item" data-parameter="${safeParam}" data-search="${searchText}" draggable="true" title="${safeDesc}"><div class="parameter-name">${safeParam}</div></div>`;
             }
         }).join('');
-        applyParameterFilter();
+        applyParameterFilter();paintParameterSelection();
         
         // Add click handlers for parameters
         document.querySelectorAll('.parameter-item').forEach(item => {
             // Drag start handler
             item.addEventListener('dragstart', (e) => {
+                const names=selectedParameterNames.has(item.dataset.parameter)?[...selectedParameterNames]:[item.dataset.parameter];
+                e.dataTransfer.setData('application/x-wavelab-channels',JSON.stringify(names));
                 e.dataTransfer.setData('text/plain', item.dataset.parameter);
                 e.dataTransfer.effectAllowed = 'copy';
             });
 
+            item.setAttribute('role','option');
             item.addEventListener('click', (e) => {
+                if((e.ctrlKey||e.metaKey)&&!unitConversionSelectionMode&&!document.getElementById('derived-panel')?.classList.contains('visible')){e.preventDefault();const name=item.dataset.parameter;if(selectedParameterNames.has(name))selectedParameterNames.delete(name);else selectedParameterNames.add(name);paintParameterSelection();return;}
+                clearParameterSelection();
                 // 파생파라미터 에디터가 열려 있으면 에디터에만 삽입
                 if (unitConversionSelectionMode) {
                     selectUnitConversionParameter(item.dataset.parameter);
@@ -1842,7 +1858,7 @@ addChartBtn.addEventListener('click', () => {
 
 // 차트 삭제 시 빈 타일 유지 (DOM에서만 제거, grid cell은 유지)
 window.addEventListener('keydown', (e) => {
-    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('ai-analysis-dialog')?.open||document.getElementById('ai-setup-dialog')?.open||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
+    if(!document.querySelector('[data-tab=plot].active')||configEditorVisible()||document.querySelector('dialog[open]')||[...document.querySelectorAll('.popup')].some(p=>getComputedStyle(p).display!=='none')||isTextEditingTarget(e.target)||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
     if (undoBlocked()) return;
     if (e.key === 'Delete' && (selectedChart || selectedCharts.length > 0)) {
         if(!charts.some(c=>c.id===selectedChart||selectedCharts.includes(c.id)))return;
@@ -2553,6 +2569,56 @@ function calculateScaleDifference(data1, data2) {
 }
 
 const RANGE_RELOAD_DEBOUNCE_MS = 250;
+let wheelZoomFrame=0,wheelZoomTimer=0,wheelZoomRange=null,wheelZoomBefore=null,wheelZoomEpoch=0;
+function cancelWheelZoom(){++wheelZoomEpoch;cancelAnimationFrame(wheelZoomFrame);clearTimeout(wheelZoomTimer);wheelZoomFrame=wheelZoomTimer=0;wheelZoomRange=wheelZoomBefore=null;}
+function paintWheelViewport(range){
+ for(const c of charts)if(c.parameters.length&&c.plot){clearTimeout(c.updateTimeout);c.updateTimeout=null;setChartXRange(c,range);c.viewRange={...range};}
+}
+async function warmWheelCache(range,epoch){
+ const domain=undoScale(globalChartRange),span=range.max-range.min;if(!domain)return;
+ const padded={min:Math.max(domain.min,range.min-span*.5),max:Math.min(domain.max,range.max+span*.5)};
+ if(!validTimeRange(padded.min,padded.max)||sameRange(padded,range))return;
+ let budget=1000000;const generation=channelCacheGeneration,requests=new Map();
+ for(const c of charts.filter(c=>c.parameters.length))for(const name of c.parameters){
+  if(epoch!==wheelZoomEpoch||generation!==channelCacheGeneration)return;
+  const cached=c.rawDataByParameter?.get(name),coverage=cached?.loadedRange;
+  if(rangeContains(coverage,padded))continue;
+  const duration=coverage?.max-coverage?.min;
+  const estimate=duration>0?Math.ceil(cached.data.time.length/duration*(padded.max-padded.min)):Infinity;
+  if(!Number.isFinite(estimate)||estimate>250000||estimate>budget)continue;
+  try{
+   const version=c.dataRequestVersion;
+   let promise=requests.get(name);if(!promise){budget-=estimate;promise=fetchBinaryChartData(name,padded.min,padded.max);requests.set(name,promise);}
+   const d=await promise;
+   if(epoch!==wheelZoomEpoch||generation!==channelCacheGeneration)return;
+   if(d.time.length<=250000&&version===c.dataRequestVersion&&charts.includes(c)&&c.parameters.includes(name))c.rawDataByParameter.set(name,{data:d,loadedRange:padded});
+  }catch(e){console.debug('Wheel cache warm skipped',e);}
+ }
+}
+function installWheelZoom(){
+ const area=document.getElementById('plot-area');if(!area)return;
+ area.addEventListener('wheel',e=>{
+  if(!e.shiftKey||e.ctrlKey||e.altKey||e.metaKey||undoBlocked()||analysisPicking)return;
+  const over=e.target.closest?.('.u-over'),c=charts.find(c=>c.plot?.over===over);
+  if(!c?.parameters.length)return;
+  const domain=undoScale(globalChartRange)||undoScale(c.initialScale),current=wheelZoomRange||undoScale(c.plot.scales.x);if(!domain||!current)return;
+  e.preventDefault();
+  const rect=over.getBoundingClientRect(),q=Math.max(0,Math.min(1,(e.clientX-rect.left)/Math.max(1,rect.width)));
+  const delta=e.deltaY||e.deltaX;if(!delta)return;
+  if(!wheelZoomBefore){wheelZoomBefore={...current};for(const chart of charts){chart.dataRequestVersion=(chart.dataRequestVersion||0)+1;chart.isUpdating=false;}}
+  const full=domain.max-domain.min,span=Math.min(full,Math.max(Number.EPSILON*Math.max(1,Math.abs(domain.max))*16,full/1e9,(current.max-current.min)*Math.exp(Math.max(-200,Math.min(200,delta*(e.deltaMode===1?16:e.deltaMode===2?200:1)))*.0025)));
+  const center=current.min+q*(current.max-current.min),min=Math.max(domain.min,Math.min(domain.max-span,center-q*span));
+  wheelZoomRange={min,max:min+span};++wheelZoomEpoch;
+  if(!wheelZoomFrame)wheelZoomFrame=requestAnimationFrame(()=>{wheelZoomFrame=0;if(wheelZoomRange)paintWheelViewport(wheelZoomRange);});
+  clearTimeout(wheelZoomTimer);wheelZoomTimer=setTimeout(async()=>{
+   const range=wheelZoomRange,before=wheelZoomBefore,epoch=wheelZoomEpoch;wheelZoomRange=wheelZoomBefore=null;wheelZoomTimer=0;
+   if(wheelZoomFrame){cancelAnimationFrame(wheelZoomFrame);wheelZoomFrame=0;}if(!range)return;
+   paintWheelViewport(range);rememberRangeUndo('Wheel zoom',before,range);
+   try{await synchronizeChartRange(range);if(epoch===wheelZoomEpoch)await warmWheelCache(range,epoch);}catch(e){console.error('Wheel zoom refresh failed',e);}
+  },RANGE_RELOAD_DEBOUNCE_MS);
+ },{passive:false});
+ area.addEventListener('pointerdown',()=>{if(wheelZoomRange){const range=wheelZoomRange,before=wheelZoomBefore;cancelWheelZoom();paintWheelViewport(range);rememberRangeUndo('Wheel zoom',before,range);void synchronizeChartRange(range);}else ++wheelZoomEpoch;},{passive:true});
+}
 
 function sameRange(a, b) {
     if (!a || !b) return false;
@@ -2933,6 +2999,7 @@ async function synchronizeChartRange(range) {
 
 async function resetAllChartsToGlobalRange() {
     if(undoBlocked())return;
+    cancelWheelZoom();
     const previous=currentUndoRange();
     const range = await getGlobalChartRange();
     if (!range) {
@@ -4545,55 +4612,14 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
-// --- ALT key shortcut badge logic ---
-const addChartBadge = addChartBtn.querySelector('.shortcut-badge');
-const fftBadge = fftBtn.querySelector('.shortcut-badge');
-const scatterBadge = scatterBtn.querySelector('.shortcut-badge');
-
-let altKeyDown = false;
-window.addEventListener('keydown', (e) => {
-    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('ai-analysis-dialog')?.open||document.getElementById('ai-setup-dialog')?.open||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
-    if (e.altKey && !altKeyDown) {
-        altKeyDown = true;
-        addChartBadge.style.display = 'inline-block';
-        fftBadge.style.display = 'inline-block';
-        scatterBadge.style.display = 'inline-block';
-    }
-    // 단축키 기능
-    if (e.altKey && !e.repeat) {
-        switch (e.key) {
-            case '1':
-                e.preventDefault();
-                addChartBtn.click();
-                break;
-            case '2':
-                e.preventDefault();
-                openSelectedScale();
-                break;
-            case '3':
-                e.preventDefault();
-                minmaxBtn.click();
-                break;
-            case '4':
-                e.preventDefault();
-                fftBtn.click();
-                break;
-            case '5':
-                e.preventDefault();
-                scatterBtn.click();
-                break;
-        }
-    }
-});
-window.addEventListener('keyup', (e) => {
-    if (!e.altKey && altKeyDown) {
-        altKeyDown = false;
-        addChartBadge.style.display = 'none';
-        fftBadge.style.display = 'none';
-        scatterBadge.style.display = 'none';
-    }
-});
-
+function plotShortcutKey(e){
+ if(e.defaultPrevented||e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||isTextEditingTarget(e.target)||isTextEditingTarget(document.activeElement)||!document.querySelector('[data-tab=plot].active')||configEditorVisible()||document.querySelector('dialog[open]')||[...document.querySelectorAll('.popup')].some(p=>getComputedStyle(p).display!=='none'))return;
+ const key=e.key.toLowerCase();
+ const actions={a:()=>addChartBtn.click(),h:()=>resetAllChartsToGlobalRange(),l:()=>document.getElementById('time-segment-btn')?.click(),f:()=>fftBtn.click(),s:()=>scatterBtn.click(),c:()=>document.getElementById('plot-capture-open')?.click(),m:()=>minmaxBtn.click(),v:()=>document.getElementById('sync-values-toggle')?.click(),y:()=>openSelectedScale(),k:()=>globalThis.WaveLabAdaptive?.openPalette(),escape:()=>clearParameterSelection()};
+ if(!actions[key]||key==='escape'&&!selectedParameterNames.size||undoBlocked())return;
+ e.preventDefault();actions[key]();
+}
+window.addEventListener('keydown',plotShortcutKey);
 // 파라미터 이름 추출 함수
 function extractParameterNamesFromCode(code, availableParams) {
     // 코드에서 사용된 파라미터 이름 추출
@@ -4608,7 +4634,7 @@ function extractParameterNamesFromCode(code, availableParams) {
 
 // Time segment 캐시 초기화 함수
 function clearTimeSegmentCache() {
-    clearAnalysisInterval();selectedTestLogs.clear();unifiedLogId=null;setReplayPlayhead(null);document.dispatchEvent(new Event('wavelab-dataset-reset'));
+    clearAnalysisInterval();clearParameterSelection();cancelWheelZoom();selectedTestLogs.clear();unifiedLogId=null;setReplayPlayhead(null);document.dispatchEvent(new Event('wavelab-dataset-reset'));
     ++segmentRequestVersion;
     timeSegments = [];
     sourceClockStart = null;sourceClockBasis=null;
@@ -4887,8 +4913,24 @@ function handleDragOver(e){
     if(!intent)return;
     e.preventDefault();e.dataTransfer.dropEffect='move';
 }
+async function addDroppedChannels(id,names){
+ const chart=charts.find(c=>c.id===id);if(!chart||undoBlocked())return;
+ const additions=[...new Set(names)].filter(n=>!chart.parameters.includes(n)&&parameters.includes(n));
+ if(!additions.length)return;
+ if(chart.parameters.length+additions.length>MAX_CHART_PARAMETERS){showNotification('Maximum 10 channels per chart · selection not added','error');return;}
+ const before=captureUndoCharts(),epoch=beginUndoWork(),generation=channelCacheGeneration,previous=chart.parameters.slice();
+ try{
+  const viewport=charts.filter(c=>c!==chart&&c.parameters.length).map(c=>undoScale(c.plot?.scales?.x)).find(Boolean)||(previous.length?undoScale(chart.plot?.scales?.x):null)||await getGlobalChartRange();
+  if(generation!==channelCacheGeneration||!charts.includes(chart)||!viewport)throw Error('No active time range');
+  chart.parameters=[...previous,...additions];chart.display=WaveLabMultiChart.sanitize(chart.display,chart.parameters);chart.initialScale=chart.initialScale||await getGlobalChartRange()||viewport;
+  if(generation!==channelCacheGeneration||!charts.includes(chart))return;
+  chart.statisticsEnabled=globalStatisticsEnabled;await updateChartData(id,chart.parameters,viewport.min,viewport.max,true);
+  if(generation!==channelCacheGeneration||!charts.includes(chart))return;
+  setChartXRange(chart,viewport);rememberChartUndo('Add '+additions.length+' channels',before,epoch);clearParameterSelection();updateButtonStates();
+ }catch(e){if(generation===channelCacheGeneration&&charts.includes(chart)){chart.parameters=previous;chart.display=WaveLabMultiChart.sanitize(chart.display,previous);try{await restoreUndoCharts(before);}catch{}showNotification(e.message,'error');}}finally{endUndoWork();}
+}
 function handleDrop(e){
-    if(!draggedChartId){const name=e.dataTransfer.getData('text/plain');if(parameters.includes(name)&&!undoBlocked()){e.preventDefault();e.stopPropagation();updateChart(this.id,name);}return;}
+    if(!draggedChartId){let names=[];try{const raw=e.dataTransfer.getData('application/x-wavelab-channels');if(raw)names=JSON.parse(raw);}catch{}if(!Array.isArray(names)||!names.length)names=[e.dataTransfer.getData('text/plain')];names=names.filter(n=>typeof n==='string'&&parameters.includes(n));if(names.length&&!undoBlocked()){e.preventDefault();e.stopPropagation();void addDroppedChannels(this.id,names);}return;}
     e.preventDefault();e.stopPropagation();
     const from=draggedChartId,intent=chartDropIntent(e,this.id);handleDragEnd();
     if(!intent)return;
@@ -5036,23 +5078,6 @@ async function capturePlotAreaAndCopyToClipboard() {
         multiSelected.forEach(el => el.classList.add('multi-selected'));
     }
 }
-
-// Keyboard shortcut for capturing plot area
-document.addEventListener('keydown', async (e) => {
-    if(document.querySelector('[data-tab="code"].active')||configEditorVisible()||document.getElementById('ai-analysis-dialog')?.open||document.getElementById('ai-setup-dialog')?.open||document.getElementById('reference-line-dialog')?.open||isTextEditingTarget(e.target))return;
-    if (e.altKey && e.key.toLowerCase() === 'c') {
-        const activeElement = document.activeElement;
-        const isTyping = ['INPUT', 'TEXTAREA'].includes(activeElement.tagName) || activeElement.isContentEditable;
-        
-        const plotArea = document.getElementById('plot-area');
-        const isPlotAreaVisible = plotArea && plotArea.style.display !== 'none' && plotArea.children.length > 0;
-
-        if (!isTyping && isPlotAreaVisible) {
-            e.preventDefault();
-            await capturePlotAreaAndCopyToClipboard();
-        }
-    }
-});
 
 // 차트 정보 수집 함수
 function databaseFileName(name) {
@@ -6755,7 +6780,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  const $=id=>document.getElementById(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=async()=>{if(undoBlocked())return;document.querySelector('[data-tab=plot]').click();await loadParameters();if(!parameters.length){showNotification('Open data first','error');return;}$('new-derived-action')?.click();};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
  $('plot-code-open').onclick=()=>document.querySelector('[data-tab=code]').click();$('cp-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();
  $('plot-export-open').onclick=openChartExport;$('plot-capture-open').onclick=openChartExport;
- initSyncValues();const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
+ initSyncValues();installWheelZoom();document.getElementById('wl-clear-parameter-selection')?.addEventListener('click',clearParameterSelection);const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
  area.addEventListener('click',e=>{if(!analysisPicking)return;const over=e.target.closest('.u-over'),chart=charts.find(c=>c.plot?.over===over);if(!chart||!chart.parameters.length)return;e.preventDefault();e.stopImmediatePropagation();const r=over.getBoundingClientRect(),t=chart.plot.posToVal(e.clientX-r.left,'x');if(!Number.isFinite(t))return;if(analysisFirst===null){analysisFirst=t;updateIntervalButton();charts.forEach(c=>c.plot?.redraw(false,true));}else{const range=validTimeRange(Math.min(t,analysisFirst),Math.max(t,analysisFirst));if(range)finishInterval(range);}},true);
  document.addEventListener('keydown',e=>{if(analysisPicking&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finishInterval(null);}},true);
  document.addEventListener('wavelab-logs-changed',renderUnifiedTestLogs);
