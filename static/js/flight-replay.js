@@ -194,7 +194,8 @@ function rotorPoint(p,part,kind,phase){
  const main=/^main_rotor_blades?(?:_\d+)?$/i.test(part);
  const tail=kind==='surion'&&/^tail_rotor_blade_\d+$/i.test(part);
  if(!main&&!tail)return p;
- const a=tail?phase*4:phase,c=Math.cos(a),s=Math.sin(a);
+ // Reverse only main rotor visual direction; preserve tail phase and RPM.
+ const a=tail?phase*4:-phase,c=Math.cos(a),s=Math.sin(a);
  if(main){const x0=kind==='surion'?1.6:0,x=p[0]-x0,y=p[1];return [x0+c*x-s*y,s*x+c*y,p[2]];}
  const x=p[0]+7.925,z=p[2]+.95;return [-7.925+c*x+s*z,p[1],-.95-s*x+c*z];
 }
