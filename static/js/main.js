@@ -130,6 +130,7 @@ let selectedChart = null;
 let selectedCharts = [];  // 여러 차트 선택을 위한 배열
 let charts = [];
 let globalStatisticsEnabled = false;
+let syncValuesEnabled=false,syncValueTime=null,syncValueFrame=0;
 let parameters = [];
 // Dataset identity must be initialized before any parameter-loading path.
 let configGeneration = 0;
@@ -2195,8 +2196,8 @@ function chartDisplayOptions(chartId,display,width,height){
                 space: () => isIrigTime ? 90 : 50,
                 values: formatXAxisValues
             },
-            { scale: 'y', label: charts.find(c=>c.id===chartId)?.labels?.y||'', stroke: '#2196F3', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: charts.find(c=>c.id===chartId)?.labels?.y?18:0, labelGap: 2, padding: 0, values: (u,ticks)=>display.mode==='normalized'?ticks.map(v=>v+'%'):WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) },
-            ...(display.mode==='dual'?[{scale:'yRight',label:charts.find(c=>c.id===chartId)?.labels?.right||'',labelSize:charts.find(c=>c.id===chartId)?.labels?.right?18:0,side:1,stroke:'#B45309',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>{const c=charts.find(c=>c.id===chartId);return WaveLabAxisFormat.labels(ticks,c?.labels?.rightFormat||c?.yAxisFormat);}}]:[]),
+            { scale: 'y', label: charts.find(c=>c.id===chartId)?.labels?.y||'', stroke: '#30343a', font: '12px Arial, sans-serif', size: WaveLabAxisFormat.axisSize, labelSize: charts.find(c=>c.id===chartId)?.labels?.y?18:0, labelGap: 2, padding: 0, values: (u,ticks)=>display.mode==='normalized'?ticks.map(v=>v+'%'):WaveLabAxisFormat.labels(ticks,charts.find(c=>c.id===chartId)?.yAxisFormat) },
+            ...(display.mode==='dual'?[{scale:'yRight',label:charts.find(c=>c.id===chartId)?.labels?.right||'',labelSize:charts.find(c=>c.id===chartId)?.labels?.right?18:0,side:1,stroke:'#30343a',grid:{show:false},font:'10px Arial',size:WaveLabAxisFormat.axisSize,values:(u,ticks)=>{const c=charts.find(c=>c.id===chartId);return WaveLabAxisFormat.labels(ticks,c?.labels?.rightFormat||c?.yAxisFormat);}}]:[]),
             ...axisLabelOnly(charts.find(c=>c.id===chartId),display,'left'),
             ...(display.mode==='dual'?axisLabelOnly(charts.find(c=>c.id===chartId),display,'right'):[])
         ],
@@ -2412,11 +2413,11 @@ function showContextMenu(event, chartId) {
 
     const hasParams = chart.parameters.length > 0;
     menu.appendChild(createMenuItem('Chart settings…',()=>editChartLabels(chartId)));
-    menu.appendChild(createMenuItem('Delete All Param', () => deleteParameter(chartId, 'all'), hasParams));
+    menu.appendChild(createMenuItem('Remove all channel', () => deleteParameter(chartId, 'all'), hasParams));
     
     if(hasParams){
-        menu.appendChild(createMenuItem('Manage series…',()=>openSeriesManager(chart)));
         menu.appendChild(createMenuItem('Remove channel…',()=>openRemoveChannelDialog(chart)));
+        menu.appendChild(createMenuItem('Manage series…',()=>openSeriesManager(chart)));
         const divider=document.createElement('div');divider.className='context-menu-divider';menu.appendChild(divider);
         menu.appendChild(createMenuItem('Set Scale…',()=>openScaleForChart(chart)));
         menu.appendChild(createMenuItem('Reference lines…',()=>openReferenceLineEditor(chart)));
@@ -4078,7 +4079,7 @@ function updateStatisticsToggle(){
     const hasData=charts.some(c=>c.parameters.length>0);
     minmaxBtn.disabled=!hasData && !globalStatisticsEnabled;
     minmaxBtn.classList.toggle('disabled',minmaxBtn.disabled);
-    minmaxBtn.setAttribute('aria-pressed',String(globalStatisticsEnabled));
+    minmaxBtn.checked=globalStatisticsEnabled;
     minmaxBtn.classList.toggle('statistics-on',globalStatisticsEnabled);
 }
 function queueStatisticsRefresh(chart){
@@ -4112,7 +4113,7 @@ async function performMinMaxAnalysis(chartId) {
     }
 }
 minmaxBtn.addEventListener('click', () => {
-    globalStatisticsEnabled=!globalStatisticsEnabled;
+    globalStatisticsEnabled=minmaxBtn.checked;
     const enable=globalStatisticsEnabled;
     for(const chart of charts){
         chart.statisticsEnabled=enable;
@@ -4540,7 +4541,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // --- ALT key shortcut badge logic ---
 const addChartBadge = addChartBtn.querySelector('.shortcut-badge');
-const minmaxBadge = minmaxBtn.querySelector('.shortcut-badge');
 const fftBadge = fftBtn.querySelector('.shortcut-badge');
 const scatterBadge = scatterBtn.querySelector('.shortcut-badge');
 
@@ -4550,7 +4550,6 @@ window.addEventListener('keydown', (e) => {
     if (e.altKey && !altKeyDown) {
         altKeyDown = true;
         addChartBadge.style.display = 'inline-block';
-        minmaxBadge.style.display = 'inline-block';
         fftBadge.style.display = 'inline-block';
         scatterBadge.style.display = 'inline-block';
     }
@@ -4584,7 +4583,6 @@ window.addEventListener('keyup', (e) => {
     if (!e.altKey && altKeyDown) {
         altKeyDown = false;
         addChartBadge.style.display = 'none';
-        minmaxBadge.style.display = 'none';
         fftBadge.style.display = 'none';
         scatterBadge.style.display = 'none';
     }
@@ -6596,11 +6594,73 @@ function editChartLabels(id){
  const save=document.createElement('button');save.className='btn primary';save.textContent='Apply changes';form.append(save);
  form.onsubmit=e=>{e.preventDefault();if(undoBlocked()||!charts.includes(chart)||!form.reportValidity())return;rememberChartUndo('Chart settings');chart.labels=normalizeChartLabels({...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])),series:seriesInputs.map(x=>({name:x.name,label:x.input.value})),precision:Number(precision.value),rightFormat:right.value});chart.yAxisFormat=left.value;rebuildChartDisplay(chart);updateChartTitle(chart);dlg.close();};dlg.append(form);dlg.showModal();
 }
+// Evaluate at the common dataset time on each channel's own loaded time axis.
+ // Never search through explicit null gaps or extrapolate beyond the source.
+function valueAtSyncTime(source,time,policy){
+ const t=source?.time,v=source?.value;
+ if(!t?.length||!v||!Number.isFinite(time)||time<t[0]||time>t[t.length-1])return null;
+ const i=sampleTimeBound(t,time);
+ if(i<t.length&&t[i]===time)return isFiniteChartValue(v[i])?Number(v[i]):null;
+ if(i===0||i>=t.length||!isFiniteChartValue(v[i-1]))return null;
+ const a=Number(v[i-1]);
+ if(policy==='hold-last')return a;
+ if(!isFiniteChartValue(v[i]))return null;
+ const b=Number(v[i]),dt=t[i]-t[i-1];
+ if(!(dt>0))return null;
+ return policy==='nearest'?(time-t[i-1]<=t[i]-time?a:b):a+(b-a)*(time-t[i-1])/dt;
+}
 function updateCursorValueBox(chart,u,valid,timestamp,footer){
- if(!u.over)return;let tip=u.over.querySelector('.wl-cursor-values');if(!tip){tip=document.createElement('div');tip.className='wl-cursor-values';tip.style.cssText='position:absolute;pointer-events:none;z-index:4;background:#13283aeb;color:white;border-radius:5px;padding:6px 9px;font:11px sans-serif;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere';u.over.append(tip);}
- tip.hidden=!valid||!u.over.matches(':hover');if(tip.hidden)return;
- const rows=['Time : '+formatCursorTime(u,timestamp)];for(const [i,n] of chart.parameters.entries()){if(chart.display?.series[i]?.hidden)continue;rows.push((isShowDescription?((window.configData||[]).find(r=>r.parameter_name===n)?.description||n):n)+': '+(footer.querySelector('.readout-value[data-index="'+i+'"]')?.textContent||'—'));}
- tip.textContent=rows.join('\n');tip.style.left=Math.max(0,Math.min(u.over.clientWidth-tip.offsetWidth,(u.cursor.left||0)+14))+'px';tip.style.top=Math.max(0,Math.min(u.over.clientHeight-tip.offsetHeight,(u.cursor.top||0)+12))+'px';
+ if(!u.over)return;
+ let tip=u.over.querySelector('.wl-cursor-values');
+ if(!tip){tip=document.createElement('div');tip.className='wl-cursor-values';tip.style.cssText='position:absolute;pointer-events:none;z-index:4;background:#13283aeb;color:white;border-radius:5px;padding:6px 9px;font:11px sans-serif;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere';u.over.append(tip);}
+ const range=undoScale(u.scales.x),sync=syncValuesEnabled;
+ const t=sync?syncValueTime:timestamp;
+ const inRange=range&&Number.isFinite(t)&&t>=range.min&&t<=range.max;
+ tip.hidden=!chart.parameters.length||!inRange||(!sync&&(!valid||!u.over.matches(':hover')));
+ if(tip.hidden)return;
+ const rows=['Time : '+formatCursorTime(u,t)];
+ for(const [i,n] of chart.parameters.entries()){
+  if(chart.display?.series[i]?.hidden)continue;
+  let value;
+  if(sync){
+   const loaded=chart.readoutSources?.get(n),cached=chart.rawDataByParameter?.get(n);
+   const source=loaded&&cached&&rangeContains(cached.loadedRange,{min:t,max:t})?cached.data:loaded;
+   value=formatChartNumber(chart,valueAtSyncTime(source,t,alignmentPolicy));
+  }else value=footer?.querySelector('.readout-value[data-index="'+i+'"]')?.textContent||'—';
+  rows.push(chartChannelLabel(n)+': '+value);
+ }
+ const label=rows.join('\n');
+ if(tip.textContent!==label)tip.textContent=label;
+ const x=sync?u.valToPos(t,'x'):u.cursor.left;
+ tip.style.left=Math.max(0,Math.min(u.over.clientWidth-tip.offsetWidth,(x||0)+14))+'px';
+ tip.style.top=sync?'3px':Math.max(0,Math.min(u.over.clientHeight-tip.offsetHeight,(u.cursor.top||0)+12))+'px';
+}
+function repaintSyncedValues(){
+ syncValueFrame=0;
+ for(const chart of charts){
+  const u=chart.plot;if(!u?.over)continue;
+  if(syncValuesEnabled)updateCursorValueBox(chart,u,false,null,null);
+  else updateChartReadout(chart,u);
+ }
+}
+function scheduleSyncValues(){
+ if(!syncValueFrame)syncValueFrame=requestAnimationFrame(repaintSyncedValues);
+}
+function initSyncValues(){
+ const toggle=document.getElementById('sync-values-toggle'),area=document.getElementById('plot-area');
+ if(!toggle||!area)return;
+ toggle.addEventListener('change',()=>{syncValuesEnabled=toggle.checked;syncValueTime=null;scheduleSyncValues();});
+ area.addEventListener('pointermove',e=>{
+  if(!syncValuesEnabled)return;
+  const over=e.target.closest?.('.u-over'),chart=charts.find(c=>c.plot?.over===over);
+  if(!chart?.parameters.length){if(syncValueTime!==null){syncValueTime=null;scheduleSyncValues();}return;}
+  const rect=over.getBoundingClientRect(),t=chart.plot.posToVal(e.clientX-rect.left,'x');
+  syncValueTime=Number.isFinite(t)?t:null;scheduleSyncValues();
+ },{passive:true});
+ area.addEventListener('pointerleave',()=>{if(syncValuesEnabled){syncValueTime=null;scheduleSyncValues();}});
+ area.addEventListener('pointerout',e=>{if(syncValuesEnabled&&e.target.closest?.('.u-over')&&!e.relatedTarget?.closest?.('.u-over')){syncValueTime=null;scheduleSyncValues();}});
+ document.addEventListener('wavelab-dataset-reset',()=>{syncValueTime=null;scheduleSyncValues();});
+ document.querySelectorAll('.tab').forEach(tab=>tab.addEventListener('click',()=>{syncValueTime=null;scheduleSyncValues();}));
 }
 let unifiedLogId=null;
 const selectedTestLogs=new Set();
@@ -6689,7 +6749,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  const $=id=>document.getElementById(id);$('db-test-log').onclick=async()=>{if(undoBlocked())return;await refreshTimeSegments();openUnifiedTestLog();};$('db-new-derived').onclick=async()=>{if(undoBlocked())return;document.querySelector('[data-tab=plot]').click();await loadParameters();if(!parameters.length){showNotification('Open data first','error');return;}$('new-derived-action')?.click();};$('plot-parameter-library').onclick=()=>$('parameter-library-open').click();
  $('plot-code-open').onclick=()=>document.querySelector('[data-tab=code]').click();$('cp-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();$('replay-tab-launch').onclick=()=>$('flight-replay-open').click();$('replay-return-2d').onclick=()=>document.querySelector('[data-tab=plot]').click();
  $('plot-export-open').onclick=openChartExport;$('plot-capture-open').onclick=openChartExport;
- const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
+ initSyncValues();const area=$('plot-area');for(const event of ['pointerdown','mousedown','mouseup','dblclick'])area.addEventListener(event,e=>{if(analysisPicking&&e.target.closest('.u-over')){e.preventDefault();e.stopImmediatePropagation();}},true);
  area.addEventListener('click',e=>{if(!analysisPicking)return;const over=e.target.closest('.u-over'),chart=charts.find(c=>c.plot?.over===over);if(!chart||!chart.parameters.length)return;e.preventDefault();e.stopImmediatePropagation();const r=over.getBoundingClientRect(),t=chart.plot.posToVal(e.clientX-r.left,'x');if(!Number.isFinite(t))return;if(analysisFirst===null){analysisFirst=t;updateIntervalButton();charts.forEach(c=>c.plot?.redraw(false,true));}else{const range=validTimeRange(Math.min(t,analysisFirst),Math.max(t,analysisFirst));if(range)finishInterval(range);}},true);
  document.addEventListener('keydown',e=>{if(analysisPicking&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finishInterval(null);}},true);
  document.addEventListener('wavelab-logs-changed',renderUnifiedTestLogs);

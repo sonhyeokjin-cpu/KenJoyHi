@@ -46,6 +46,22 @@ def main():
             assert page.evaluate("charts[0].data.values.length===10")
             assert page.locator('.chart-container').first.locator('.readout-chip').count()==10
             page.wait_for_function("document.querySelector('.chart-container .readout-value').textContent==='100'")
+            assert page.evaluate("valueAtSyncTime({time:[0,2,4],value:[10,20,null]},1,'linear')===15 && valueAtSyncTime({time:[0,2,4],value:[10,20,null]},3,'linear')===null && valueAtSyncTime({time:[0,2],value:[10,20]},-1,'nearest')===null")
+            assert page.evaluate("charts[0].plot.axes[1].stroke(charts[0].plot,1)==='#30343a'")
+            page.evaluate("""() => {
+                const c=charts[1];c.parameters=['SYNC_TEST'];
+                const t=Float64Array.from([0,2,4,6,8,10]);
+                renderChartData(c,c.parameters,[{time:t,value:t.map(x=>2*x)}],{min:0,max:10});updateChartTitle(c);updateGridLayout();
+            }""")
+            page.locator('label[for=sync-values-toggle]').click()
+            page.evaluate("""() => {
+                const u=charts[0].plot,r=u.over.getBoundingClientRect();
+                u.over.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:r.left+u.valToPos(4,'x'),clientY:r.top+10}));
+            }""")
+            page.wait_for_function("!charts[1].plot.over.querySelector('.wl-cursor-values').hidden && charts[1].plot.over.querySelector('.wl-cursor-values').textContent.includes('SYNC_TEST: 8')")
+            page.locator('label[for=sync-values-toggle]').click()
+            page.wait_for_function("charts[1].plot.over.querySelector('.wl-cursor-values').hidden")
+            page.evaluate("deleteParameter(charts[1].id,'all',false)")
             page.evaluate("charts[0].plot.setCursor({left:charts[0].plot.valToPos(4,'x'),top:20})")
             page.wait_for_function("document.querySelector('.chart-container .readout-time').textContent.startsWith('T ')")
             page.evaluate("charts[0].plot.setCursor({left:-10,top:-10})")
