@@ -2152,6 +2152,21 @@ function refreshScrollHints(){
     scrollHints.forEach((el,i)=>{const n=i?counts.below:counts.above;el.hidden=!active||!n;if(!el.hidden){el.textContent=(i?'▼ ':'▲ ')+n+' more chart'+(n===1?'':'s');el.style.left=(r.left+r.width/2)+'px';el.style.top=(i?r.bottom-25:r.top+3)+'px';}});
 }
 
+// Preserve series indices / scale assignments; paint the focused line last.
+function drawFocusedTrace(u,chartId){
+ const chart=charts.find(c=>c.id===chartId),name=chart?.display?.focus;
+ const i=chart?.parameters.indexOf(name)??-1;
+ if(i<0||chart.display.series[i]?.hidden||!u.series[i+1]?.show)return;
+ const t=u.data?.[0],v=u.data?.[i+1],range=undoScale(u.scales.x),b=u.bbox;
+ if(!range||!t?.length||!v||!b.width||!b.height)return;
+ const scale=u.series[i+1].scale||'y',ctx=u.ctx,ratio=u.pxRatio||window.devicePixelRatio||1;
+ const first=Math.max(0,sampleTimeBound(t,range.min)-1),end=Math.min(t.length,sampleTimeBound(t,range.max,true)+1);
+ ctx.save();ctx.beginPath();ctx.rect(b.left,b.top,b.width,b.height);ctx.clip();
+ ctx.strokeStyle=chart.display.series[i].color;ctx.lineWidth=2*ratio;ctx.globalAlpha=1-lineAlphaPercent/100;ctx.lineJoin='round';
+ ctx.beginPath();let pen=false;
+ for(let j=first;j<end;j++){if(!isFiniteChartValue(v[j])){pen=false;continue;}const x=u.valToPos(t[j],'x',true),y=u.valToPos(v[j],scale,true);if(!Number.isFinite(x)||!Number.isFinite(y)){pen=false;continue;}if(pen)ctx.lineTo(x,y);else ctx.moveTo(x,y);pen=true;}
+ ctx.stroke();ctx.restore();
+}
 function chartDisplayOptions(chartId,display,width,height){
     return {
         width: Math.max(1,width),
@@ -2217,7 +2232,7 @@ function chartDisplayOptions(chartId,display,width,height){
         hooks: {
             setCursor:[u=>updateChartReadout(charts.find(c=>c.id===chartId),u)],
             drawClear: [u => drawChartAnnotations(u, chartId, true)],
-            draw: [u => drawChartAnnotations(u, chartId, false)],
+            draw: [u => {drawFocusedTrace(u,chartId);drawChartAnnotations(u, chartId, false);}],
             setScale: [(u, scaleKey) => {
                 if (scaleKey === 'x') { const chart=charts.find(c=>c.id===chartId); updateChartReadout(chart,u); scheduleChartRangeReload(chartId, u); queueStatisticsRefresh(chart); }
             }]
@@ -3059,6 +3074,7 @@ async function updateChartImpl(chartId, parameter) {
     if (!chart) return;
 
     try {
+        const existingRange=charts.filter(c=>c!==chart&&c.parameters.length).map(c=>undoScale(c.plot?.scales?.x)).find(Boolean)||(chart.parameters.length?undoScale(chart.plot?.scales?.x):null);
         if (!chart.parameters.includes(parameter) && chart.parameters.length < MAX_CHART_PARAMETERS) {
             chart.parameters.push(parameter);
             chart.display=WaveLabMultiChart.sanitize(chart.display,chart.parameters);
@@ -3067,36 +3083,26 @@ async function updateChartImpl(chartId, parameter) {
 
         updateChartTitle(chart);
 
-        // 전체 원본 샘플을 가져온다.
+        // Read only the active viewport when other populated charts already exist.
         const generation=channelCacheGeneration;
-        const data = await fetchBinaryChartData(parameter, -Infinity, Infinity);
-        if(generation!==channelCacheGeneration||!charts.includes(chart)||!chart.parameters.includes(parameter))return;
-
-        if (data.time && data.time.length > 0) {
-            const dataRange = {
-                min: data.firstTimestamp,
-                max: data.lastTimestamp
-            };
-            const initialScale = (await getGlobalChartRange(dataRange)) || dataRange;
-
-            chart.initialScale = initialScale;
-            chart.lastZoom = initialScale;
-            chart.rawDataByParameter.set(parameter, {
-                data: normalizeTimeSeries(data),
-                loadedRange: initialScale
-            });
-
-            // Update the chart with the full data
-            await updateChartData(chartId, chart.parameters, initialScale.min, initialScale.max);
-
-            setChartXRange(chart, initialScale);
-
-            console.log('Initial scale set with raw data:', {
-                chartId,
-                parameters: chart.parameters,
-                min: initialScale.min,
-                max: initialScale.max
-            });
+        if(existingRange){
+            chart.initialScale=await getGlobalChartRange()||existingRange;
+            if(generation!==channelCacheGeneration||!charts.includes(chart))return;
+            const active=charts.filter(c=>c!==chart&&c.parameters.length).map(c=>undoScale(c.plot?.scales?.x)).find(Boolean)||existingRange;
+            await updateChartData(chartId,chart.parameters,active.min,active.max,true);
+            if(generation===channelCacheGeneration&&charts.includes(chart))setChartXRange(chart,active);
+        }else{
+            const data=await fetchBinaryChartData(parameter,-Infinity,Infinity);
+            if(generation!==channelCacheGeneration||!charts.includes(chart)||!chart.parameters.includes(parameter))return;
+            const dataRange=datasetRange(data);
+            if(dataRange){
+                const initialScale=await getGlobalChartRange(dataRange)||dataRange;
+                if(generation!==channelCacheGeneration||!charts.includes(chart))return;
+                chart.initialScale=initialScale;chart.lastZoom=initialScale;
+                chart.rawDataByParameter.set(parameter,{data:normalizeTimeSeries(data),loadedRange:initialScale});
+                await updateChartData(chartId,chart.parameters,initialScale.min,initialScale.max,true);
+                setChartXRange(chart,initialScale);
+            }
         }
     } catch (error) {
         console.error('Error updating chart:', error);
@@ -6624,7 +6630,7 @@ function updateCursorValueBox(chart,u,valid,timestamp,footer){
   let value;
   if(sync){
    const loaded=chart.readoutSources?.get(n),cached=chart.rawDataByParameter?.get(n);
-   const source=loaded&&cached&&rangeContains(cached.loadedRange,{min:t,max:t})?cached.data:loaded;
+   const source=loaded&&cached&&cached.loadedRange&&t>=cached.loadedRange.min&&t<=cached.loadedRange.max?cached.data:loaded;
    value=formatChartNumber(chart,valueAtSyncTime(source,t,alignmentPolicy));
   }else value=footer?.querySelector('.readout-value[data-index="'+i+'"]')?.textContent||'—';
   rows.push(chartChannelLabel(n)+': '+value);
@@ -6780,7 +6786,7 @@ function buildChartExportModel(){
   for(const [i,name] of c.parameters.entries()){
    const d=c.display?.series[i];if(d?.hidden)continue;
    const axis=c.display?.mode==='dual'&&d?.axis==='right'?'right':'left',r=exportTrace(u.data[0],u.data[i+1]||[],x,limit);
-   series.push({name:isShowDescription?((window.configData||[]).find(r=>r.parameter_name===name)?.description||name):name,color:d?.color||baseSeriesColors[i%baseSeriesColors.length],axis,points:r.points,reduced:r.reduced});
+   series.push({parameter:name,normalized:c.display?.mode==='normalized',name:isShowDescription?((window.configData||[]).find(r=>r.parameter_name===name)?.description||name):name,color:d?.color||baseSeriesColors[i%baseSeriesColors.length],axis,points:r.points,reduced:r.reduced});
   }
   const left=validTimeRange(u.scales.y.min,u.scales.y.max)||{min:0,max:1},right=validTimeRange(u.scales.yRight?.min,u.scales.yRight?.max)||left;
   const logs=visibleTimeLogs(timeSegments,c,x.min,x.max,hideAllLogs).map(r=>({start:Number(r.start),end:Number(r.end),name:logLabel(r),color:safeSegmentColor(r.color)}));
@@ -6789,6 +6795,30 @@ function buildChartExportModel(){
  }
  const grid=chartGridSpec(ordered.length,chartLayoutMode);
  return {panels,cols:Math.max(1,Math.min(grid.cols,panels.length)),source:document.getElementById('status-file-name').textContent,created:new Date().toISOString(),reduced:panels.some(p=>p.series.some(s=>s.reduced))};
+}
+// Raw HTML embeds the original samples of each visible channel, not the
+// aligned uPlot matrix. Reject an oversized export rather than silently reduce it.
+async function buildRawChartExportModel(){
+ const model=buildChartExportModel(),generation=channelCacheGeneration;
+ const MAX_POINTS=5000000;let count=0;
+ const requests=new Map();
+ for(const panel of model.panels)for(const series of panel.series){
+  const key=JSON.stringify([series.parameter,panel.x.min,panel.x.max]);
+  let data=requests.get(key);
+  if(!data){data=await fetchBinaryChartData(series.parameter,panel.x.min,panel.x.max);requests.set(key,data);}
+  if(generation!==channelCacheGeneration)throw Error('Dataset changed during export');
+  if(!data?.time)throw Error('Raw samples unavailable for '+series.parameter);
+  const start=sampleTimeBound(data.time,panel.x.min),end=sampleTimeBound(data.time,panel.x.max,true);
+  count+=end-start;if(count>MAX_POINTS)throw Error('Raw HTML exceeds 5 million exported samples. Export a shorter interval or choose compact HTML.');
+  let lo=Infinity,hi=-Infinity;
+  if(series.normalized)for(let i=start;i<end;i++)if(isFiniteChartValue(data.value[i])){lo=Math.min(lo,data.value[i]);hi=Math.max(hi,data.value[i]);}
+  series.points=[];
+  for(let i=start;i<end;i++){const v=data.value[i];series.points.push([data.time[i],isFiniteChartValue(v)?(series.normalized?(hi>lo?100*(Number(v)-lo)/(hi-lo):50):Number(v)):null]);}
+  series.reduced=false;
+  // Retain original acquired values alongside the display transform for normalized plots.
+  if(series.normalized)series.rawValues=Array.from(data.value.slice(start,end),v=>isFiniteChartValue(v)?Number(v):null);
+ }
+ model.reduced=false;model.raw=true;model.sampleCount=count;return model;
 }
 // Self-contained vector renderer; reused unchanged inside the exported HTML.
 function chartExportSvg(panel,range=panel.x,id='p'){
@@ -6808,7 +6838,9 @@ function chartExportSvg(panel,range=panel.x,id='p'){
  if(panel.interval){const a=px(panel.interval.min),b=px(panel.interval.max);svg+='<rect x="'+n(a)+'" y="'+T+'" width="'+n(b-a)+'" height="'+(B-T)+'" fill="#1689a7" opacity=".09"/>';}
  for(const ref of panel.refs){if(!Number.isFinite(ref.value))continue;const y=py(ref.value,ref.axis==='right'?panel.right:panel.left);svg+='<path d="M'+L+' '+n(y)+'H'+(W-R)+'" fill="none" stroke="'+col(ref.color)+'" stroke-dasharray="5 3"/>'+text(W-R-4,n(y-4),ref.name,'text-anchor="end" font-size="10"');}
  for(const s of panel.series){let d='',pen=false,prev=null;const axis=s.axis==='right'?panel.right:panel.left;
-  for(const p of s.points){if(!Number.isFinite(p[1])){pen=false;prev=null;continue;}if(p[0]<range.min){prev=p;pen=false;continue;}if(p[0]>range.max){if(pen)d+='L'+n(px(p[0]))+' '+n(py(p[1],axis));break;}if(!pen&&prev&&prev[0]<range.min){d+='M'+n(px(prev[0]))+' '+n(py(prev[1],axis));pen=true;}d+=(pen?'L':'M')+n(px(p[0]))+' '+n(py(p[1],axis));pen=true;prev=p;}
+  const points=s.points;let lo=0,hi=points.length;while(lo<hi){const mid=(lo+hi)>>>1;if(points[mid][0]<range.min)lo=mid+1;else hi=mid;}const first=Math.max(0,lo-1);lo=first;hi=points.length;while(lo<hi){const mid=(lo+hi)>>>1;if(points[mid][0]<=range.max)lo=mid+1;else hi=mid;}const last=Math.min(points.length,lo+1);const stride=Math.max(1,Math.ceil((last-first)/5000));
+  const visible=[];if(stride===1){for(let j=first;j<last;j++)visible.push(points[j]);}else{for(let a=first;a<last;a+=stride){const b=Math.min(last,a+stride);let mn=-1,mx=-1,gap=-1;for(let j=a;j<b;j++){const v=points[j][1];if(!Number.isFinite(v)){if(gap<0)gap=j;continue;}if(mn<0||v<points[mn][1])mn=j;if(mx<0||v>points[mx][1])mx=j;}for(const j of [...new Set([a,mn,mx,gap,b-1])].filter(j=>j>=a).sort((x,y)=>x-y))visible.push(points[j]);}}
+  for(const p of visible){if(!Number.isFinite(p[1])){pen=false;prev=null;continue;}if(p[0]<range.min){prev=p;pen=false;continue;}if(p[0]>range.max){if(pen)d+='L'+n(px(p[0]))+' '+n(py(p[1],axis));break;}if(!pen&&prev&&prev[0]<range.min){d+='M'+n(px(prev[0]))+' '+n(py(prev[1],axis));pen=true;}d+=(pen?'L':'M')+n(px(p[0]))+' '+n(py(p[1],axis));pen=true;prev=p;}
   svg+='<path d="'+d+'" fill="none" stroke="'+col(s.color)+'" stroke-width="1.4" vector-effect="non-scaling-stroke"/>';
  }
  svg+='</g><rect x="'+L+'" y="'+T+'" width="'+plotW+'" height="'+(B-T)+'" fill="none" stroke="#9aafbd"/>'+text((L+W-R)/2,B+39,panel.irig===null?'Time (s)':'Source clock (HH:MM:SS.ss)','text-anchor="middle" font-size="11"');
@@ -6823,7 +6855,7 @@ function exportAllSvg(model){
 function exportStandaloneHtml(model){
  const json=JSON.stringify(model).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
  const render=chartExportSvg.toString();
- return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WaveLab · Chart Snapshot</title><style>body{font:14px system-ui;margin:16px;color:#233849;background:#eff4f8}header{display:flex;flex-wrap:wrap;gap:12px;align-items:center}button{padding:7px 12px;border:1px solid #a5bac9;border-radius:6px;background:white;cursor:pointer}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}.tile{min-width:0;background:white;border-radius:6px;overflow:hidden}.tile svg{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}.tile small{display:block;padding:6px 12px;color:#5c7283}</style><header><strong>WaveLab · Interactive chart snapshot</strong><button id="reset">Reset all zoom</button><span id="source"></span></header><p>Scroll over a chart to zoom the exported time range; drag to pan. The file is self-contained, uses the exported visible data only, and does not reconstruct omitted raw samples. Y scale remains as exported.</p><div id="grid"></div><script>const model='+json+';const render='+render+';document.getElementById("source").textContent=model.source+" · "+model.created+(model.reduced?" · display envelope":"");const states=model.panels.map(p=>({...p.x}));const grid=document.getElementById("grid");const nodes=model.panels.map((p,i)=>{const el=document.createElement("div");el.className="tile";grid.append(el);let drag=null;function draw(){el.innerHTML=render(p,states[i],"p"+i);const s=document.createElement("small");s.textContent="DB time: "+states[i].min.toFixed(6)+" – "+states[i].max.toFixed(6)+" s";el.append(s);}function zoom(a,b){const full=p.x.max-p.x.min,span=Math.min(full,Math.max(full/10000,b-a));a=Math.max(p.x.min,Math.min(p.x.max-span,a));states[i]={min:a,max:a+span};draw();}el.addEventListener("wheel",e=>{const svg=el.querySelector("svg");if(!svg||!svg.contains(e.target))return;e.preventDefault();const r=svg.getBoundingClientRect(),q=Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*700-78)/(700-78-(p.series.some(s=>s.axis==="right")?78:20)))),v=states[i],span=(v.max-v.min)*Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.002),center=v.min+(v.max-v.min)*q;zoom(center-span*q,center+span*(1-q));},{passive:false});el.addEventListener("pointerdown",e=>{if(e.button!==0||!el.querySelector("svg")?.contains(e.target))return;drag={x:e.clientX,a:states[i].min,b:states[i].max,width:el.querySelector("svg").getBoundingClientRect().width*(700-78-(p.series.some(s=>s.axis==="right")?78:20))/700};el.setPointerCapture(e.pointerId);});el.addEventListener("pointermove",e=>{if(!drag)return;const dt=(drag.x-e.clientX)/drag.width*(drag.b-drag.a);zoom(drag.a+dt,drag.b+dt);});el.addEventListener("pointerup",()=>drag=null);el.addEventListener("pointercancel",()=>drag=null);el.addEventListener("dblclick",()=>{states[i]={...p.x};draw();});draw();return draw;});document.getElementById("reset").onclick=()=>{model.panels.forEach((p,i)=>{states[i]={...p.x};nodes[i]();});};<\/script></html>';
+ return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WaveLab · Chart Snapshot</title><style>body{font:14px system-ui;margin:16px;color:#233849;background:#eff4f8}header{display:flex;flex-wrap:wrap;gap:12px;align-items:center}button{padding:7px 12px;border:1px solid #a5bac9;border-radius:6px;background:white;cursor:pointer}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}.tile{min-width:0;background:white;border-radius:6px;overflow:hidden}.tile svg{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}.tile small{display:block;padding:6px 12px;color:#5c7283}</style><header><strong>WaveLab · Interactive chart snapshot</strong><button id="reset">Reset all zoom</button><span id="source"></span></header><p>Scroll over a chart to zoom the exported time range; drag to pan. The file is self-contained and uses the exported interval only. Raw mode retains acquired samples and reveals detail when zoomed; compact mode cannot reconstruct omitted samples. Y scale remains as exported.</p><div id="grid"></div><script>const model='+json+';const render='+render+';document.getElementById("source").textContent=model.source+" · "+model.created+(model.raw?" · original samples: "+model.sampleCount.toLocaleString():model.reduced?" · display envelope":"");const states=model.panels.map(p=>({...p.x}));const grid=document.getElementById("grid");const nodes=model.panels.map((p,i)=>{const el=document.createElement("div");el.className="tile";grid.append(el);let drag=null;function draw(){el.innerHTML=render(p,states[i],"p"+i);const s=document.createElement("small");s.textContent="DB time: "+states[i].min.toFixed(6)+" – "+states[i].max.toFixed(6)+" s";el.append(s);}function zoom(a,b){const full=p.x.max-p.x.min,span=Math.min(full,Math.max(model.raw?Math.max(Number.EPSILON*Math.abs(p.x.max)*16,full/1000000000):full/10000,b-a));a=Math.max(p.x.min,Math.min(p.x.max-span,a));states[i]={min:a,max:a+span};draw();}el.addEventListener("wheel",e=>{const svg=el.querySelector("svg");if(!svg||!svg.contains(e.target))return;e.preventDefault();const r=svg.getBoundingClientRect(),q=Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*700-78)/(700-78-(p.series.some(s=>s.axis==="right")?78:20)))),v=states[i],span=(v.max-v.min)*Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.002),center=v.min+(v.max-v.min)*q;zoom(center-span*q,center+span*(1-q));},{passive:false});el.addEventListener("pointerdown",e=>{if(e.button!==0||!el.querySelector("svg")?.contains(e.target))return;drag={x:e.clientX,a:states[i].min,b:states[i].max,width:el.querySelector("svg").getBoundingClientRect().width*(700-78-(p.series.some(s=>s.axis==="right")?78:20))/700};el.setPointerCapture(e.pointerId);});el.addEventListener("pointermove",e=>{if(!drag)return;const dt=(drag.x-e.clientX)/drag.width*(drag.b-drag.a);zoom(drag.a+dt,drag.b+dt);});el.addEventListener("pointerup",()=>drag=null);el.addEventListener("pointercancel",()=>drag=null);el.addEventListener("dblclick",()=>{states[i]={...p.x};draw();});draw();return draw;});document.getElementById("reset").onclick=()=>{model.panels.forEach((p,i)=>{states[i]={...p.x};nodes[i]();});};<\/script></html>';
 }
 function downloadChartFile(content,type,extension){
  const blob=content instanceof Blob?content:new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='WaveLab_Charts_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+extension;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -6840,8 +6872,8 @@ async function captureFullPlotPng(){
 }
 function openChartExport(){
  if(!charts.some(c=>c.parameters.length)){showNotification('Plot channels before exporting','error');return;}
- const dlg=makeChartDialog('Export all charts'),note=document.createElement('p');note.textContent='All populated tiles, including offscreen scroll rows. PNG captures the chart area. SVG and standalone HTML use vector traces from the current rendered time range (bounded display data, not raw archive).';dlg.append(note);
- for(const [name,run] of [['PNG · full chart capture',captureFullPlotPng],['SVG · scalable vector',()=>downloadChartFile(exportAllSvg(buildChartExportModel()),'image/svg+xml','svg')],['HTML · offline zoom / pan',()=>downloadChartFile(exportStandaloneHtml(buildChartExportModel()),'text/html','html')]]){
+ const dlg=makeChartDialog('Export all charts'),note=document.createElement('p');note.textContent='All populated tiles, including offscreen scroll rows. PNG captures the chart area. SVG / compact HTML use bounded display traces. Raw HTML embeds original samples from the visible interval (up to 5 million samples, including repeated channels); it may be large.';dlg.append(note);
+ for(const [name,run] of [['PNG · full chart capture',captureFullPlotPng],['SVG · scalable vector',()=>downloadChartFile(exportAllSvg(buildChartExportModel()),'image/svg+xml','svg')],['HTML · offline zoom / pan',()=>downloadChartFile(exportStandaloneHtml(buildChartExportModel()),'text/html','html')],['HTML · raw samples / detailed zoom',async()=>downloadChartFile(exportStandaloneHtml(await buildRawChartExportModel()),'text/html','html')]]){
   const b=document.createElement('button');b.type='button';b.className='btn';b.style.cssText='display:block;width:100%;margin:8px 0;text-align:left;padding:12px';b.textContent=name;b.onclick=async()=>{b.disabled=true;try{await run();showNotification('Chart export requested');}catch(e){showNotification(e.message,'error');}finally{b.disabled=false;}};dlg.append(b);
  }
  dlg.showModal();

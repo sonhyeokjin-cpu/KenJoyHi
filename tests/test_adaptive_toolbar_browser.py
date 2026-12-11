@@ -21,18 +21,18 @@ def main():
                 assert page.locator('#'+ident+' + .toggle-slider').is_visible(),ident
             assert page.locator('.toolbar #minMaxBtn').count()==0
             assert page.locator('.wl-groups button').all_text_contents()==['Signal/Filter ▾','New Derived ▾','Flight Data ▾','View ▾']
-            assert page.locator('.wl-standalone button').all_text_contents()==['Workspace','Flight Review','AI 분석']
+            assert page.locator('.wl-standalone button').all_text_contents()==['Flight Review','Workspace','Code Plotting','AI 분석']
             for ident in ['addChartBtn','undo-action-btn','plot-capture-open']:
                 button=page.locator('.wl-direct #'+ident)
                 assert button.is_visible() and button.locator('svg').count()==1
                 assert button.get_attribute('aria-label')
-            for group,expected in [('signal',['Scatter','FFT','LPF','BPF','MA','RMS']),('derived',['Unit Conversion','New Derived (Python)','BIT Extractor']),('flight',['Test Log','Event Finder','Data Comparison','Diagnostics'])]:
+            for group,expected in [('signal',['Scatter','FFT','LPF','BPF','MA','RMS']),('derived',['Unit Conversion','New Derived (Python)','BIT Extractor','Rotor / Helicopter']),('flight',['Test Log','Event Finder','Data Comparison','Diagnostics'])]:
                 page.locator('#wl-group-'+group).click()
                 assert page.locator('.wl-command-menu .wl-menu-row strong').all_text_contents()==expected
                 page.keyboard.press('Escape')
             page.locator('#wl-group-view').click()
             assert page.locator('.wl-command-menu select').count()==2
-            assert page.locator('.wl-command-menu .wl-menu-row strong').all_text_contents()==['Export Charts']
+            assert page.locator('.wl-command-menu .wl-menu-row strong').all_text_contents()==['Flight Timeline']
             page.keyboard.press('Escape')
             page.keyboard.press('Control+k')
             page.get_by_label('Search commands').fill('로터')

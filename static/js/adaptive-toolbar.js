@@ -6,9 +6,9 @@ const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefi
 const control=(text,fn)=>{const b=node('button',text,'wl-command');b.type='button';b.onclick=fn;return b;};
 const groups={
  signal:['scatter','fft','lpf','bpf','ma','rms'],
- derived:['unit','derived','bit'],
+ derived:['unit','derived','bit','rotor'],
  flight:['setlog','event','compare','diagnostics'],
- view:['layout','alignment','export']
+ view:['layout','alignment','timeline']
 };
 const specs={
  add:['Add Chart','차트 추가','addChartBtn','Alt+1'],
@@ -41,7 +41,7 @@ const specs={
 };
 const titles={signal:'Signal/Filter',derived:'New Derived',flight:'Flight Data',view:'View'};
 const primary=['add','undo','capture'];
-const standalone=['workspace','review','ai'];
+const standalone=['review','workspace','code','ai'];
 let toolbar,strip,menu,palette,search,list,anchor=null,activeGroup='',timeline,timelineShown=false,resizeFrame=0,timelinePage=0;
 const current=id=>$(specs[id]?.[2]);
 function enabled(id){const target=current(id);if(id==='timeline')return document.querySelector('[data-tab=plot]')?.classList.contains('active');return !!target&&!target.disabled&&!(['lpf','bpf','ma','rms'].includes(id)&&!document.querySelector('[data-filter='+id+']'));}

@@ -3409,3 +3409,26 @@ th {
 .sidebar .wl-readout-toggles .toggle-switch{flex:0 0 30px;width:30px}
 .sidebar .wl-readout-toggles .toggle-label{font-size:11px;line-height:1.3}
 .sidebar .wl-readout-toggles .toggle-switch input:disabled+.toggle-slider{opacity:.45;cursor:not-allowed}
+
+/* Consistent compact sidebar rows and shared switch columns. */
+.sidebar .toggle-controls{display:flex;flex-direction:column;gap:5px;padding:9px}
+.sidebar .toggle-controls>.toggle-item,.sidebar .toggle-controls>.time-toggle-row{margin:0;min-height:22px;align-items:center}
+.sidebar .toggle-controls>.time-toggle-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:6px}
+.sidebar .toggle-controls>.time-toggle-row:has(.log-display-controls){display:flex;flex-wrap:wrap}
+.sidebar .toggle-controls .toggle-item{gap:5px;min-height:22px;margin:0;align-items:center}
+.sidebar .toggle-controls .toggle-switch{width:34px;flex:0 0 34px;height:18px}
+.sidebar .toggle-controls .toggle-label{font-size:11px;line-height:1.3;margin:0;white-space:nowrap}
+.sidebar .toggle-controls .log-display-controls{flex:0 0 auto;gap:5px}
+.sidebar #plot-parameter-library{font:500 12px/1.4 'Segoe UI','Malgun Gothic',sans-serif;text-align:left;justify-content:flex-start;display:flex;align-items:center;padding:7px 10px;min-height:30px;letter-spacing:normal}
+.sidebar .upload-container>#upload-btn,.sidebar .upload-container>#save-db-btn,.sidebar .upload-container>#workspace-library-side,.sidebar .upload-container>#ai-setup-btn{text-align:left;justify-content:flex-start}
+.chart-container .chart-title{pointer-events:auto;cursor:text}
+#derived-panel{background:#f7f9fb;color:#263b4e;border-left:1px solid #c9d5df;box-shadow:-8px 0 24px #16334c1a;font:12px/1.45 'Segoe UI','Malgun Gothic',sans-serif}
+#derived-panel .derived-panel-header{background:#edf2f7;color:#263b4e;border-bottom:1px solid #d4dfe7;padding:12px 14px}
+#derived-panel .derived-panel-title{font:600 14px/1.4 'Segoe UI','Malgun Gothic',sans-serif;color:#263b4e}
+#derived-panel .derived-panel-content{padding:12px;gap:10px}
+#derived-panel .parameter-name-input input{font:12px/1.4 'Segoe UI','Malgun Gothic',sans-serif;border:1px solid #c5d3df;background:white;color:#263b4e;border-radius:5px;padding:8px 10px}
+#derived-panel .monaco-editor-container,#derived-panel .code-editor-fallback{border:1px solid #c5d3df;border-radius:6px;overflow:hidden}
+#derived-panel .derived-panel-footer{background:#edf2f7;border-top:1px solid #d4dfe7;padding:10px 12px;gap:6px}
+#derived-panel .derived-panel-footer .btn{font:600 12px/1.4 'Segoe UI','Malgun Gothic',sans-serif;border:1px solid #c3d1dc;border-radius:5px;background:#fff;color:#385368;padding:7px 9px}
+#derived-panel .derived-panel-footer .btn.primary{background:#e2edf3;color:#234b60;border-color:#a4bfce}
+#derived-panel .help-button,#derived-panel .close-btn{color:#45667d}
