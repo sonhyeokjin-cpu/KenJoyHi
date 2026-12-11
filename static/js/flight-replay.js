@@ -492,8 +492,8 @@ function drawReplayLogs(ctx,view,w,h,project,settings){
  ctx.restore();
 }
 function render(canvas,view,scene,d,i,follow,zoom,settings={}){
- const rect=canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;
- const ratio=Math.min(canvas.ownerDocument.defaultView?.devicePixelRatio||1,2),w=rect.width,h=rect.height;
+ const rect=settings.recordingSize||canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;
+ const ratio=settings.recordingSize?settings.recordingSize.ratio:Math.min(canvas.ownerDocument.defaultView?.devicePixelRatio||1,2),w=rect.width,h=rect.height;
  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
  ctx.fillStyle='#182f40';ctx.fillRect(0,0,w,h);if(!scene){ctx.fillStyle='#b0c9d6';ctx.font='13px Segoe UI';ctx.textAlign='center';ctx.fillText('채널을 연결하고 데이터를 불러오세요.',w/2,h/2);canvas.dataset.ghostCount='0';canvas.dataset.ghostShapeCount='0';canvas.dataset.ghostMode='';canvas.dataset.terrainStep='';canvas.dataset.terrainStyle='';canvas.dataset.terrainCells='0';canvas.dataset.terrainDetailStep='';canvas.dataset.terrainDetailCells='0';canvas.dataset.aircraftPixels='0';canvas.dataset.cameraMode='';return;}
@@ -716,6 +716,29 @@ for(const [key,label,...units] of fields){
  const m=document.createElement('div');m.className='wr-metric';const t=document.createElement('small');const shortLabels={lat:'Lat (raw)',lon:'Lon (raw)',roll:'Roll / Bank',yaw:'Heading',baro:'Baro Alt',radar:'Radar Alt',speed:'Speed',rpm:'Rotor RPM',aoa:'AOA · α',aos:'AOS · β'};t.textContent=shortLabels[key]||label;t.title=['lat','lon'].includes(key)?label+' (raw)':label;const value=document.createElement('span');value.id='wr-value-'+key;value.textContent='—';m.append(t,value);$('wr-metrics').append(m);
 }
 const list=document.createElement('datalist');list.id='wr-channels';dialog.append(list);
+const metricEditor=document.createElement('details');metricEditor.className='wr-custom-metrics';
+metricEditor.innerHTML='<summary>Additional display parameters</summary><div class="wr-custom-list"></div><button type="button" class="wr-metric-add">+ Add parameter</button><small>Choose DB channels · raw engineering units · reload current range to apply.</small>';
+$('wr-mapping').after(metricEditor);
+const extraMetrics=new Map();
+function addReplayMetric(saved={}){
+ if(extraMetrics.size>=8||mappingLocked)return;
+ const key=Array.from({length:8},(_,i)=>'metric_'+(i+1)).find(k=>!extraMetrics.has(k));
+ const row=document.createElement('div');row.className='wr-custom-row';
+ const input=document.createElement('input');input.type='text';input.placeholder='DB parameter';input.setAttribute('aria-label','Additional display parameter');input.value=saved.name||'';
+ const label=document.createElement('input');label.placeholder='Display label (optional)';label.setAttribute('aria-label','Metric label');label.value=saved.label||'';
+ const unit=document.createElement('input');unit.placeholder='Unit';unit.setAttribute('aria-label','Metric unit');unit.value=saved.unit||'';
+ const del=document.createElement('button');del.type='button';del.textContent='×';del.title='Remove parameter';del.setAttribute('aria-label','Remove metric');
+ row.append(input,label,unit,del);metricEditor.querySelector('.wr-custom-list').append(row);
+ const tile=document.createElement('div');tile.className='wr-metric wr-extra-metric';const title=document.createElement('small'),value=document.createElement('span');value.textContent='—';tile.append(title,value);$('wr-metrics').append(tile);
+ const item={input,label,unit,del,row,tile,title,value};extraMetrics.set(key,item);setupPicker(input);
+ const update=()=>{title.textContent=label.value||input.value||'Additional metric';title.title=title.textContent;};
+ input.addEventListener('change',()=>{update();mappingChanged();});
+ input.addEventListener('input',()=>{update();mappingChanged();});
+ label.addEventListener('input',()=>{update();saveMapping();draw();});unit.addEventListener('input',()=>{saveMapping();draw();});
+ del.onclick=()=>{if(mappingLocked)return;extraMetrics.delete(key);row.remove();tile.remove();mappingChanged();};
+ update();
+}
+metricEditor.querySelector('.wr-metric-add').onclick=()=>addReplayMetric();
 // A bounded searchable picker ensures descriptions are visible even in browsers
 // that render native datalist labels inconsistently. Values always remain exact codes.
 const picker=document.createElement('div');picker.className='wr-channel-picker';picker.hidden=true;picker.setAttribute('role','listbox');dialog.append(picker);
@@ -756,10 +779,11 @@ function setupPicker(input){
 picker.id='wr-channel-picker';for(const [key] of fields)setupPicker($('wr-'+key));setupPicker($('wr-color-channel'));
 dialog.addEventListener('scroll',()=>{if(pickerInput)positionPicker();},true);
 
+for(const saved of Array.isArray(remembered.extraMetrics)?remembered.extraMetrics.slice(0,8):[])addReplayMetric(saved);
 $('wr-alt').value='auto';
 $('wr-alt').addEventListener('change',mappingChanged);
 function saveMapping(){
- const settings={channels:Object.fromEntries(fields.map(([k])=>[k,{name:$('wr-'+k).value,unit:$('wr-unit-'+k).value}])),altitude_source:$('wr-alt').value};
+ const settings={channels:Object.fromEntries(fields.map(([k])=>[k,{name:$('wr-'+k).value,unit:$('wr-unit-'+k).value}])),altitude_source:$('wr-alt').value,extraMetrics:[...extraMetrics.values()].map(m=>({name:m.input.value,label:m.label.value,unit:m.unit.value}))};
  remembered=settings;try{root.localStorage.setItem(storageKey,JSON.stringify(settings));}catch{}
 }
 function refreshMatches(){
@@ -775,6 +799,7 @@ function mappingChanged(){
  if(data){clear();setStatus('채널 설정이 변경되었습니다. 현재 구간을 다시 불러오세요.');}
 }
 function lockMapping(locked){if(locked)closePicker();
+ for(const m of extraMetrics.values())for(const el of [m.input,m.label,m.unit,m.del])el.disabled=locked;metricEditor.querySelector('.wr-metric-add').disabled=locked;
  mappingLocked=locked;$('wr-color-channel').disabled=locked;$('wr-color-mode').disabled=locked;refreshColorControls();
  for(const [key] of fields){$('wr-'+key).disabled=locked;$('wr-unit-'+key).disabled=locked;}
  for(const id of ['wr-alt','wr-datum','wr-gap'])$(id).disabled=locked;
@@ -854,30 +879,42 @@ $('wr-imagery-datum').onchange=()=>{rebuildScene();draw();};
 function refreshReplayLogs(){replayLogs=replayLogAnchors(typeof timeSegments!=='undefined'?timeSegments:[],data,scene);}
 document.addEventListener('wavelab-logs-changed',()=>{refreshReplayLogs();if(dialog.open)draw();});
 $('wr-show-logs').onchange=draw;
-// Composite actual visible canvases into a bounded 720p stream; never capture desktop or other applications.
+// Render the selected views directly at recording resolution, with a dedicated telemetry strip.
+const videoViews=new WeakMap();
+function renderReplayView(canvas,...args){videoViews.set(canvas,args);render(canvas,...args);}
 function composeVideo(r){
- const ctx=r.canvas.getContext('2d'),w=r.canvas.width,h=r.canvas.height;ctx.fillStyle='#102536';ctx.fillRect(0,0,w,h);
+ const ctx=r.canvas.getContext('2d'),w=r.canvas.width,h=r.canvas.height,k=w/1920;
+ ctx.fillStyle='#102536';ctx.fillRect(0,0,w,h);
  const views=[...$('wr-grid').querySelectorAll('.wr-view')].filter(v=>!v.hidden),grid=$('wr-grid').getBoundingClientRect();
- const scale=Math.min(w/Math.max(1,grid.width),(h-58)/Math.max(1,grid.height)),ox=(w-grid.width*scale)/2,oy=39+(h-58-grid.height*scale)/2;
- ctx.font='600 17px Segoe UI';ctx.fillStyle='#e1eff7';ctx.fillText('WaveLab · Flight Replay  |  '+$('wr-time').textContent,16,24);
- ctx.font='12px Segoe UI';
- for(const v of views){const c=v.querySelector('canvas'),b=c.getBoundingClientRect(),x=ox+(b.left-grid.left)*scale,y=oy+(b.top-grid.top)*scale,dw=b.width*scale,dh=b.height*scale;if(dw<1||dh<1)continue;ctx.drawImage(c,x,y,dw,dh);ctx.fillStyle='#e5eff5';ctx.fillText(v.dataset.camera.toUpperCase(),x+8,y+16);}
- ctx.fillStyle='#d3e4ee';ctx.font='12px Segoe UI';const text=['gps','baro','radar','speed','roll','pitch','yaw'].map(k=>k.toUpperCase()+' '+$('wr-value-'+k).textContent).join('  |  ');ctx.fillText(text,16,h-12,w-32);
+ const metrics=$('wr-metrics').hidden?[]:[...$('wr-metrics').querySelectorAll('.wr-metric')].map(m=>({label:m.querySelector('small')?.textContent||'',value:m.querySelector('span')?.textContent||'—'}));
+ const cols=6,rows=Math.ceil(metrics.length/cols),top=(48+rows*43)*k,pad=14*k,bottom=12*k;
+ ctx.fillStyle='#e1eff7';ctx.font='600 '+22*k+'px Segoe UI';ctx.fillText('WaveLab · Flight Replay',pad,28*k);
+ ctx.font='500 '+18*k+'px Segoe UI';ctx.textAlign='right';ctx.fillText($('wr-time').textContent,w-pad,28*k);ctx.textAlign='left';
+ const cw=(w-2*pad)/cols;
+ for(const [i,m] of metrics.entries()){const x=pad+(i%cols)*cw,y=(40+Math.floor(i/cols)*43)*k;ctx.fillStyle='#1c394b';ctx.fillRect(x,y,cw-5*k,39*k);ctx.fillStyle='#a8c3d3';ctx.font=12*k+'px Segoe UI';ctx.fillText(m.label,x+7*k,y+13*k,cw-18*k);ctx.fillStyle='#f2f7fa';ctx.font='600 '+18*k+'px Consolas';ctx.fillText(m.value,x+7*k,y+31*k,cw-18*k);}
+ const scale=Math.min((w-2*pad)/Math.max(1,grid.width),(h-top-bottom)/Math.max(1,grid.height)),ox=(w-grid.width*scale)/2,oy=top+(h-top-bottom-grid.height*scale)/2;
+ ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ for(const v of views){const c=v.querySelector('canvas'),b=c.getBoundingClientRect(),x=ox+(b.left-grid.left)*scale,y=oy+(b.top-grid.top)*scale,dw=b.width*scale,dh=b.height*scale,args=videoViews.get(c);if(dw<1||dh<1||!args)continue;
+  let off=r.views.get(c);if(!off){off=dialog.ownerDocument.createElement('canvas');r.views.set(c,off);}
+  const settings={...args[args.length-1],recordingSize:{width:b.width,height:b.height,ratio:scale}};render(off,...args.slice(0,-1),settings);ctx.drawImage(off,x,y,dw,dh);
+  ctx.fillStyle='#e5eff5';ctx.font='600 '+13*k+'px Segoe UI';ctx.fillText(v.dataset.camera.toUpperCase(),x+8*k,y+18*k);
+ }
 }
-function finishRecording(){const r=recording;if(!r)return;recording=null;if(r.rec.state!=='inactive')r.rec.stop();$('wr-record').textContent='● Save video';}
+function finishRecording(){const r=recording;if(!r)return;recording=null;if(r.rec.state!=='inactive')r.rec.stop();$('wr-record').textContent='● Save video';$('wr-record-quality').disabled=false;}
+const qualitySelect=document.createElement('select');qualitySelect.id='wr-record-quality';qualitySelect.setAttribute('aria-label','Video quality');qualitySelect.title='1080p / 12 Mbps or 4K / 32 Mbps, 30 fps target. Actual frame rate and bitrate depend on browser and hardware.';qualitySelect.innerHTML='<option value="hd">1080p HD</option><option value="4k">4K UHD</option>';$('wr-record').before(qualitySelect);
 $('wr-record').onclick=()=>{
  if(recording){finishRecording();return;}
  if(!data||typeof MediaRecorder==='undefined'||!HTMLCanvasElement.prototype.captureStream){setStatus('이 브라우저는 영상 저장을 지원하지 않습니다. Edge / Chrome을 사용하세요.');return;}
  if(elapsed>=data.range[1]-data.range[0]){elapsed=0;draw();}
- const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;let stream,rec;
- try{stream=canvas.captureStream(24);const mime=['video/mp4;codecs=avc1.42001f','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));if(!mime)throw Error('지원되는 MP4/WebM 인코더가 없습니다.');rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:1800000});}
+ const quality=$('wr-record-quality').value,uhd=quality==='4k',canvas=dialog.ownerDocument.createElement('canvas');canvas.width=uhd?3840:1920;canvas.height=uhd?2160:1080;let stream,rec;
+ try{stream=canvas.captureStream(30);const mime=['video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));if(!mime)throw Error('지원되는 MP4/WebM 인코더가 없습니다.');rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:uhd?32000000:12000000});}
  catch(e){stream?.getTracks().forEach(t=>t.stop());setStatus(e.message);return;}
- const r={canvas,rec,stream,chunks:[],bytes:0,start:performance.now(),error:false};recording=r;
- rec.ondataavailable=e=>{if(e.data.size){r.chunks.push(e.data);r.bytes+=e.data.size;}if(r.bytes>=256*1024**2&&recording===r){finishRecording();setStatus('영상 메모리 한도 · 현재까지 저장');}};
+ const r={canvas,rec,stream,views:new WeakMap(),chunks:[],bytes:0,start:performance.now(),error:false};recording=r;
+ rec.ondataavailable=e=>{if(e.data.size){r.chunks.push(e.data);r.bytes+=e.data.size;}if(r.bytes>=512*1024**2&&recording===r){finishRecording();setStatus('영상 메모리 한도 · 현재까지 저장');}};
  rec.onerror=e=>{r.error=true;if(recording===r)finishRecording();setStatus(e.error?.message||'영상 인코딩 실패');};
  rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(r.error||!r.bytes){if(!r.error)setStatus('저장된 영상 프레임이 없습니다.');return;}const type=rec.mimeType||'video/webm',blob=new Blob(r.chunks,{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='WaveLab_Replay_'+new Date().toISOString().replace(/[:.]/g,'-')+(type.includes('mp4')?'.mp4':'.webm');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);setStatus('영상 다운로드 · '+(blob.size/1048576).toFixed(1)+' MiB · '+type.split(';')[0]);};
- try{composeVideo(r);rec.start(1000);$('wr-record').textContent='■ Stop / Save';if(!playing)$('wr-play').click();}
- catch(e){recording=null;stream.getTracks().forEach(t=>t.stop());$('wr-record').textContent='● Save video';setStatus(e.message);}
+ try{composeVideo(r);rec.start(1000);$('wr-record-quality').disabled=true;$('wr-record').textContent='■ Stop / Save';if(!playing)$('wr-play').click();}
+ catch(e){recording=null;stream.getTracks().forEach(t=>t.stop());$('wr-record').textContent='● Save video';$('wr-record-quality').disabled=false;setStatus(e.message);}
 };
 function replayClock(seconds){const irig=typeof formatLogTime==='function'&&typeof sourceClockStart!=='undefined'?formatLogTime(seconds,true,sourceClockStart):'IRIG unavailable';return seconds.toFixed(3)+' s · '+irig;}
 function draw(){
@@ -886,6 +923,7 @@ function draw(){
   const val=v?.[key]?.[i],unit=['lat','lon','roll','pitch','yaw','aoa','aos'].includes(key)?'deg':key==='speed'?'m/s':key==='rpm'?'%':'m';
   const metric=$('wr-value-'+key),display=Number.isFinite(val)?val.toFixed(['lat','lon'].includes(key)?6:2)+' '+unit:'—';metric.textContent=display;metric.title=display;
  }
+ for(const [key,m] of extraMetrics){const val=v?.[key]?.[i];m.value.textContent=Number.isFinite(val)?Number(val.toPrecision(7)).toString()+(m.unit.value?' '+m.unit.value:''):'—';m.value.title=m.value.textContent;}
  const rpm=rpmStyle(v?.rpm?.[i]),color=refreshColorControls(),style=aircraftColorStyle(color.mode,model.kind,v,i,color);
  $('wr-value-rpm').dataset.rpmState=rpm.state;$('wr-rpm-legend').hidden=color.mode!=='rpm'||model.kind==='fixed'||!data?.values?.rpm;
  const readout=$('wr-color-current'),value=color.mode==='custom'&&color.loaded?v?.color?.[i]:null;
@@ -911,9 +949,9 @@ function draw(){
  gpsNote.classList.toggle('wr-warn',gpsEnabled&&(!gpsValid||!!(sm&&!sm.radius)));
  const fullPath=$('wr-full-path').getAttribute('aria-pressed')==='true',logs=$('wr-show-logs').checked&&data?replayLogState(replayLogs,data.range[0]+elapsed,rate,fullPath):null;
  logDrawKey=logs?logs.signs.length+':'+logs.cards.map(l=>l.time+':'+l.id).join('|'):'';
- for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)render(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,fullPath:$('wr-full-path').getAttribute('aria-pressed')==='true',ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:$('wr-aircraft').value,orbit,wireOnly:$('wr-wire').checked,painted:$('wr-surface').value==='painted',opacity:$('wr-opacity').valueAsNumber,terrainStyle:$('wr-terrain-style').value,imagery,tileSource,mapOpacity:Number($('wr-imagery-opacity').value)/100,logs,singleView:viewMode!=='all',colorStyle:style,colorMode:color.mode,estimate,sideMode:$('wr-full-path').getAttribute('aria-pressed')==='true'?'world':sideMode,airVector});
+ for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)renderReplayView(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,fullPath:$('wr-full-path').getAttribute('aria-pressed')==='true',ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:$('wr-aircraft').value,orbit,wireOnly:$('wr-wire').checked,painted:$('wr-surface').value==='painted',opacity:$('wr-opacity').valueAsNumber,terrainStyle:$('wr-terrain-style').value,imagery,tileSource,mapOpacity:Number($('wr-imagery-opacity').value)/100,logs,singleView:viewMode!=='all',colorStyle:style,colorMode:color.mode,estimate,sideMode:$('wr-full-path').getAttribute('aria-pressed')==='true'?'world':sideMode,airVector});
 }
-function tick(){if(!playing||!data||!dialog.open)return;const now=performance.now();const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;publishReplayTime();const state=$('wr-show-logs').checked?replayLogState(replayLogs,data.range[0]+elapsed,rate,$('wr-full-path').getAttribute('aria-pressed')==='true'):null,key=state?state.signs.length+':'+state.cards.map(l=>l.time+':'+l.id).join('|'):'';if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0]||key!==logDrawKey)draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=replayClock(data.range[0]+elapsed);}if(recording){try{if(!recording.lastFrame||now-recording.lastFrame>=1000/24){composeVideo(recording);recording.lastFrame=now;}}catch(e){recording.error=true;finishRecording();setStatus(e.message);}if(recording&&now-recording.start>30*60*1000){finishRecording();setStatus('30분 영상 저장 한도 · 현재까지 저장');}}if(elapsed>=data.range[1]-data.range[0])stop();else raf=(dialog.ownerDocument.defaultView||root).requestAnimationFrame(tick);}
+function tick(){if(!playing||!data||!dialog.open)return;const now=performance.now();const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;publishReplayTime();const state=$('wr-show-logs').checked?replayLogState(replayLogs,data.range[0]+elapsed,rate,$('wr-full-path').getAttribute('aria-pressed')==='true'):null,key=state?state.signs.length+':'+state.cards.map(l=>l.time+':'+l.id).join('|'):'';if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0]||key!==logDrawKey)draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=replayClock(data.range[0]+elapsed);}if(recording){try{if(!recording.lastFrame||now-recording.lastFrame>=1000/30){composeVideo(recording);recording.lastFrame=now;}}catch(e){recording.error=true;finishRecording();setStatus(e.message);}if(recording&&now-recording.start>30*60*1000){finishRecording();setStatus('30분 영상 저장 한도 · 현재까지 저장');}}if(elapsed>=data.range[1]-data.range[0])stop();else raf=(dialog.ownerDocument.defaultView||root).requestAnimationFrame(tick);}
 function clear(){stop();if(typeof setReplayPlayhead==='function')setReplayPlayhead(null);++demRequest;activeDEM=null;demLoading=false;delete $('wr-dem-note').dataset.error;loadedColorName='';data=null;scene=null;replayLogs=[];elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
 function currentRange(){if(typeof currentTimeLogRange==='function'&&typeof charts!=='undefined')return currentTimeLogRange(charts,(typeof selectedCharts!=='undefined'&&selectedCharts.length===1)?selectedCharts[0]:typeof selectedChart!=='undefined'?(selectedChart?.id??selectedChart):null,typeof globalChartRange!=='undefined'?globalChartRange:null);return null;}
 function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간: '+replayClock(range.min)+' ~ '+replayClock(range.max):'차트에 파라미터를 표시한 후 구간을 선택하세요.';}
@@ -925,6 +963,7 @@ launch.onclick=async()=>{
 $('wr-load').onclick=async()=>{
  if(!range||!channelSet)return;clear();saveMapping();refreshMatches();
  const mapping={},missing=[],skipped=[],mode=$('wr-alt').value;
+ for(const [key,m] of extraMetrics){const name=m.input.value;if(channelSet.has(name))mapping[key]={name,unit:'raw'};else if(name)skipped.push(name);}
  for(const [key,label] of fields){
   const name=$('wr-'+key).value,needed=required.includes(key)||key===mode;
   if(!name||!channelSet.has(name)){if(needed)missing.push(label);else if(name)skipped.push(label);continue;}

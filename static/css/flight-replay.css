@@ -190,3 +190,14 @@
 #wl-replay .wr-asset-panel{background:white;border:1px solid #d0dce6;border-radius:8px;padding:6px 8px;color:#34536a;font-size:11px}#wl-replay .wr-asset-panel summary{cursor:pointer;font-weight:600}#wl-replay .wr-asset-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin-top:8px;min-width:0}#wl-replay .wr-asset-grid strong,#wl-replay .wr-asset-grid small{grid-column:1/-1;overflow-wrap:anywhere}#wl-replay .wr-asset-grid label{display:flex;flex-direction:column;gap:3px;min-width:0}#wl-replay .wr-asset-grid input,#wl-replay .wr-asset-grid select{min-width:0;width:100%;box-sizing:border-box;font-size:11px}#wl-replay .wr-asset-grid input[type=file]{grid-column:auto;max-width:100%}
 
 #wl-replay .wr-opacity-bar{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto auto;align-items:center;gap:6px 10px}#wl-replay .wr-opacity-bar label:first-child{grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0;white-space:normal}#wl-replay #wr-surface{width:auto;min-width:0;max-width:100%;flex:1}#wl-replay #wr-opacity{width:100%;min-width:0;box-sizing:border-box}#wl-replay #wr-opacity-note{grid-column:1/-1}
+
+#wl-replay .wr-custom-metrics{margin:8px 0;border:1px solid #ccd9e3;border-radius:6px;background:#f7f9fb;padding:7px}
+#wl-replay .wr-custom-metrics summary{font:600 11px/1.4 'Segoe UI','Malgun Gothic',sans-serif;cursor:pointer;color:#3c596c}
+#wl-replay .wr-custom-list{display:grid;gap:5px;margin:7px 0}
+#wl-replay .wr-custom-row{display:grid;grid-template-columns:minmax(0,1fr) 48px 24px;gap:4px}
+#wl-replay .wr-custom-row input:first-child{grid-column:1/-1}
+#wl-replay .wr-custom-row input{min-width:0;width:100%;font:11px 'Segoe UI',sans-serif;padding:5px;border:1px solid #c7d5df;border-radius:4px}
+#wl-replay .wr-custom-row button{padding:3px}
+#wl-replay .wr-custom-metrics small{display:block;font-size:10px;color:#5c7587;margin-top:5px}
+#wl-replay .wr-extra-metric{border-color:#a7c4d4;background:#f5fafc}
+#wl-replay #wr-record-quality{font:11px 'Segoe UI',sans-serif;padding:4px;border:1px solid #b7c7d6;border-radius:5px;background:white;color:#203349}

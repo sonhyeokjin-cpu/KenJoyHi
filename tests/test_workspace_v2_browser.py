@@ -90,6 +90,15 @@ def main():
                 standalone.mouse.wheel(0,-200)
                 standalone.wait_for_function("document.querySelector('.tile small').textContent!=="+repr(before))
                 standalone.close()
+            # Original acquisition samples, including an unaligned time, are embedded.
+            page.evaluate("""() => {
+                setChartXRange(charts[0],{min:0,max:10});window.savedBinaryFetch=fetchBinaryChartData;
+                fetchBinaryChartData=async(name,start,end)=>({time:Float64Array.from([0,0.012345,1,2,5,10]),value:Float64Array.from([1,9,2,3,4,5])});
+            }""")
+            raw=page.evaluate("buildRawChartExportModel()")
+            assert raw['raw'] and raw['sampleCount']==12
+            assert raw['panels'][0]['series'][0]['points'][1]==[0.012345,9]
+            page.evaluate("fetchBinaryChartData=window.savedBinaryFetch")
             assert not errors,errors
             browser.close()
     finally:server.shutdown()

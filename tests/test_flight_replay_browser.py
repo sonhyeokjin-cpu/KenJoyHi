@@ -34,6 +34,7 @@ def main():
                 if 'color' in body['channels']:values['color']=[-10,25,None,75,120]
                 if 'aoa' in body['channels']:values['aoa']=[5,5,None,7,8]
                 if 'aos' in body['channels']:values['aos']=[-2,0,None,2,3]
+                if 'metric_1' in body['channels']:values['metric_1']=[10,20,None,30,40]
                 return route.fulfill(json=dict(time=t,values=values,valid=[True,True,False,True,True],
                     frame_rate=1,altitude_source=('gps' if 'gps' in body['channels'] and body['altitude_source']=='auto' else 'baro'),range=[2,6],coverage=.8))
             page.route('**/api/flight-replay/**',mock)
@@ -48,8 +49,7 @@ def main():
                 selectedChart=c.id;selectedCharts=[c.id];sourceClockStart=86398.5;
             }""")
             page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6")
-            page.locator('#wl-group-more').click()
-            page.locator('.wl-command-menu').get_by_role('button',name='Flight Replay',exact=False).first.click()
+            page.locator('[data-tab=replay]').click()
             page.wait_for_function("!document.getElementById('wr-load').disabled")
             assert page.locator('#wr-ghost-interval').input_value()=='0.2'
             assert page.locator('#wr-ghost-duration').input_value()=='3'
@@ -65,9 +65,18 @@ def main():
             page.locator('#wr-aoa').fill('AOA-TEST')
             page.locator('#wr-aos').fill('AOS-TEST')
             page.locator('#wr-unit-speed').select_option('m/s')
+            page.locator('.wr-custom-metrics summary').click()
+            page.locator('.wr-metric-add').click()
+            page.get_by_role('combobox',name='Additional display parameter').fill('TEST-COLOR')
+            page.get_by_label('Metric label',exact=True).fill('Torque')
+            page.get_by_label('Metric unit',exact=True).fill('Nm')
+            page.locator('.wr-custom-metrics summary').click()
             page.locator('#wr-load').click()
             page.wait_for_function("!document.getElementById('wr-play').disabled")
             assert len(requests)==1
+            assert requests[0]['channels']['metric_1']=={'name':'TEST-COLOR','unit':'raw'}
+            assert page.locator('.wr-extra-metric').inner_text()=='Torque\n10 Nm'
+            assert page.locator('#wr-record-quality option').all_text_contents()==['1080p HD','4K UHD']
             assert page.locator('#wr-grid canvas:visible').count()==3
             quarter=page.locator('[data-camera=quarter] canvas')
             assert quarter.get_attribute('data-camera-mode')=='perspective-follow'
