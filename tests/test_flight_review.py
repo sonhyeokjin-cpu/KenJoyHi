@@ -122,7 +122,13 @@ class FlightReview(unittest.TestCase):
             self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],prefix='HOVER-',confirmed=True)).status_code,200)
             self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],prefix=' ',confirmed=True)).status_code,400)
             with closing(sqlite3.connect(path)) as conn:
-                self.assertEqual(conn.execute('SELECT name FROM time_segments ORDER BY id').fetchall(),[('HOVER-001',),('HOVER-002',)])
+                self.assertEqual(conn.execute('SELECT name FROM time_segments ORDER BY id').fetchall(),[('HOVER1',),('HOVER2',)])
+            with closing(sqlite3.connect(path)) as conn,conn:
+                conn.execute("UPDATE time_segments SET name='HOVER-009' WHERE name='HOVER2'")
+            self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],prefix='hover',confirmed=True)).status_code,200)
+            self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],prefix='Climb',confirmed=True)).status_code,200)
+            with closing(sqlite3.connect(path)) as conn:
+                self.assertEqual(conn.execute('SELECT name FROM time_segments ORDER BY id').fetchall(),[('HOVER1',),('HOVER-009',),('hover10',),('Climb1',)])
             e[0]=2
             self.assertEqual(post('job/'+job+'/logs',dict(ids=['P1-1'],confirmed=True)).status_code,400)
 
