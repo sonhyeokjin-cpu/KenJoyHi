@@ -94,12 +94,12 @@ def main():
             assert page.locator('#wr-value-aos').inner_text()=='-2.00 deg'
             assert quarter.get_attribute('data-pose-source')=='ahrs'
             assert not page.locator('#wr-display-options').evaluate('e=>e.open')
-            assert page.locator('.wr-camera-tools').evaluate("e=>Array.from(e.children,x=>x.id||x.querySelector('input')?.id)")==['wr-metrics-toggle','wr-follow','wr-full-path','wr-zoom','wr-true-scale','wr-wire','wr-display-options']
+            assert page.locator('.wr-camera-tools').evaluate("e=>Array.from(e.children,x=>x.id||x.querySelector('input')?.id)")==['wr-metrics-toggle','wr-follow','wr-full-path','wr-zoom','wr-show-logs','wr-true-scale','wr-wire','wr-display-options']
             assert page.locator('#wr-overview').count()==0 and page.locator('#wr-zoom-reset').count()==0
-            assert not page.locator('#wr-show-logs').is_visible()
+            assert page.locator('#wr-show-logs').is_visible() and page.locator('#wr-show-logs').is_checked()
             page.locator('#wr-options-summary').click()
             assert page.locator('#wr-side-mode').is_visible()
-            assert page.locator('#wr-display-options #wr-show-logs').is_visible()
+            assert page.locator('#wr-display-options #wr-show-logs').count()==0
             page.locator('#wr-show-logs').check()
             page.locator('#wr-show-logs').uncheck()
             page.locator('#wr-side-mode').select_option('world')

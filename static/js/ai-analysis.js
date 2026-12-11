@@ -1,7 +1,7 @@
 /* Local AI workflow: one screenshot per request, all populated charts covered; no automatic external transmission. */
 (() => {
     'use strict';
-    const $=id=>document.getElementById(id);
+    const $=id=>(globalThis.WaveLabDOM?.byId||document.getElementById.bind(document))(id);
     const setup=$('ai-setup-dialog'), dialog=$('ai-analysis-dialog');
     let token='', running=false, stopping=false, history=[], defaults='', activeSettings=null;
     const status=message=>{$('ai-status').textContent=message;};

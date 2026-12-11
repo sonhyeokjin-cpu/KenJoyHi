@@ -72,6 +72,7 @@ def main():
             assert page.evaluate("charts[0].display.focus==='LONG_PARAMETER_NAME_FOR_WRAP_0' && charts[0].plot.series[1].width===2")
             page.evaluate("document.querySelector('.chart-container .readout-chip').click()")
             assert page.evaluate("charts[0].display.focus===null && charts[0].display.topSeries==='LONG_PARAMETER_NAME_FOR_WRAP_0' && charts[0].plot.series[1].width===1")
+            assert page.evaluate("""() => {const u=charts[0].plot,order=[];const hook=(plot,i)=>order.push(i);(u.hooks.drawSeries ||= []).push(hook);u.redraw(false,false);u.hooks.drawSeries.pop();return order.length===10 && order.at(-1)===1 && new Set(order).size===10;}""")
             page.evaluate("document.querySelector('.chart-container .readout-chip').click()")
             page.evaluate("document.querySelector('.chart-container .readout-settings').click()")
             page.locator('.chart-series-table input[type=color]').first.evaluate("(e)=>{e.value='#123456';e.dispatchEvent(new Event('input',{bubbles:true}));}")

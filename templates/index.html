@@ -7,11 +7,11 @@
     <link rel="preload" as="image" href="{{ url_for('static', filename='images/startup-sky-4k.webp', v='cloud4k') }}">
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='WaveLab_V3.ico') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261211-replay-layer') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css', v='20261211-detach-sidebar') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/channel-ui.css', v='1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/adaptive-toolbar.css', v='7') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='js/uPlot.min.css') }}">
-    <script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/uPlot.iife.min.js', v='wavelab-draw-order-1') }}"></script>
     <script src="{{ url_for('static', filename='js/html2canvas.min.js') }}"></script>
     <!-- Monaco is optional; a plain-text editor fallback is always available. -->
     {% if monaco_available %}
@@ -1082,7 +1082,7 @@
                 <div class="brand-copy">
                     <strong>WaveLab</strong>
                     <span>FLIGHT DATA WORKSPACE</span>
-                </div>
+                </div><button id="wl-sidebar-dock" type="button" class="wl-window-control" hidden title="Return sidebar to main window" aria-label="Dock sidebar">↙</button>
             </div>
             <div class="sidebar-tabs">
                 <div class="tab active" data-tab="file">Data Base</div>
@@ -1203,6 +1203,7 @@
         <div class="main-content">
             <div class="instrument-statusbar" aria-label="Dataset status">
                 <button id="wl-sidebar-toggle" type="button" aria-pressed="false" title="Hide sidebar" aria-label="Toggle sidebar"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3" stroke="currentColor" stroke-width="1.5"/><path d="M7 3v14M4.5 6h1M4.5 9h1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
+                <button id="wl-sidebar-popout" type="button" class="wl-window-control" title="Detach sidebar to another window" aria-label="Detach sidebar" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="14" height="14" rx="2"/><path d="M12 3h9v9m0-9-10 10"/></svg></button><button id="wl-chart-fullscreen" class="wl-window-control" type="button" title="Toggle full screen" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg></button>
                 <div class="status-cluster">
                     <span id="data-state-indicator" class="status-indicator idle" aria-hidden="true"></span>
                     <span id="status-file-name" class="status-file">NO DATASET</span>
@@ -1624,7 +1625,8 @@
     <script src="{{ url_for('static', filename='js/axis-format.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/multi-chart.js', v='3') }}"></script>
     <script src="{{ url_for('static', filename='js/channel-ui.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/main.js', v='20261211-replay-layer') }}"></script>
+    <script src="{{ url_for('static', filename='js/sidebar-window.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='20261211-detach-sidebar') }}"></script>
     <script src="{{ url_for('static', filename='js/extended-analysis.js', v='20261211-multi') }}"></script>
 
     <!-- Chart Popup Modal -->
@@ -2532,7 +2534,7 @@
         </form>
     </dialog>
     <script src="{{ url_for('static', filename='js/code-plot-tools.js', v='5') }}"></script>
-    <script src="{{ url_for('static', filename='js/code-plotting.js', v='7') }}"></script>
+    <script src="{{ url_for('static', filename='js/code-plotting.js', v='20261211-detach-sidebar') }}"></script>
     <script src="{{ url_for('static', filename='js/code-plot-agent.js', v='3') }}"></script>
     <dialog id="ai-setup-dialog" class="wl-ai-dialog" aria-labelledby="ai-setup-title">
         <form id="ai-setup-form">
@@ -2576,7 +2578,7 @@
         <footer><div id="ai-status" role="status" aria-live="polite">Ready</div><small>AI 결과는 참고용입니다. 원시 데이터와 시험기준을 통해 별도 검증해야 합니다.</small></footer>
     </dialog>
     <script src="{{ url_for('static', filename='js/ai-agent-tools.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='6') }}"></script>
+    <script src="{{ url_for('static', filename='js/ai-analysis.js', v='20261211-detach-sidebar') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-review.css', v='5') }}">
     <dialog id="flight-review-dialog" class="fr-dialog" aria-labelledby="fr-title">
 <header class="fr-head"><div><small>WAVELAB / FLIGHT TEST INTELLIGENCE</small><h2 id="fr-title">Flight Test Review</h2><p>시험 계획과 비행 결과를 연결하는 분석 워크스페이스</p></div><div class="fr-head-actions"><span id="fr-db-state" class="fr-pill">DB 확인 중</span><button id="fr-close" type="button" class="fr-icon-btn" aria-label="Flight Review 닫기">×</button></div></header>
@@ -2654,7 +2656,7 @@
         </div>
         <footer class="ws-footer"><div id="ws-status" role="status" aria-live="polite">Select or save an analysis workspace.</div><span>Local storage · No data samples</span></footer>
     </dialog>
-    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-replay-layer') }}"></script>
+    <script src="{{ url_for('static', filename='js/workspace.js', v='20261211-detach-sidebar') }}"></script>
     <style>
       #diagnostics-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
       #diagnostics-dialog .diagnostics-titlebar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#e8eff7;border-bottom:1px solid #c4d3e2;font-weight:600;flex:none}
@@ -2821,13 +2823,13 @@
       <div id="mrl-status" role="status" aria-live="polite"></div>
       <details id="mrl-result" hidden><summary>미매칭 / 모호한 채널 상세</summary><pre id="mrl-result-text" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto"></pre></details>
     </dialog>
-    <script src="{{ url_for('static', filename='js/mrl.js', v='8') }}"></script>
-    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-replay-layer') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-replay.css', v='17') }}">
+    <script src="{{ url_for('static', filename='js/mrl.js', v='9') }}"></script>
+    <script src="{{ url_for('static', filename='js/log-batch.js', v='20261211-detach-sidebar') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/flight-replay.css', v='18') }}">
     <script src="{{ url_for('static', filename='js/flight-replay-rotary-model.js', v='5') }}"></script>
     <script src="{{ url_for('static', filename='js/flight-replay-fixed-model.js', v='3') }}"></script>
-    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-replay-toolbar') }}"></script>
-    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-replay-layer') }}"></script>
+    <script src="{{ url_for('static', filename='js/flight-replay.js', v='20261211-detach-sidebar') }}"></script>
+    <script src="{{ url_for('static', filename='js/adaptive-toolbar.js', v='20261211-detach-sidebar') }}"></script>
     <script src="{{ url_for('static', filename='js/popup-drag.js', v='2') }}"></script>
 </body>
 </html>

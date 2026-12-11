@@ -49,6 +49,24 @@ def main():
             page.get_by_label('Search commands').fill('Flight Timeline')
             page.locator('.wl-palette-list').get_by_role('button',name='Flight Timeline',exact=False).first.click()
             assert page.locator('#wl-timeline').is_visible()
+            # Move the actual controls to the child, change a toggle, and dock again.
+            before=page.locator('.main-content').bounding_box()['width']
+            with page.expect_popup() as opened:
+                page.locator('#wl-sidebar-popout').click()
+            child=opened.value
+            child.wait_for_selector('#parameters-list')
+            assert page.locator('.app-container > .sidebar').count()==0
+            assert page.locator('.main-content').bounding_box()['width']>before
+            child.locator('label[for=sync-values-toggle]').click()
+            assert page.evaluate('syncValuesEnabled')
+            child.locator('[data-tab=file]').click()
+            child.locator('#db-new-derived').click()
+            assert child.locator('.wl-command-menu .wl-menu-row strong').all_text_contents()==['Unit Conversion','New Derived (Python)','BIT Extractor','Rotor / Helicopter']
+            child.keyboard.press('Escape')
+            child.locator('[data-tab=plot]').click()
+            child.locator('#wl-sidebar-dock').click()
+            page.wait_for_selector('.app-container > .sidebar')
+            assert page.locator('#sync-values-toggle').is_checked()
             page.set_viewport_size({'width':900,'height':700})
             for group in ['signal','derived','flight','view']:
                 assert page.locator('#wl-group-'+group).is_visible()
