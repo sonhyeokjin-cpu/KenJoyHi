@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WaveLab · Flight Planner</title>
+<link rel="stylesheet" href="css/flight-planner.css">
+<body>
+<header>
+ <button id="back" class="edit">‹ Flight Replay</button>
+ <h1>Flight Planner</h1>
+ <span id="name">WaveLab</span>
+ <button id="fit">전체 보기</button>
+ <button id="sat" disabled>위성영상</button>
+ <button class="edit primary" id="export" disabled>HTML 내보내기 ↓</button>
+</header>
+<nav class="edit">
+ <button id="browse">지형 파일 열기…</button>
+ <input hidden type="file" id="file" accept=".html,.htm,.tif,.tiff">
+ <select id="maps" aria-label="지도 폴더"><option value="">static/maps</option></select>
+ <label>DEM 원본 <select id="demUnit"><option>m</option><option>ft</option></select></label>
+ <label>Aircraft <select id="model"></select></label>
+ <label>고도 <select id="unit"><option>ft</option><option>m</option></select></label>
+ <button id="generate" class="primary" disabled>경로 생성</button>
+</nav>
+<main>
+ <section id="top"><canvas></canvas><canvas></canvas><b>TOP　↑ N</b><output id="cursor">지형을 선택하세요</output></section>
+ <section id="quarter"><canvas></canvas><canvas></canvas><b>QUARTER</b><output id="hint">드래그 회전　·　우클릭 이동　·　휠 확대</output></section>
+</main>
+<div id="message" role="status">지형 파일을 열거나 지도 폴더에서 선택하세요.</div>
+<div id="summary"><strong id="count">WAYPOINTS　00</strong><span id="stats"></span><button class="edit" id="undo" disabled>↶ 실행 취소</button><button class="edit" id="clear" disabled>전체 삭제</button></div>
+<div id="list"></div>
+<div id="scrub">
+ <button id="start" aria-label="출발점">출발</button><input type="range" aria-label="경로상 위치" id="position" min="0" max="10000" value="0" disabled><button id="end" aria-label="종료점">도착</button><strong id="current">—</strong>
+</div>
+<footer><span id="credit"></span><span>시각화 전용 · 기체 확대 표시 · 항법 및 안전고도 판정 불가</span></footer>
+<dialog id="editor">
+ <form id="form">
+  <h2 id="title"></h2><p id="location"></p>
+  <label>계획 고도 <input id="alt" type="number" step="any" required min="-3000" max="200000" autofocus>
+   <select id="inputUnit"><option>ft</option><option>m</option></select></label>
+  <p>지형과 동일한 수직 기준의 절대고도입니다.</p>
+  <p id="warn" role="alert"></p>
+  <div><button id="delete" type="button">삭제</button><button type="button" id="cancel">취소</button><button class="primary">저장</button></div>
+ </form>
+</dialog>
+<!-- runtime -->
+<script src="js/replay-model-map.js"></script>
+<script src="js/flight-path.js"></script>
+<script type="module" src="js/flight-planner.js"></script>
+</body></html>

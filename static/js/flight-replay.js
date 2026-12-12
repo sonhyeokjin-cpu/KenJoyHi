@@ -1516,6 +1516,36 @@ function publishReplayTime(){if(typeof setReplayPlayhead!=='function')return;con
 function cleanupReplay(){++mapRequest;closeDisplayOptions();++loadVersion;controller?.abort();controller=null;lockMapping(false);clear();}
 function closeReplay(){if(!dialog.open)return;if(replayWindow){restoreReplayWindow(true);return;}cleanupReplay();dialog.close();}
 $('wr-close').onclick=closeReplay;
+const plannerButton=document.createElement('button');
+plannerButton.id='wr-planner';plannerButton.type='button';plannerButton.textContent='Flight Planner';
+plannerButton.title='지형 위에서 웨이포인트 경로 설계';
+$('wr-metrics-toggle').before(plannerButton);
+let planner;
+plannerButton.onclick=()=>{
+ stop();closeDisplayOptions();
+ const doc=dialog.ownerDocument;
+ if(!planner||planner.ownerDocument!==doc){
+  planner?.remove();
+  planner=doc.createElement('dialog');
+  planner.setAttribute('aria-label','Flight Planner');
+  planner.style.cssText='padding:0;border:none;margin:0;max-width:none;max-height:none;width:100vw;height:100vh;overflow:hidden';
+  const frame=doc.createElement('iframe');
+  frame.title='Flight Planner';
+  frame.style.cssText='display:block;border:none;width:100%;height:100%';
+  frame.plannerHost={
+   back:()=>frame.parentElement.close(),assets,imageryInverse,
+   async models(){
+    if(scanning)await scanning;
+    if(!Object.keys(AIRCRAFT).length)await refreshFolder();
+    return {items:AIRCRAFT,selected:aircraft.value};
+   }
+  };
+  frame.src='/static/flight-planner.html';
+  planner.append(frame);doc.body.append(planner);
+ }
+ planner.showModal();
+};
+dialog.addEventListener('close',()=>{if(!dialog.open&&planner?.open)planner.close();});
 const popout=document.createElement('button');popout.id='wr-popout';popout.type='button';popout.textContent='↗ Pop out';popout.title='Open in a separate movable window';$('wr-maximize').before(popout);
 function observeReplay(){
  replayObserver?.disconnect();const win=dialog.ownerDocument.defaultView||root;
