@@ -11,10 +11,11 @@
  <span id="name">WaveLab</span>
  <button id="fit">전체 보기</button>
  <button id="sat" disabled>위성영상</button>
- <button class="edit primary" id="export" disabled>HTML 내보내기 ↓</button>
+ <button class="edit" id="mapExport" disabled>지도만 HTML ↓</button>
+ <button class="edit primary" id="export" disabled>비행계획 HTML ↓</button>
 </header>
 <nav class="edit">
- <button id="browse">지형 파일 열기…</button>
+ <button id="browse">지형 · 계획 열기…</button>
  <input hidden type="file" id="file" accept=".html,.htm,.tif,.tiff">
  <select id="maps" aria-label="지도 폴더"><option value="">static/maps</option></select>
  <label>DEM 원본 <select id="demUnit"><option>m</option><option>ft</option></select></label>
@@ -22,12 +23,24 @@
  <label>고도 <select id="unit"><option>ft</option><option>m</option></select></label>
  <button id="generate" class="primary" disabled>경로 생성</button>
 </nav>
+<div id="tools" class="edit">
+ <div class="modes" role="group" aria-label="탑뷰 편집 도구">
+  <button data-tool="route" aria-pressed="true">경로</button>
+  <button data-tool="caution"><i></i>주의구역</button>
+  <button data-tool="avoid"><i></i>회피구역</button>
+  <button data-tool="pin"><i></i>핀</button>
+ </div>
+ <button id="finish" class="primary" hidden>구역 완성</button>
+ <button id="stepBack" hidden>한 점 취소</button>
+ <button id="discard" hidden>그리기 취소</button>
+ <select id="marks" aria-label="구역 및 핀 편집"><option>구역·핀 편집</option></select>
+</div>
 <main>
- <section id="top"><canvas></canvas><canvas></canvas><b>TOP　↑ N</b><output id="cursor">지형을 선택하세요</output></section>
+ <section id="top"><canvas></canvas><canvas></canvas><canvas id="sketch"></canvas><b>TOP　↑ N</b><output id="cursor">지형을 선택하세요</output></section>
  <section id="quarter"><canvas></canvas><canvas></canvas><b>QUARTER</b><output id="hint">드래그 회전　·　우클릭 이동　·　휠 확대</output></section>
 </main>
 <div id="message" role="status">지형 파일을 열거나 지도 폴더에서 선택하세요.</div>
-<div id="summary"><strong id="count">WAYPOINTS　00</strong><span id="stats"></span><button class="edit" id="undo" disabled>↶ 실행 취소</button><button class="edit" id="clear" disabled>전체 삭제</button></div>
+<div id="summary"><strong id="count">WAYPOINTS　00</strong><span id="stats"></span><button class="edit" id="undo" disabled>↶ 실행 취소</button><button class="edit" id="clear" disabled>경로 삭제</button></div>
 <div id="list"></div>
 <div id="scrub">
  <button id="start" aria-label="출발점">출발</button><input type="range" aria-label="경로상 위치" id="position" min="0" max="10000" value="0" disabled><button id="end" aria-label="종료점">도착</button><strong id="current">—</strong>
@@ -41,6 +54,15 @@
   <p>지형과 동일한 수직 기준의 절대고도입니다.</p>
   <p id="warn" role="alert"></p>
   <div><button id="delete" type="button">삭제</button><button type="button" id="cancel">취소</button><button class="primary">저장</button></div>
+ </form>
+</dialog>
+<dialog id="markEditor">
+ <form id="markForm">
+  <h2 id="markTitle"></h2>
+  <label>설명 <input id="caption" maxlength="80" placeholder="지도에 표시할 설명" autofocus></label>
+  <label>표시 색상 <input type="color" id="tint"></label>
+  <label id="kindField">구역 종류 <select id="kind"><option value="caution">주의구역</option><option value="avoid">회피구역</option></select></label>
+  <div><button type="button" id="removeMark">삭제</button><button type="button" id="redraw">다시 그리기</button><button type="button" id="cancelMark">취소</button><button class="primary">저장</button></div>
  </form>
 </dialog>
 <!-- runtime -->

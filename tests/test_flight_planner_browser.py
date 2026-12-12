@@ -1,5 +1,7 @@
 """Run against an isolated WaveLab server at 127.0.0.1:9840 without a DB."""
 import os
+import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +21,7 @@ def run(tmp_path):
         page = browser.new_page(viewport={"width": 1380, "height": 840})
         page.set_default_timeout(15000)
         errors = []
+        page.on("dialog", lambda dialog: dialog.accept())
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto("http://127.0.0.1:9840")
         page.evaluate("document.querySelector('#flight-replay-open').click()")
@@ -61,11 +64,56 @@ def run(tmp_path):
         xy = (width / 2 - 85 * scale, height / 2 - 65 * scale)
         drag(xy, (340, 190))
         assert old != get("#stats").inner_text()
+        # Freehand outline followed by a marker and a polygon.
+        rect = top.bounding_box()
+        get('[data-tool="caution"]').click()
+        for i, (x, y) in enumerate([(230, 190), (270, 145), (300, 175), (282, 204), (260, 212)]):
+            page.mouse.move(rect["x"] + x, rect["y"] + y)
+            if i == 0:
+                page.mouse.down()
+        page.mouse.up()
+        get("#caption").fill("Test area")
+        get("#tint").fill("#225588")
+        get("#markForm .primary").click()
+        get('[data-tool="pin"]').click()
+        top.click(position={"x": 310, "y": 222})
+        get("#caption").fill("A </script> & B")
+        get("#markForm .primary").click()
+        get('[data-tool="avoid"]').click()
+        for x, y in [(310, 185), (378, 166), (355, 200)]:
+            top.click(position={"x": x, "y": y})
+        get("#finish").click()
+        get("#markForm .primary").click()
+        get("#marks").select_option("2")
+        get("#removeMark").click()
+        assert get("#marks option").count() == 3
+        get("#undo").click()
+        assert get("#marks option").count() == 4
+        with page.expect_download() as download:
+            get("#mapExport").click()
+        annotated = tmp_path / "map.html"
+        download.value.save_as(annotated)
+        raw = annotated.read_text(encoding="utf-8")
+        payload = json.loads(re.search(r'<script id="payload" type="application/json">(.*?)</script>', raw)[1])
+        assert "model" not in payload and "points" not in payload
+        assert payload["annotations"][0]["color"] == "#225588"
+        assert payload["annotations"][1]["label"] == "A </script> & B"
         with page.expect_download() as download:
             get("#export").click()
         target = tmp_path / "flight.html"
         download.value.save_as(target)
+        get("#file").set_input_files(annotated)
+        get("#count").filter(has_text="00").wait_for()
+        assert get("#marks option").count() == 4
+        get("#file").set_input_files(target)
+        get("#count").filter(has_text="03").wait_for()
+        assert get("#unit").input_value() == "m"
+        assert get("#model").input_value() == "imported"
+        assert get("#marks option").count() == 4
         page.context.set_offline(True)
+        page.goto(annotated.as_uri())
+        page.locator("#message").filter(has_text="구역과 핀").wait_for()
+        assert not page.locator("#scrub").is_visible()
         page.goto(target.as_uri())
         page.locator("#end").click()
         assert "457.2 m" in page.locator("#current").inner_text()

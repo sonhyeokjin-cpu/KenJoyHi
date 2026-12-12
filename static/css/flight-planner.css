@@ -23,3 +23,18 @@ footer{color:#50657a;font-size:11px;padding-block:5px}dialog{border:none;border-
 dialog::backdrop{background:#12273855}h2{margin:0;font-size:18px}form div{padding:4px 0 0}#delete{color:#b22f1b}
 .viewer .edit,[hidden]{display:none!important}.viewer #top{cursor:default}
 @media(max-width:900px){nav,header,#scrub{gap:5px;padding:6px;flex-wrap:wrap}button,select{padding:6px}#current{min-width:0}body{font-size:12px}#name{min-width:60px}footer{display:block}#credit{display:block}}
+
+#tools{padding:6px 16px;display:flex;align-items:center;gap:7px;background:#f6f9fc;border-block:1px solid #d5e1e8;flex-wrap:wrap}
+#tools button,#marks{padding:5px 11px}
+.modes{display:flex;gap:4px}
+.modes i{display:inline-block;width:10px;height:10px;border-radius:3px;background:#f59e0b;box-shadow:inset 0 0 0 1px #fff8;margin-right:6px}
+[data-tool=avoid] i{background:#ea4538}
+[data-tool=pin] i{border-radius:50%;background:#2988ff}
+#marks{margin-left:auto;max-width:32vw}
+#markForm{min-width:min(340px,75vw)}
+#markForm label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0}
+#caption{flex:1}#tint{padding:2px;width:66px;height:33px}
+#removeMark{color:#ad2311}#cancelMark{margin-left:auto}
+.viewer #tools,.map-only :is(#summary,#list,#scrub,.edit){display:none}
+#message{max-height:64px;overflow:auto}
+#tools button:focus-visible{outline:2px solid #008887}
