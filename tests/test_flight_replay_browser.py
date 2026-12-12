@@ -66,6 +66,21 @@ def main():
             page.locator('.wr-asset-panel summary').click()
             page.locator('#wr-options-close').click()
             # The map is a user-owned local fixture, never checked into Git.
+            # Exercise the UMD/AMD conflict even without the local map fixture.
+            assert page.evaluate("""async () => {
+                const original = window.define, prior = window.THREE;
+                let calls = 0;
+                const amd = Object.assign(() => { calls++; }, {amd:{}});
+                window.define = amd;
+                try {
+                    const {default:T} = await import('/static/lib/three-orbit.js?amd-test');
+                    return typeof T.Scene === 'function' && typeof T.OrbitControls === 'function'
+                        && !calls && window.define === amd && window.THREE === prior;
+                } finally {
+                    if (original === undefined) delete window.define;
+                    else window.define = original;
+                }
+            }""")
             model_file=os.environ.get('WAVELAB_SACHEON_HTML')
             if model_file:
                 page.click('#wr-options-summary')
