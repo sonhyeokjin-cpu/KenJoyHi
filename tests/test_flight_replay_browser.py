@@ -158,12 +158,10 @@ def main():
                 assert page.locator('[data-camera=cockpit] canvas').get_attribute('data-terrain-source')=='model'
                 pane=page.locator('[data-camera=cockpit]')
                 assert pane.get_attribute('data-family')=='rotary'
-                page.select_option('#wr-seat','copilot')
-                assert pane.get_attribute('data-seat')=='copilot'
+                assert page.locator('#wr-seat').count()==0
+                assert pane.locator('.wr-view-title').inner_text()=='ROTORCRAFT · COCKPIT'
                 page.select_option('#wr-family','fixed')
-                assert page.locator('#wr-seat').is_hidden() and page.locator('#wr-seat').is_disabled()
-                assert pane.get_attribute('data-seat')=='pilot'
-                assert pane.locator('.wr-view-title').inner_text()=='FIXED WING · FRONT PILOT'
+                assert pane.locator('.wr-view-title').inner_text()=='FIXED WING · COCKPIT'
                 assert pane.get_attribute('data-family')=='fixed'
                 # Compare pixels with a tolerance for WebGL and canvas antialiasing.
                 canvas=pane.locator('canvas')
@@ -186,12 +184,11 @@ def main():
                     assert (value>.002 if changed else value<.001),changes
                 page.check('#wr-motion')
                 page.select_option('#wr-family','auto')
-                assert page.locator('#wr-seat').is_visible() and pane.get_attribute('data-seat')=='copilot'
+                assert pane.get_attribute('data-family')=='rotary'
                 page.select_option('#wr-aircraft','fixed')
-                assert pane.get_attribute('data-seat')=='pilot' and page.locator('#wr-seat').is_hidden()
+                assert pane.get_attribute('data-family')=='fixed'
                 page.select_option('#wr-aircraft','mah')
-                assert pane.get_attribute('data-seat')=='copilot' and page.locator('#wr-seat').is_visible()
-                page.select_option('#wr-seat','pilot')
+                assert pane.get_attribute('data-family')=='rotary'
                 page.click('[data-view=all]')
                 page.click('#wr-options-summary')
                 page.click('#wr-map-remove')

@@ -409,7 +409,7 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
  for(const [roll,pitch,yaw] of [[0,0,0],[32,10,90],[-40,-20,-180],[90,90,359],[180,0,270]]){
   const pt=[11,23,400],cam=cockpitCamera(pt,{roll,pitch,yaw},1200,600,1);
   const at=v=>v.map((x,i)=>x+cam.eye[i]);
-  near(cam.eye,bodyToWorld([1.6,.45,-1.15],roll,pitch,yaw).map((x,i)=>x+pt[i]));
+  near(cam.eye,bodyToWorld([1.6,0,-1.15],roll,pitch,yaw).map((x,i)=>x+pt[i]));
   near(cam.camera(at(bodyToWorld([0,1,0],roll,pitch,yaw))),[1,0,0]);
   near(cam.screen(cam.camera(at(cam.forward))),[600,288,-1]);
   near(cam.camera(at(bodyToWorld([1,0,0],roll,pitch,yaw))),[0,Math.sin(Math.PI/36),Math.cos(Math.PI/36)]);
@@ -436,13 +436,9 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
  assert.equal(controlState({values:{}},0,{}).mapped,false);
  for(const fixed of [true,false]){
   const seat=copilot=>cockpitCamera([0,0,0],{roll:0,pitch:0,yaw:0},1200,600,1,{fixed,copilot});
-  if(fixed){
-   near(seat(false).eye,[0,1.35,.93]);
-   near(seat(true).eye,seat(false).eye);
-  }else{
-   assert.equal(seat(false).eye[0],.45);
-   assert.equal(seat(true).eye[0],-.45);
-  }
+  near(seat(false).eye,fixed?[0,1.35,.93]:[0,1.6,1.15]);
+  // Legacy seat preferences must not displace either camera.
+  near(seat(true).eye,seat(false).eye);
   near(seat(false).forward,seat(true).forward);
  }
 }
