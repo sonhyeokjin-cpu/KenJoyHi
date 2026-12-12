@@ -325,6 +325,10 @@ function displayReading(d,key,i){
  const factor=unit==='kt'?3600/1852:unit==='km/h'?3.6:unit==='ft'?1/.3048:1;
  return {unit,val:Number.isFinite(value)?value*factor:null};
 }
+function stickPoint(lat,long,x,y,size){
+ // Positive longitudinal travel points forward (up). Never invent a missing axis.
+ return [lat?x+size*lat.t:null,long?y+size*(1-long.t):null];
+}
 function controlState(d,i,deck){
  const low=deck.travel==='signed'?-100:0,lever=deck.fixed?'throttle':'collective';
  const read=key=>{
@@ -335,7 +339,7 @@ function controlState(d,i,deck){
  return {lat:read('stick_lat'),long:read('stick_long'),pedal:read('pedal'),power:read(lever),
   mapped:['stick_lat','stick_long','pedal',lever].some(k=>d.values[k])};
 }
-// Reuse a fine matte finish across the dashboard and grips, including video frames.
+// Reuse a fine matte finish across the instrument panel, including video frames.
 let deckGrain;
 function cockpitFinish(ctx){
  if(!deckGrain){
@@ -379,8 +383,6 @@ function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
   colors.forEach((c,j)=>g.addColorStop(j/(colors.length-1),c));
   return g;
  }
- const rubber=(x,w)=>ramp(x,0,x+w,0,'#040608','#31383d','#545c63','#252b31','#17191c','#050608','#262a2d');
- const steel=(x,w)=>ramp(x,0,x+w,0,'#202528','#a2a8ac','#eff3f2','#71777a','#343a3f','#101519','#73797d');
  function path(s,fill,edge,size=1){
   const p=new Path2D(s);
   if(fill){ctx.fillStyle=fill;ctx.fill(p);}
@@ -391,202 +393,167 @@ function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
   dotAt(x,y,r,ramp(x-r,y-r,x+r,y+r,'#afb5b7','#495059','#10151b'));
   line(x-r*.6,y+r*.4,x+r*.6,y-r*.4,'#090c10',1.25);
  }
- function key(x,y,r,color){
-  dotAt(x,y,r+2,'#06080b');dotAt(x,y,r+1,'#676c70');
-  dotAt(x,y,r,ramp(x,y-r,x,y+r,'#fff9',color,color,'#100f10'));
- }
- function ellipse(x,y,rx,ry,c){
-  ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,2*Math.PI);ctx.fillStyle=c;ctx.fill();
- }
- // The seat changes the structure in front of the viewer, not the pilot's hands.
+ // The windscreen mirrors across seats. The instruments stay pilot-relative.
  ctx.save();ctx.scale(w/1000,h/500);
  if(!right){ctx.translate(1000,0);ctx.scale(-1,1);}
- const tint=ctx.createRadialGradient(505,222,130,505,220,550);
- tint.addColorStop(0,'#19344200');tint.addColorStop(.7,'#18334313');tint.addColorStop(1,'#061b2b87');
+ const tint=ctx.createRadialGradient(490,240,105,490,222,566);
+ tint.addColorStop(0,'#16467300');tint.addColorStop(.72,'#183c5714');tint.addColorStop(1,'#061b2b99');
  rect(0,0,1000,500,tint);
- path('M44 40 L340 35 L106 345 L16 351 Z',ramp(25,50,210,206,'#ffffff21','#ffffff00'));
+ path('M22 0 H385 L154 314 L0 332 Z',ramp(0,0,268,192,'#ffffff2a','#ffffff00'));
+ path('M815 0 H910 L983 224 Z',ramp(825,0,946,191,'#cde6ff21','#ffffff00'));
  if(fixed){
-  const arch='M28 430 C42 120 109 13 453 13 C825 13 942 80 985 430';
-  for(const [size,c] of [[54,'#101417'],[47,'#69727a'],[45,'#06090c'],[36,'#30373e'],[34,metal(0,200)],[19,'#101317'],[14,'#020407']])path(arch,null,c,size);
-  for(const [x,y] of [[67,200],[106,127],[162,75],[244,40],[691,32],[790,60],[867,112],[931,212]])screw(x,y,3);
-  for(const [x,dx] of [[151,-55],[854,51]]){
-   line(x,88,x+dx,399,ink,13);line(x-2,88,x+dx-2,399,'#474e52',5);
-  }
+  const arch='M1032 369 Q997 89 805 -32';
+  for(const [size,c] of [[65,'#04080b'],[59,'#536273'],[54,'#171c24'],[33,'#29303b'],[28,'#151a23'],[12,'#0c1016']])path(arch,null,c,size);
  }else{
-  for(const [x,a,size] of [[212,162,32],[953,999,48],[9,-22,39]]){
-   ctx.save();ctx.translate(x,0);ctx.transform(1,0,(a-x)/420,1,0,0);
-   rect(-size/2-6,0,size+12,420,ink);
-   rect(-size/2,0,size,420,rubber(-size/2,size));
-   rect(-size*.34,0,1.2,420,'#87929a');
-   for(let y=71;y<380;y+=66)screw(1,y,3);
-   ctx.restore();
-  }
-  path('M0 0 H1000 V50 Q959 30 874 29 L262 35 Q244 36 232 58 H185 Q174 43 152 42 L0 36Z',metal(0,46),'#080b0e',4);
-  line(266,29,853,23,'#555d62',1);
-  box(185,31,46,23,5,metal(31,21),'#030506');screw(195,42);screw(220,42);
-  line(177,384,263,310,ink,6);line(179,380,263,307,'#767d83',1.3);
-  line(263,237,263,333,ink,4);line(266,237,266,333,'#72797d',1);
-  screw(263,308,3);
+  path('M0 0 H1000 V27 Q698 6 195 16 L0 38Z',metal(0,31),'#10131a',4);
+  path('M0 0 H46 L0 336Z',metal(0,310),'#0d1319',9);
  }
+ // Laminated centre post with a narrow reflected strip and recessed fasteners.
+ ctx.save();
+ ctx.translate(fixed?226:219,343);ctx.rotate(fixed?-.52:-.29);
+ const r=fixed?22:18;
+ path('M-36 42 L-23 -430 H23 L36 42Z',ramp(-32,0,32,0,'#0b111a','#263644','#080d15','#2e3641','#5c626b','#111621'),'#060b12',5);
+ rect(-r-2,-402,r*2+2,423,ramp(-r,0,r,0,'#0c1116','#242831','#30323a','#171b22'));
+ rect(-r,-418,1.3,435,'#7e8790');
+ for(let y=-54;y>-390;y-=124)screw(2,y,3.2);
+ ctx.restore();
  ctx.restore();
 
- const scale=Math.min(w/1000,h/485),width=w/scale;
+ const scale=Math.min(w/1000,h/510),width=w/scale;
  ctx.translate(w/2,h);ctx.scale(scale,scale);ctx.translate(-500,0);
- const controls=controlState(d,i,deck);
- const {lat,long,pedal,power}=controls;
- const visible=deck.motion&&controls.mapped;
- const pedalOn=visible&&!!d.values.pedal;
- const color=a=>a?.outside?amber:a?mint:dim;
- const pct=a=>a?a.v.toFixed(1)+'%':'—';
- const fmt=v=>Number.isFinite(v)?v.toFixed(1):'—';
  const left=500-width/2;
- // Padded glare shield, milled rim and three recessed flight displays.
- rect(left,-127,width,129,metal(-127,135));
- const hood='M-20 0 V-121 Q-20 -137 14 -138 L288 -145 Q312 -146 323 -158 L334 -166 Q341 -173 358 -173 H642 Q659 -173 666 -166 L677 -158 Q688 -146 712 -145 L986 -138 Q1020 -137 1020 -121 V0Z';
- path(hood,ramp(0,-173,0,-120,'#596168','#252a2f','#111519','#30363a','#090c0f'),'#0c1014',5);
- path('M4 -129 L290 -137 Q312 -137 330 -153 L344 -164 H656 L670 -153 Q688 -137 710 -137 L996 -129',null,'#89929870',1.6);
- for(const x of [4,812]){
-  box(x,-132,184,128,10,metal(-132,126),'#181b1f');
- }
- box(190,-129,620,134,9,metal(-129,140),'#080a0c');
+ const {lat,long,pedal,power,mapped}=controlState(d,i,deck);
+ const visible=deck.motion&&mapped;
+ const signed=deck.travel==='signed';
+ const color=a=>a?.outside?amber:a?mint:dim;
+ const fmt=v=>Number.isFinite(v)?v.toFixed(1):'—';
+ const pct=a=>a?fmt(a.v)+'%':'—';
+ const gold='#e7ba74',cyan='#91dfff';
+ const speed=displayReading(d,'speed',i),alt=displayReading(d,d.altitude_source,i);
  const heading=(att.yaw%360+360)%360;
  const hdg=v=>String((Math.round(v)+360)%360).padStart(3,'0');
- box(349,-164,302,34,5,ink,'#596165');
- for(let n=Math.floor(heading/5)-5;n<=Math.floor(heading/5)+6;n++){
-  const off=n*5-heading;
-  if(Math.abs(off)>26)continue;
-  const x=500+off*5.5;
-  rect(x,-161,1,n%2?4:8,dim);
-  if(!(n%2)&&Math.abs(off)>8)label(hdg(n*5),x,-141,11,dim);
+ // Padded glare shield, anodized instrument rail and warm powder-coated fascia.
+ rect(left,-146,width,149,metal(-146,150));
+ const hood='M-20 2 V-143 Q-18 -153 43 -160 L241 -174 Q257 -188 316 -189 H690 Q739 -188 759 -174 L957 -160 Q1018 -153 1020 -143 V2 Z';
+ path(hood,ramp(0,-190,0,-148,'#182231','#48515b','#18212a','#080c0f','#292323'),'#090c10',4);
+ path('M0 -151 Q120 -168 308 -170 H695 Q900 -164 1000 -151',null,'#71819388',1.4);
+ box(6,-153,988,165,10,ramp(0,-154,0,0,'#241f19','#574a39','#8a775b','#665744','#443a31'),'#14120f');
+ box(22,-161,956,49,7,ramp(0,-162,0,-112,'#5c5240','#37342b','#24231f','#191b1a'),'#0a0b0a');
+ line(30,-159,970,-159,'#c9a77877');
+ line(21,-110,978,-110,'#d1b58366');
+ for(const x of [33,967,253,747]){
+  for(const y of [-152,-120])screw(x,y,2.5);
  }
- box(464,-162,72,30,4,'#0b3038','#357c7c');label(hdg(heading)+'°',500,-146,21,mint);
- function bezel(x,a){
-  box(x-7,-121,a+14,91,6,metal(-121,91),'#090b0d');
-  box(x-2,-114,a+4,76,4,'#010303','#445056');
-  rect(x,-112,a,72,ramp(x,-112,x+a,-40,'#142330','#07131c','#020c12'));
-  for(let k=0;k<8;k++)box(x+(k+.5)*a/8-6,-37,12,4,1,metal(-37,4));
-  for(const px of [x-4,x+a+4])for(const y of [-117,-34])screw(px,y,1.8);
+ function knob(x,y){
+  dotAt(x,y+2,15,'#0d0e0c');
+  dotAt(x,y,14,ramp(x-12,y-12,x+12,y+12,'#dfbd7c','#765633','#201c17'));
+  for(let j=0;j<20;j++){
+   const a=j*Math.PI/10,dx=Math.sin(a),dy=Math.cos(a);
+   line(x+dx*12,y+dy*12,x+dx*14,y+dy*14,'#14130f',1.4);
+  }
+  dotAt(x,y,11,ramp(x-8,y-9,x+8,y+9,'#736756','#292823','#111311'));
+  line(x-2,y-5,x-4,y-10,gold,2);
  }
- function readout(x,name,key,axis,angle){
-  const {val,unit}=displayReading(d,key,i);
-  bezel(x,176);
-  label(name,x+10,-99,11,dim,'left');label(unit,x+164,-99,12,mint,'right');
-  label(fmt(val),x+88,-77,27,white,'center',148);
-  line(x+10,-61,x+166,-61,'#304659');
-  label(axis,x+10,-50,11,dim,'left');label(fmt(angle)+'°',x+165,-50,14,white,'right');
+ function windowValue(x,name,value,unit){
+  label(name,x-60,-137,11,gold,'right',74);
+  box(x-51,-152,103,30,4,ink,'#655d49');
+  label(value,x,-136,21,cyan,'center',93);
+  label(unit,x+62,-136,12,gold,'left',44);
  }
- readout(211,'SPEED','speed','ROLL',att.roll);
- readout(613,d.altitude_source.toUpperCase()+' ALT',d.altitude_source,'PITCH',att.pitch);
- bezel(405,190);
- ctx.save();ctx.beginPath();ctx.rect(405,-112,190,72);ctx.clip();
- ctx.translate(500,-76);ctx.rotate(-att.roll*D);
- const rise=att.pitch*1.55;
- rect(-200,rise-500,400,500,ramp(0,rise-65,0,rise,'#07446e','#459cca'));
- rect(-200,rise,400,500,ramp(0,rise,0,rise+65,'#bc8554','#563522'));
- rect(-200,rise,400,1.6,white);
+ windowValue(150,'SPEED',fmt(speed.val),speed.unit);
+ windowValue(500,'HDG',hdg(heading)+'°','');
+ windowValue(850,d.altitude_source.toUpperCase()+' ALT',fmt(alt.val),alt.unit);
+ for(const x of [282,574,719])knob(x,-136);
+ for(const [x,title,value] of [[351,'ROLL',att.roll],[650,'PITCH',att.pitch]]){
+  label(title,x,-150,10,gold);
+  box(x-41,-142,82,23,3,ink,'#635642');
+  label(fmt(value)+'°',x,-130,16,cyan,'center',76);
+ }
+ function display(x,a){
+  box(x-13,-105,a+26,112,6,ramp(x,-107,x+a,0,'#bca479','#7e6d53','#524533'),'#231f19');
+  box(x-8,-101,a+16,106,5,metal(-101,108),'#141614');
+  box(x-2,-96,a+4,94,3,ink,'#4c4c42');
+  rect(x,-94,a,90,ramp(x,-94,x+a,0,'#11242b','#061016','#061015'));
+  for(const px of [x-10,x+a+10])for(const y of [-100,-6])screw(px,y,2);
+ }
+ display(38,257);display(328,344);display(705,257);
+ // Artificial horizon and heading ribbon use only replay data.
+ ctx.save();ctx.beginPath();ctx.rect(329,-74,342,69);ctx.clip();
+ ctx.translate(500,-40);ctx.rotate(-att.roll*D);
+ const rise=att.pitch*1.65;
+ rect(-230,rise-530,460,530,ramp(0,rise-63,0,rise,'#07528e','#4cb2e4'));
+ rect(-230,rise,460,530,ramp(0,rise,0,rise+65,'#b47c41','#674528'));
+ rect(-220,rise,440,1.6,white);
  for(let k=-9;k<=9;k++)if(k){
-  const y=rise-k*15.5;rect(-16,y,32,1,white);
-  for(const sign of [-1,1])label(String(10*k),sign*31,y,9,white);
+  const y=rise-k*16.5;rect(-20,y,40,1,white);
+  for(const sign of [-1,1]){
+   const x=sign*34,screenY=x*Math.sin(-att.roll*D)+y*Math.cos(att.roll*D);
+   if(screenY>-28&&screenY<29)label(String(10*k),x,y,9,white);
+  }
  }
  ctx.restore();
- for(const sign of [-1,1])rect(500+sign*32-14,-77,28,3,amber);
- dotAt(500,-76,3,amber);
- for(const x of [195,805])for(const y of [-110,-22])screw(x,y);
- if(pedalOn){
-  label('PEDAL',216,-17,12,dim,'left');
-  label(pct(pedal),782,-17,14,color(pedal),'right');
-  box(279,-25,432,16,4,ink,'#4f585e');
-  for(let n=0;n<=20;n++)rect(285+21*n,-23,1,n%5?4:12,'#717f86');
-  if(pedal){
-   const x=285+420*pedal.t;
-   rect(Math.min(495,x),-20,Math.abs(x-495),7,color(pedal));
-   box(x-3,-26,6,18,2,white);
+ rect(329,-93,342,19,'#071b29');
+ for(let n=Math.floor(heading/5)-6;n<=Math.floor(heading/5)+7;n++){
+  const off=n*5-heading;
+  if(Math.abs(off)>32)continue;
+  const x=500+off*5;
+  rect(x,-79,1,n%2?3:5,dim);
+  if(!(n%2))label(hdg(n*5),x,-86,10,white);
+ }
+ path('M495 -73 H505 L500 -80Z',amber);
+ for(const sign of [-1,1]){
+  const x=500+sign*44;
+  line(x,-40,x+sign*36,-40,ink,5);line(x,-40,x+sign*36,-40,amber,3);
+  line(x,-41,x,-34,amber,3);
+ }
+ dotAt(500,-40,3,amber);
+ // Draw a bipolar pedal bar, or a low-to-high power gauge, with a true position cursor.
+ function gauge(y,name,sample,bipolar){
+  label(name,50,y,11,white,'left');
+  label(pct(sample),283,y,15,color(sample),'right');
+  const x=52,span=229,bar=y+13;
+  rect(x,bar-3,span,6,'#30444c');
+  for(let k=0;k<=10;k++)rect(x+span*k/10,bar-5,1,k%5?3:10,'#80949a');
+  if(sample){
+   const start=bipolar ? .5 : 0;
+   rect(x+span*Math.min(start,sample.t),bar-2,span*Math.abs(sample.t-start),5,color(sample));
+   box(x+span*sample.t-2,bar-6,4,12,1,white);
   }
-  rect(494,-26,2,18,amber);
- }
- // Keep the attribution and source status away from the pedal scale.
- const pose=att.estimated?'추정 자세':'AHRS';
- label(pose+'  /  '+source,216,-135,10,white,'center',206);
- label(status,773,-135,10,status==='시각화 전용'?dim:amber,'center',166);
- if(!pedalOn)label(fixed?'FIXED WING':'ROTORCRAFT',500,-15,10,dim);
-
-
- // Hardware is drawn in pilot-relative coordinates with fixed pivot points.
- function basePlate(cx){
-  box(cx-82,-121,164,117,8,metal(-121,118),'#06080b');
-  box(cx-74,-114,148,80,7,ramp(0,-113,0,-35,'#101417','#45494a'),'#06080b');
-  for(const x of [cx-75,cx+75])for(const y of [-114,-12])screw(x,y,2.6);
- }
- function grip(){
-  // Palm swell, finger rests, protective hoop and ribbed boot.
-  path('M-12 -54 L-10 -68 Q-9 -72 -6 -72 H7 Q10 -72 11 -69 L14 -54',null,'#111519',4);
-  path('M-10 1 Q-15 -5 -10 -13 Q-14 -19 -9 -24 Q-12 -30 -10 -35 L-19 -48 Q-25 -64 -16 -64 L15 -63 Q23 -62 19 -48 L12 -32 Q10 -25 14 -10 L16 -4 Q18 1 10 3 Z',rubber(-19,37),'#0b0e12',2);
-  path('M-17 -58 Q-23 -55 -17 -46 L-6 -34 Q4 -31 12 -41 L17 -56 Z',metal(-59,26),'#06090a');
-  key(-10,-53,4,'#171c1e');key(10,-53,4,'#c0d4d9');
-  box(-5,-65,10,15,3,ramp(-5,0,5,0,'#722119','#fa5b3c','#a02519'),'#48140c');
-  key(0,-43,5,'#8a9295');
-  for(let n=0;n<4;n++)line(-4,-46+n*2,4,-46+n*2,'#171c21',.7);
-  for(let j=0;j<4;j++)line(-7,-17+j*3,9,-16+j*3,'#101418',1.6);
-  ellipse(1,0,21,5,'#111519');ellipse(1,-2,20,4,'#3b4247');
- }
- if(visible&&(d.values.stick_lat||d.values.stick_long)){
-  basePlate(901);
-  const dx=lat?(lat.t-.5)*2:0,dy=long?(long.t-.5)*2:0;
-  ellipse(901,-54,46,16,steel(855,92));ellipse(901,-55,43,14,ink);
-  for(let n=0;n<4;n++)ellipse(901+n*dx,-55-3*n,27-4*n,7,metal(-62-3*n,12));
-  line(848,-38,958,-38,'#768089');
-  line(969,-48,969,-108,'#768089');
-  for(let i=0;i<=4;i++){
-   rect(848+27.5*i,-40,1,4,dim);
-   rect(967,-48-15*i,4,1,dim);
+  if(bipolar){
+   rect(x+span*.5-1,bar-6,2,12,amber);
+   label('L',x-8,bar,9,dim);label('R',x+span+8,bar,9,dim);
   }
-  if(lat||long){
-   ellipse(900+dx*20,-54,35,10,'#0006');
-   ctx.save();ctx.globalAlpha=.95;ctx.translate(901,-60);
-   ctx.rotate(dx*.55);ctx.scale(1,.77+.11*dy);
-   rect(-7,-21,14,23,steel(-7,14));ctx.translate(0,-14);grip();
-   ctx.restore();
-   if(lat)rect(846+110*lat.t,-40,5,5,color(lat));
-   if(long)rect(967,-50-60*long.t,5,5,color(long));
-  }
-  label('LAT',863,-24,10,dim);label(pct(lat),863,-12,13,color(lat));
-  label('LONG',935,-24,10,dim);label(pct(long),935,-12,13,color(long));
  }
- if(visible&&d.values[fixed?'throttle':'collective']){
-  basePlate(99);
-  if(fixed){
-   for(const x of [67,111]){
-    box(x-8,-109,16,71,5,ink,'#6c7377');rect(x-3,-106,6,65,steel(x-3,6));
-   }
-   for(let n=0;n<=10;n++)rect(146,-104+n*6, n%5?6:13,1,dim);
-   if(power){
-    ctx.save();ctx.translate(90,-51-45*power.t);ctx.globalAlpha=.95;
-    ellipse(1,13,56,10,'#03050877');
-    path('M-48 8 Q-56 -12 -42 -17 Q-8 -7 34 -21 Q53 -27 50 -2 L44 11 Q0 23 -48 8Z',metal(-19,35),'#05080a',2);
-    path('M-42 -13 Q-15 -5 30 -17',null,'#87919a',1.5);
-    for(let j=0;j<6;j++)line(-32+j*3,-8,-32+j*3,10,'#05060699',1.5);
-    box(-48,-10,9,19,3,steel(-48,9));box(33,-17,13,25,4,rubber(33,13));
-    key(38,-11,4,'#9dddc7');key(38,2,4,'#596269');
-    box(-6,-5,29,8,3,'#080d11','#606468');rect(2,-5,7,8,steel(2,7));
-    line(51,0,68,0,color(power),2);ctx.restore();
-   }
-  }else{
-   ellipse(146,-48,21,11,ink);ellipse(146,-50,18,9,steel(128,36));
-   if(power){
-    ellipse(105,-49,54,8,'#0006');
-    ctx.save();ctx.translate(146,-50);ctx.rotate(.06+power.t*.65);ctx.globalAlpha=.95;
-    rect(-85,-7,85,14,metal(-7,14));
-    box(-81,-11,45,22,5,metal(-11,22),'#080c0e');
-    for(let n=0;n<10;n++)line(-76+n*4,-9,-76+n*4,9,'#080a0b',1.5);
-    box(-108,-17,37,36,5,metal(-17,36),'#030405');
-    box(-104,-13,29,28,3,'#1d2125','#53585b');
-    key(-97,-5,4,'#cf3424');key(-84,-4,5,'#838d92');key(-92,8,3,'#14181b');
-    ctx.restore();
-   }
+ if(visible){
+  gauge(-80,fixed?'THROTTLE':'COLLECTIVE',power,false);
+  gauge(-39,'PEDAL',pedal,true);
+  line(50,-53,283,-53,'#31424b');
+  const x=720,y=-87,size=76;
+  for(let n=0;n<=8;n++){
+   const p=n*size/8,c=n===4?'#b1c7cd':n%2?'#203b46':'#38606c';
+   line(x+p,y,x+p,y+size,c);line(x,y+p,x+size,y+p,c);
   }
-  label(fixed?'THROTTLE':'COLLECTIVE',99,-24,10,dim);label(pct(power),99,-12,14,color(power));
+  const [u,v]=stickPoint(lat,long,x,y,size);
+  if(lat&&long){
+   const c=lat.outside||long.outside?amber:mint;
+   dotAt(u,v,10,c+'33');dotAt(u,v,6,ink);dotAt(u,v,5,c);dotAt(u,v,2.4,ink);
+  }else if(lat)line(u,y,u,y+size,color(lat),2);
+  else if(long)line(x,v,x+size,v,color(long),2);
+  label(fixed?'STICK  /  XY':'CYCLIC  /  XY',814,-79,11,dim,'left');
+  for(const [name,a,row] of [['LAT',lat,-55],['LONG',long,-32]]){
+   label(name,814,row,12,white,'left');label(pct(a),949,row,15,color(a),'right');
+  }
+  label(signed?'−100 … +100%':'0 … 100%',949,-14,10,dim,'right');
+ }else{
+  for(const [x,title,key] of [[166,'LATITUDE','lat'],[833,'LONGITUDE','lon']]){
+   const value=d.values[key]?.[i];
+   label(title+'   /   WGS84',x,-75,12,dim);
+   label(Number.isFinite(value)?value.toFixed(6)+'°':'—',x,-40,26,mint,'center',218);
+  }
  }
- ctx.beginPath();ctx.rect(left,-120,width,120);cockpitFinish(ctx);
+ for(const x of [311,689])for(let y=-85;y<-10;y+=16)box(x-6,y,12,9,2,metal(y,10),'#211d19');
+ ctx.beginPath();ctx.rect(left,-146,width,146);cockpitFinish(ctx);
+ label((att.estimated?'추정 자세':'AHRS')+'   /   '+source+'   /   '+status,500,-178,10,status==='시각화 전용'?white:amber,'center',381);
  ctx.restore();
 }
 function cameraFor(view,scene,pt,w,h,follow,zoom,overview=false,model=aircraftFor('rotary'),orbit={}){
@@ -1081,7 +1048,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  canvas.dataset.aircraftPixels=pt?String(Math.round(Math.max(aircraft.length,aircraft.width)*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
  canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.ghostMode=aircraft.ghostComponents?'silhouette':'wire';canvas.dataset.ghostShapeCount=String(ghostShapeCount);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.modelSource=aircraft.source;canvas.dataset.modelFaces=String(aircraft.faces.length);canvas.dataset.modelOpacity=String(faceOpacity(settings.wireOnly,settings.opacity,settings.painted));canvas.dataset.modelMaterial=settings.wireOnly?'wire':settings.painted?'painted':'translucent';canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
 }
-const core={cockpitCamera,displayReading,controlState,replayLogAnchors,replayLogState,imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip,bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,demHeight,objMaterials,importOBJ,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose,rotorPoint,rotorPhases};
+const core={stickPoint,cockpitCamera,displayReading,controlState,replayLogAnchors,replayLogState,imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip,bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,demHeight,objMaterials,importOBJ,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose,rotorPoint,rotorPhases};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
 if(typeof document==='undefined')return;
 const launch=document.getElementById('flight-replay-open');if(!launch)return;
