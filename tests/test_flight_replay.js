@@ -333,3 +333,29 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
  const logs=replayLogAnchors(records,d,scene);assert.equal(logs.length,3);assert.deepEqual(logs[1].point,[5,10,3]);assert.equal(logs[2].point,null);assert.equal(logs[0].description,'desc');assert.equal(logs[0].condition,'condition');
  assert.equal(replayLogState(logs,10.49).signs.length,0);assert.equal(replayLogState(logs,10.5).signs.length,1);assert.equal(replayLogState(logs,13).cards.length,2);assert.equal(replayLogState(logs,11,2).signs.length,1);assert.equal(replayLogState(logs,10,1,true).signs.length,2);assert.equal(replayLogState(logs,10,1,true).cards.length,3);
 }
+
+{
+ const {placement,elevation}=require('../static/js/replay-model-map.js');
+ const origin=[35.08802867695683,128.070815362413];
+ const map=placement(...origin,localPosition);
+ near(map.world(2200,60,1900),[0,0,60]);
+ near(map.grid(...map.world(4300,60,3000)),[4300,3000]);
+ // Independent EPSG:32652 SW corner converted to WGS84 with PROJ.
+ const sw=localPosition(35.0707108113947,128.0468828931207,...origin);
+ const actual=map.world(0,0,3800);
+ assert(Math.hypot(sw[0]-actual[0],sw[1]-actual[1])<.1);
+ const rows=Array.from({length:380},()=>Array(440).fill(8));
+ rows[0][0]=12;rows[1][1]=16;
+ assert.equal(elevation(rows,4400,3800),8);
+ assert.equal(elevation(rows,4401,3800),null);
+ assert.equal(elevation(rows,.25*4400/439,.25*3800/379),10);
+ assert.equal(elevation(rows,.75*4400/439,.75*3800/379),12);
+ const dem={min:8,max:16,sample:(x,y)=>elevation(rows,...map.grid(x,y))};
+ const flight={valid:[true,true],time:[0,1],altitude_source:'radar',
+  values:{lat:[origin[0],origin[0]+.1],lon:[origin[1],origin[1]],radar:[35,40],gps:[60,65]}};
+ const scene=makeScene(flight,0,0,dem,2);
+ assert.equal(scene.points[0][2],45);
+ assert.equal(scene.points[1],null);
+ assert.equal(scene.demCoverage,.5);
+ assert.equal(makeScene({...flight,altitude_source:'gps'},0,0,dem,2).points[1][2],65);
+}

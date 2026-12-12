@@ -1,5 +1,6 @@
 """Actual WaveLab template and local Canvas replay smoke, with synthetic samples."""
 from threading import Thread
+import os
 from werkzeug.serving import make_server
 from test_multi_chart_browser import app
 
@@ -64,6 +65,16 @@ def main():
             assert not requests
             page.locator('.wr-asset-panel summary').click()
             page.locator('#wr-options-close').click()
+            # The map is a user-owned local fixture, never checked into Git.
+            model_file=os.environ.get('WAVELAB_SACHEON_HTML')
+            if model_file:
+                page.click('#wr-options-summary')
+                page.locator('#wr-map-file').set_input_files(model_file)
+                page.wait_for_selector('#wr-map-dialog canvas')
+                page.click('[data-pose="1"]')
+                page.check('#wr-map-sat')
+                page.uncheck('#wr-map-sat')
+                page.click('#wr-map-dialog .wr-primary')
             assert page.locator('#wr-ghost-interval').input_value()=='0.2'
             assert page.locator('#wr-ghost-duration').input_value()=='3'
             assert page.locator('#wr-aircraft option[value=rotary]').inner_text()=='회전익(아파치)'
@@ -88,6 +99,12 @@ def main():
             page.locator('.wr-custom-metrics summary').click()
             page.locator('#wr-load').click()
             page.wait_for_function("!document.getElementById('wr-play').disabled")
+            if model_file:
+                for view in ('quarter','top','side'):
+                    assert page.locator('[data-camera='+view+'] canvas').get_attribute('data-terrain-source')=='model'
+                page.click('#wr-options-summary')
+                page.click('#wr-map-remove')
+                page.click('#wr-options-close')
             assert len(requests)==1
             assert requests[0]['channels']['metric_1']=={'name':'TEST-COLOR','unit':'raw'}
             assert page.locator('.wr-extra-metric').inner_text()=='Torque\n10 Nm'

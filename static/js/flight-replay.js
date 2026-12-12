@@ -72,6 +72,7 @@ function smoothHorizontal(points,time,windowSeconds,breakBefore=[]){
 // Strict bilinear support: no extrapolation or synthetic substitution.
 function demHeight(d,x,y,offset=0){
  if(!d||!Number.isFinite(x)||!Number.isFinite(y))return null;
+ if(d.sample){const z=d.sample(x,y);return Number.isFinite(z)?z+offset:null;}
  if(d.detail){const [a,b,c,e]=d.detail.bounds;if(x>=a&&x<=c&&y>=b&&y<=e)return demHeight(d.detail,x,y,offset);}
  const [l,b,r,t]=d.bounds,w=d.width,h=d.height;
  if(x<l||x>r||y<b||y>t)return null;
@@ -544,7 +545,9 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  const projected=(points,closed=true)=>clipNear(points.map(cam.camera),cam.near,closed).map(cam.screen);
  function line(a,b,color,width=1,dash=[]){const p=projected([a,b],false);if(p.length!==2)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);ctx.stroke();ctx.setLineDash([]);}
  function poly(p,fill,stroke,width=.65){if(p.length<3)return;ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}}
- function text(s,x,y,color='#d3e7ef',align='left',font='11px Segoe UI'){ctx.fillStyle=color;ctx.font=font;ctx.textAlign=align;ctx.fillText(s,x,y);}
+ function text(s,x,y,color='#d3e7ef',align='left',font='11px Segoe UI'){ctx.fillStyle=color;ctx.font=font;ctx.textAlign=align;
+  if(scene.dem?.world){ctx.save();ctx.lineWidth=3;ctx.strokeStyle='rgba(21,42,56,.82)';ctx.strokeText(s,x,y);ctx.restore();}
+  ctx.fillText(s,x,y);}
  const groundAt=p=>{const z=scene.terrain(p[0],p[1]);return Number.isFinite(z)?[p[0],p[1],z]:null;};
  if(cam.perspective){
   const hy=clamp(cam.horizon,0,h),sky=ctx.createLinearGradient(0,0,0,Math.max(1,hy));sky.addColorStop(0,'#284c68');sky.addColorStop(1,'#9dbac3');ctx.fillStyle=sky;ctx.fillRect(0,0,w,hy);
@@ -552,7 +555,8 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   ctx.strokeStyle='#d2e4e6';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,hy);ctx.lineTo(w,hy);ctx.stroke();
  }else if(view==='top'){ctx.fillStyle=scene.dem?'#26363e':'#304c44';ctx.fillRect(0,0,w,h);}
  else{const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#25445a');sky.addColorStop(1,'#182f40');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);}
- const plan=settings.terrainStyle==='satellite'?{step:0}:terrainViewPlan(scene,cam,w,h),showGrid=settings.terrainStyle==='grid';
+ const modeled=!!scene.dem?.world;
+ const plan=modeled||settings.terrainStyle==='satellite'?{step:0}:terrainViewPlan(scene,cam,w,h),showGrid=settings.terrainStyle==='grid';
  function drawTerrainLayer(layer,detail=false){
   if(detail&&layer.opacity<=0)return 0;
   const patches=[];
@@ -601,10 +605,15 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   return patches.length;
  }
  const satellite=settings.terrainStyle==='satellite';
- const coarseCount=satellite?(settings.imagery?paintImagery(ctx,settings.imagery,scene,cam,w,h,scene.terrainDatum,view,settings.tileSource,settings.mapOpacity):0):drawTerrainLayer(plan),detailCount=!satellite&&plan.detail?drawTerrainLayer(plan.detail,true):0;
+ if(modeled){
+  scene.dem.render(ctx,cam,w,h,scene.dem,scene.demOffset);
+  const coverage=scene.demCoverage;
+  text(coverage===0?'경로가 사천 지도 범위 밖입니다':pt&&!groundAt(pt)?'현재 위치가 지도 범위 밖입니다':'사천 모형 · 경로 포함 '+(100*coverage).toFixed(0)+'%',w-10,49,'#fff','right');
+ }
+ const coarseCount=modeled?0:satellite?(settings.imagery?paintImagery(ctx,settings.imagery,scene,cam,w,h,scene.terrainDatum,view,settings.tileSource,settings.mapOpacity):0):drawTerrainLayer(plan),detailCount=!satellite&&plan.detail?drawTerrainLayer(plan.detail,true):0;
  if(satellite)text(settings.imagery?'Offline imagery · flat reference plane':'Select an offline imagery file',w-10,49,'#e1e6e8','right');
- canvas.dataset.terrainStep=String(plan.step);canvas.dataset.terrainStyle=satellite?'satellite':showGrid?'grid':'natural';
- canvas.dataset.terrainCells=String(coarseCount+detailCount);canvas.dataset.terrainSource=satellite?'imagery':scene.dem?'dem':'synthetic';if(scene.dem)text('DEM · outside coverage shown dark',w-10,49,'#e1e6e8','right');canvas.dataset.terrainDetailStep=String(plan.detail?.step??'');
+ canvas.dataset.terrainStep=String(plan.step);canvas.dataset.terrainStyle=modeled?'model':satellite?'satellite':showGrid?'grid':'natural';
+ canvas.dataset.terrainCells=String(coarseCount+detailCount);canvas.dataset.terrainSource=modeled?'model':satellite?'imagery':scene.dem?'dem':'synthetic';if(scene.dem&&!modeled)text('DEM · outside coverage shown dark',w-10,49,'#e1e6e8','right');canvas.dataset.terrainDetailStep=String(plan.detail?.step??'');
  canvas.dataset.terrainDetailCells=String(detailCount);
 
  if(pt){
@@ -684,7 +693,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
   }
  }else{text('동기화 데이터 없음 · 자세 숨김',w/2,h/2,'#ffd29c','center','14px Segoe UI');}
  text(view==='top'?'N ↑   E →':view==='side'?(settings.fullPath||settings.sideMode==='world'?'UP ↑   E →':'UP ↑   NOSE → · HEADING RELATIVE'):cam.local?'PERSPECTIVE · CG FOLLOW':'PERSPECTIVE · OVERVIEW',10,h-28);
- if(cam.perspective)text(scene.dem?'DEM elevation · visual only':'Horizon / ground illustrative',10,h-12,'#c3d9e3');
+ if(cam.perspective)text(modeled?'© OpenStreetMap contributors · 모형 지표면':scene.dem?'DEM elevation · visual only':'Horizon / ground illustrative',10,h-12,'#c3d9e3');
  else{const bar=Math.pow(10,Math.floor(Math.log10(75/scale)));ctx.strokeStyle='#c3d9e3';ctx.beginPath();ctx.moveTo(10,h-12);ctx.lineTo(10+bar*scale,h-12);ctx.stroke();text(bar+' m',14+bar*scale,h-9,'#c3d9e3');}
  drawReplayLogs(ctx,view,w,h,project,settings);
  canvas.dataset.cameraMode=cam.perspective?(cam.local?'perspective-follow':'perspective-overview'):(cam.local?'ortho-follow':'ortho-overview');
@@ -929,11 +938,90 @@ function gpsWindow(){
  const value=$('wr-gps-window').valueAsNumber;
  return Number.isFinite(value)&&value>=.5&&value<=10?value:null;
 }
+let modelMap=null;
+const modelPanel=document.createElement('div');
+modelPanel.className='wr-terrain-bar';
+modelPanel.innerHTML=`<strong>3D 모형 지도</strong><button type="button" id="wr-map-open">Sacheon_3D.html 열기</button>
+ <input id="wr-map-file" type="file" accept=".html" hidden>
+ <button type="button" id="wr-map-preview" disabled>미리보기</button>
+ <button type="button" id="wr-map-remove" disabled>제거</button>
+ <small id="wr-map-note">비행 데이터 없이도 모형 지도를 열 수 있습니다.</small>`;
+$('wr-terrain-style').closest('.wr-terrain-bar').after(modelPanel);
+const mapOption=new Option('3D 모형 지도 · 사천','model');
+mapOption.disabled=true;$('wr-terrain-style').add(mapOption);
+function mapPreview(){
+ stop();
+ const modal=dialog.ownerDocument.createElement('dialog');
+ modal.id='wr-map-dialog';
+ modal.addEventListener('keydown',e=>e.stopPropagation());
+ modal.setAttribute('aria-label','사천 3D 모형 지도');
+ modal.innerHTML=`<header><strong>사천 · 3D 모형 지도</strong>
+ <button type="button" data-pose="0">전경</button><button type="button" data-pose="1">건물 근접</button><button type="button" data-pose="2">수직</button>
+ <label><input type="checkbox" id="wr-map-sat"> 위성영상</label>
+ <label><input type="checkbox" id="wr-map-city"> 건물</label>
+ <label><input type="checkbox" id="wr-map-trees"> 수목</label>
+ <button type="button" class="wr-primary">재생에 적용</button><button type="button">닫기</button></header>
+ <div class="wr-map-stage"></div><small>드래그 회전 · 우클릭 이동 · 휠 확대　|　4.4 × 3.8 km · 건물 높이 추정 · 수목 임의 배치 · 항법 및 장애물 판정 금지</small>
+ <details><summary>데이터 출처</summary><small></small></details>`;
+ dialog.append(modal);
+ modal.querySelector('details small').textContent='© ESA WorldCover project 2021 · '+modelMap.credit;
+ modal.showModal();
+ const preview=modelMap.preview(modal.querySelector('.wr-map-stage'));
+ const inputs=Array.from(modal.querySelectorAll('input'));
+ const options=modelMap.options.slice();
+ function update(){
+  inputs[2].disabled=options[0];
+  modelMap.layers(...options);preview.paint();
+ }
+ inputs.forEach((input,i)=>{input.checked=options[i];input.onchange=()=>{options[i]=input.checked;update();};});
+ modal.querySelectorAll('[data-pose]').forEach(b=>b.onclick=()=>preview.go(Number(b.dataset.pose)));
+ modal.querySelector('.wr-primary').onclick=()=>{
+  modelMap.options=options;
+  $('wr-terrain-style').value='model';
+  modal.close();closeDisplayOptions();rebuildScene();draw();
+ };
+ modal.querySelector('header button:last-child').onclick=()=>modal.close();
+ modal.onclose=()=>{
+  preview.dispose();modal.remove();
+  if(modelMap){modelMap.layers(...modelMap.options);draw();}
+ };
+ update();
+}
+$('wr-map-open').onclick=()=>$('wr-map-file').click();
+$('wr-map-preview').onclick=mapPreview;
+$('wr-map-remove').onclick=()=>{
+ if($('wr-terrain-style').value==='model')$('wr-terrain-style').value='natural';
+ modelMap?.dispose();modelMap=null;
+ mapOption.disabled=$('wr-map-preview').disabled=$('wr-map-remove').disabled=true;
+ $('wr-map-note').textContent='모형 지도를 제거했습니다.';
+ rebuildScene();draw();
+};
+$('wr-map-file').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ const note=$('wr-map-note');
+ $('wr-map-open').disabled=true;note.textContent='지도 확인 중…';
+ try{
+  const next=await root.WaveLabModelMap.load(file);
+  if(!dialog.open){next.dispose();return;}
+  stop();next.options=modelMap?.options||[false,true,true];next.layers(...next.options);
+  modelMap?.dispose();modelMap=next;
+  mapOption.disabled=$('wr-map-preview').disabled=$('wr-map-remove').disabled=false;
+  note.textContent='사천 · EPSG:32652 · 모형 지표면 사용 · 건물 및 수목은 시각화 전용';
+  rebuildScene();draw();mapPreview();
+ }catch(error){note.textContent=error.message;}
+ finally{$('wr-map-open').disabled=false;}
+};
 function rebuildScene(){
  const enabled=$('wr-gps-smooth').checked,window=gpsWindow();
  $('wr-gps-window').disabled=!enabled;$('wr-gps-raw').disabled=!enabled;
  $('wr-gps-window').setAttribute('aria-invalid',String(enabled&&window===null));
- if(data){const flat=$('wr-terrain-style').value==='satellite';scene=makeScene(data,flat?(Number($('wr-imagery-datum').value)||0):sceneDatum,enabled&&window!==null?window:0,flat?null:activeDEM,Number($('wr-dem-offset').value)||0,flat);refreshReplayLogs();}
+ if(data){
+  const mode=$('wr-terrain-style').value,flat=mode==='satellite';
+  const first=data.valid.indexOf(true);
+  const dem=mode==='model'&&modelMap?modelMap.project(data.values.lat[first],data.values.lon[first],localPosition):activeDEM;
+  scene=makeScene(data,flat?(Number($('wr-imagery-datum').value)||0):sceneDatum,enabled&&window!==null?window:0,flat?null:dem,Number($('wr-dem-offset').value)||0,flat);
+  refreshReplayLogs();
+ }
 }
 function gpsChanged(){
  const window=gpsWindow();
@@ -945,7 +1033,7 @@ function refreshAssets(){
  $('wr-preview-open').disabled=$('wr-dem-file').disabled=mappingLocked||demLoading;
  $('wr-imagery-file').disabled=imageryBusy||!token;$('wr-imagery-remove').disabled=!imagery||imageryBusy;
  $('wr-dem-remove').disabled=!activeDEM;
- if(activeDEM&&scene?.dem&&!demLoading&&!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent=activeDEM.name+' · '+activeDEM.resolution.map(x=>x.toFixed(1)).join(' × ')+' m (광역)'+(activeDEM.detail?' / '+activeDEM.detail.resolution.map(x=>x.toFixed(1)).join(' × ')+' m (근거리)':'')+' · 경로 DEM 유효 '+(scene.demCoverage*100).toFixed(1)+'% · 수직기준 수동 확인';
+ if(activeDEM&&scene?.dem===activeDEM&&!demLoading&&!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent=activeDEM.name+' · '+activeDEM.resolution.map(x=>x.toFixed(1)).join(' × ')+' m (광역)'+(activeDEM.detail?' / '+activeDEM.detail.resolution.map(x=>x.toFixed(1)).join(' × ')+' m (근거리)':'')+' · 경로 DEM 유효 '+(scene.demCoverage*100).toFixed(1)+'% · 수직기준 수동 확인';
  else if(!activeDEM&&!demLoading&&!$('wr-dem-note').dataset.error)$('wr-dem-note').textContent='단일 밴드 GeoTIFF · 최대 500M px / 4 GiB · 비행 데이터가 없으면 미리보기로 열립니다.';
 }
 // Project north-to-south columns back to front. Only the bounded preview grid
@@ -1136,7 +1224,7 @@ function draw(){
  for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)renderReplayView(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{overview:quarterOverview,fullPath:$('wr-full-path').getAttribute('aria-pressed')==='true',ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:$('wr-aircraft').value,rotorPhase:visualRotorPhases[i]||0,orbit,wireOnly:$('wr-wire').checked,painted:$('wr-surface').value==='painted',opacity:$('wr-opacity').valueAsNumber,terrainStyle:$('wr-terrain-style').value,imagery,tileSource,mapOpacity:Number($('wr-imagery-opacity').value)/100,logs,singleView:viewMode!=='all',colorStyle:style,colorMode:color.mode,estimate,sideMode:$('wr-full-path').getAttribute('aria-pressed')==='true'?'world':sideMode,airVector});
 }
 function tick(){if(!playing||!data||!dialog.open)return;const now=performance.now();const previous=indexAt(elapsed);if(lastTick)elapsed=Math.min(data.range[1]-data.range[0],elapsed+(now-lastTick)/1000*rate);lastTick=now;publishReplayTime();const state=$('wr-show-logs').checked?replayLogState(replayLogs,data.range[0]+elapsed,rate,$('wr-full-path').getAttribute('aria-pressed')==='true'):null,key=state?state.signs.length+':'+state.cards.map(l=>l.time+':'+l.id).join('|'):'';if(indexAt(elapsed)!==previous||elapsed>=data.range[1]-data.range[0]||key!==logDrawKey)draw();else{$('wr-seek').value=String(elapsed);$('wr-time').textContent=replayClock(data.range[0]+elapsed);}if(recording){try{if(!recording.lastFrame||now-recording.lastFrame>=1000/30){composeVideo(recording);recording.lastFrame=now;}}catch(e){recording.error=true;finishRecording();setStatus(e.message);}if(recording&&now-recording.start>30*60*1000){finishRecording();setStatus('30분 영상 저장 한도 · 현재까지 저장');}}if(elapsed>=data.range[1]-data.range[0])stop();else raf=(dialog.ownerDocument.defaultView||root).requestAnimationFrame(tick);}
-function clear(){$('wr-preview')?.close();stop();if(typeof setReplayPlayhead==='function')setReplayPlayhead(null);++demRequest;activeDEM=null;demLoading=false;delete $('wr-dem-note').dataset.error;loadedColorName='';data=null;scene=null;replayLogs=[];elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
+function clear(){$('wr-map-dialog')?.close();$('wr-preview')?.close();stop();if(typeof setReplayPlayhead==='function')setReplayPlayhead(null);++demRequest;activeDEM=null;demLoading=false;delete $('wr-dem-note').dataset.error;loadedColorName='';data=null;scene=null;replayLogs=[];elapsed=0;$('wr-play').disabled=true;$('wr-reset').disabled=true;$('wr-seek').disabled=true;$('wr-seek').value='0';draw();}
 function currentRange(){if(typeof currentTimeLogRange==='function'&&typeof charts!=='undefined')return currentTimeLogRange(charts,(typeof selectedCharts!=='undefined'&&selectedCharts.length===1)?selectedCharts[0]:typeof selectedChart!=='undefined'?(selectedChart?.id??selectedChart):null,typeof globalChartRange!=='undefined'?globalChartRange:null);return null;}
 function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간: '+replayClock(range.min)+' ~ '+replayClock(range.max):'차트에 파라미터를 표시한 후 구간을 선택하세요.';}
 launch.onclick=async()=>{
@@ -1227,8 +1315,8 @@ const displayOptions=$('wr-display-options');
 function closeDisplayOptions(){displayOptions.open=false;closePicker();}
 $('wr-options-close').onclick=closeDisplayOptions;
 $('wr-metrics-toggle').onclick=()=>{const hidden=$('wr-metrics').hidden=!$('wr-metrics').hidden;$('wr-metrics-toggle').setAttribute('aria-pressed',String(!hidden));draw();};
-dialog.addEventListener('pointerdown',e=>{if(displayOptions.open&&!e.target.closest('#wr-preview')&&!displayOptions.contains(e.target)&&!picker.contains(e.target))closeDisplayOptions();});
-dialog.addEventListener('keydown',e=>{if(e.key==='Escape'&&displayOptions.open&&!$('wr-preview')?.open){e.preventDefault();closeDisplayOptions();$('wr-options-summary').focus();}},true);
+dialog.addEventListener('pointerdown',e=>{if(displayOptions.open&&!e.target.closest('#wr-preview,#wr-map-dialog')&&!displayOptions.contains(e.target)&&!picker.contains(e.target))closeDisplayOptions();});
+dialog.addEventListener('keydown',e=>{if(e.key==='Escape'&&displayOptions.open&&!$('wr-preview')?.open&&!$('wr-map-dialog')?.open){e.preventDefault();closeDisplayOptions();$('wr-options-summary').focus();}},true);
 $('wr-maximize').onclick=()=>{const full=dialog.classList.toggle('wr-full');$('wr-maximize').setAttribute('aria-pressed',String(full));$('wr-maximize').textContent=full?'▣ Restore':'⛶ Expand';draw();};
 for(const view of $('wr-grid').querySelectorAll('.wr-view')){
  const canvas=view.querySelector('canvas'),kind=view.dataset.camera;
