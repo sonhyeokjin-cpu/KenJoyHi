@@ -82,24 +82,67 @@ function demHeight(d,x,y,offset=0){
  let z=0;for(const [idx,weight] of cells){if(weight<=1e-12)continue;const value=d.values[idx];if(!Number.isFinite(value))return null;z+=value*weight;}
  return z+offset;
 }
+// Read only material constants. Never resolve remote texture or filesystem paths.
+function objMaterials(text){
+ const result=new Map();
+ let current;
+ for(const line of text.split(/\r?\n/)){
+  const [key,...args]=line.split('#')[0].trim().split(/\s+/);
+  if(key==='newmtl'){current={opacity:1};result.set(args.join(' '),current);}
+  if(!current)continue;
+  const values=args.map(Number);
+  if(!values.every(n=>Number.isFinite(n)&&n>=0&&n<=1))continue;
+  if(key==='Kd'&&values.length===3)current.rgb=values.map(v=>Math.round(v*255));
+  if((key==='d'||key==='Tr')&&values.length===1)current.opacity=key==='Tr'?1-values[0]:values[0];
+ }
+ return result;
+}
+function objAxes(text){
+ if(/^#\s*Coordinate System\s*:\s*FRD\b/im.test(text))return 'frd';
+ if(/^#[^\n]*Z-Up\s*\(\+X Forward,\s*\+Y Port,\s*\+Z Up\)/im.test(text))return 'flu';
+ return 'obj';
+}
+// Pick one scale for the entire mesh, including dark byte-valued vertices.
+function applyVertexColors(groups,colors,vertexColors,range){
+ const colored=vertexColors.filter(Boolean);
+ if(!colored.length)return;
+ if(range!==undefined&&![1,255].includes(range))throw Error('OBJ colorRange: 1 또는 255');
+ const rgbRange=range??(colored.some(c=>c.slice(0,3).some(v=>v>1))?255:1);
+ const alphaRange=colored.some(c=>c[3]>1)?255:1;
+ for(const [part,indices] of groups){
+  const row=colors.get(part);
+  for(let i=0;i<indices.length;i+=3){
+   const a=vertexColors[indices[i]],b=vertexColors[indices[i+1]],c=vertexColors[indices[i+2]];
+   if(!a||!b||!c)continue;
+   const rgb=[0,1,2].map(k=>Math.round((a[k]+b[k]+c[k])*85/rgbRange));
+   const opacity=[a,b,c].reduce((s,p)=>s+(p[3]??alphaRange),0)/(3*alphaRange);
+   row[i/3]=[...rgb,opacity*(row[i/3]?.[3]??1)];
+  }
+ }
+}
 function importOBJ(text,options={}){
  if(typeof text!=='string'||text.length>5*1024*1024)throw Error('OBJ 최대 5 MiB');
  const header=text.match(/^#\s*wavelab\s+({[^\r\n]*})\s*$/mi);
  const meta=header?JSON.parse(header[1]):{};
- const {axis='obj',unit='m',origin=[0,0,0],kind='fixed',name='User OBJ'}={...meta,...options},scale={m:1,mm:.001,ft:.3048}[unit];
- if(!Number.isFinite(scale)||!['obj','frd'].includes(axis)||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite)||!['fixed','rotary'].includes(kind))throw Error('좌표계/단위/원점 설정 오류');
- const vertices=[],groups=new Map(),colors=new Map();let rgb=null,part='Fuselage',count=0;
+ const surion=/^o\s+KUH1_Surion\s*$/im.test(text);
+ const {axis=objAxes(text),unit='m',origin=[0,0,0],kind=surion?'rotary':'fixed',name='User OBJ'}={...meta,...options},scale={m:1,mm:.001,ft:.3048}[unit];
+ if(!Number.isFinite(scale)||!['obj','frd','flu'].includes(axis)||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite)||!['fixed','rotary'].includes(kind))throw Error('좌표계/단위/원점 설정 오류');
+ const vertices=[],vertexColors=[],groups=new Map(),colors=new Map();let rgb=null,part='Fuselage',count=0;
  for(const line of text.split(/\r?\n/)){
   const a=line.split('#')[0].trim().split(/\s+/);
   if(a[0]==='v'){
-   if(a.length!==4)throw Error('OBJ: 3-coordinate vertex required');
-   const p=a.slice(1).map(Number);if(!p.every(Number.isFinite))throw Error('OBJ: invalid vertex');
-   const q=p.map((v,i)=>(v-origin[i])*scale),v=axis==='obj'?[-q[2],q[0],-q[1]]:q;
+   if(![4,7,8].includes(a.length))throw Error('OBJ 정점 '+(vertices.length+1)+' · XYZ, XYZ RGB 또는 XYZ RGBA 필요');
+   const p=a.slice(1,4).map(Number);if(!p.every(Number.isFinite))throw Error('OBJ: invalid vertex');
+   const color=a.slice(4).map(Number);
+   if(color.some((v,i)=>!Number.isFinite(v)||v<0||v>(i<3?(meta.colorRange??255):255)))throw Error('OBJ 정점 '+(vertices.length+1)+' · 잘못된 RGB(A) 값');
+   vertexColors.push(color.length?color:null);
+   const q=p.map((v,i)=>(v-origin[i])*scale),v=axis==='obj'?[-q[2],q[0],-q[1]]:axis==='flu'?[q[0],-q[1],-q[2]]:q;
    if(v.some(x=>Math.abs(x)>2000)||vertices.length>=20000)throw Error('OBJ: 좌표/정점 한도 초과');
    vertices.push(v);
   }else if(a[0]==='o'||a[0]==='g'){part=a.slice(1).join(' ').slice(0,100)||'Part';}
   else if(a[0]==='usemtl'){
-   rgb=/^RGB_[0-9a-f]{6}$/i.test(a[1])?a[1].slice(4).match(/../g).map(x=>parseInt(x,16)):null;
+   const material=options.materials?.get(a.slice(1).join(' '));
+   rgb=/^RGB_[0-9a-f]{6}$/i.test(a[1])?a[1].slice(4).match(/../g).map(x=>parseInt(x,16)):material?.rgb?[...material.rgb,material.opacity]:null;
   }else if(a[0]==='f'){
    if(a.length!==4)throw Error('OBJ 내보내기에서 Triangulate를 활성화하세요.');
    const ids=a.slice(1).map(s=>{const x=s.split('/')[0];if(!/^-?\d+$/.test(x))throw Error('OBJ face index');const n=Number(x),i=n<0?vertices.length+n:n-1;if(!Number.isSafeInteger(i)||i<0||i>=vertices.length)throw Error('OBJ face index out of bounds');return i;});
@@ -113,11 +156,12 @@ function importOBJ(text,options={}){
  for(const i of used)for(let k=0;k<3;k++){mins[k]=Math.min(mins[k],vertices[i][k]);maxs[k]=Math.max(maxs[k],vertices[i][k]);}
  const length=maxs[0]-mins[0],width=maxs[1]-mins[1];
  if(length<.01||width<.01||Math.max(length,width)>500)throw Error('OBJ 실제 치수 및 단위를 확인하세요.');
+ applyVertexColors(groups,colors,vertexColors,meta.colorRange);
  const asset={vertices,groups:[...groups],colors:[...colors.values()]};
- const preset=options.preset;
+ const preset=options.preset||(surion&&kind==='rotary'?'surion':null);
  const model=rotaryModel.createMesh(asset,{kind,length:options.length||length,width:options.width||width,
   source:name.slice(0,160),sourceFaceCount:count,sweep:preset==='rotary',custom:!preset,
-  materialColors:asset.colors.some(row=>row.some(Boolean))});
+  rotorProfile:preset==='surion'?'surion':null,materialColors:asset.colors.some(row=>row.some(Boolean))});
  if(!model.faces.length)throw Error('OBJ 유효한 삼각형 없음');
  if(preset==='fixed')model.ghostComponents=fixedModel.buildGhostComponents(asset);
  else if(preset==='mah'||preset==='rotary')model.ghostComponents=rotaryModel.rotaryGhostComponents(asset);
@@ -677,7 +721,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  }
  for(const g of settings.ghosts||[])ghost(g);
  if(pt){
-  const transform=pose(i,boost),rotating=rotorTransform(transform,settings.model,settings.rotorPhase||0),rpm=settings.colorStyle||rpmStyle(aircraft.kind==='rotary'?v.rpm?.[i]:null),polys=[],painted=!!settings.painted&&!settings.wireOnly,alpha=faceOpacity(settings.wireOnly,settings.opacity,painted);
+  const transform=pose(i,boost),rotating=rotorTransform(transform,aircraft.rotorProfile||settings.model,settings.rotorPhase||0),rpm=settings.colorStyle||rpmStyle(aircraft.kind==='rotary'?v.rpm?.[i]:null),polys=[],painted=!!settings.painted&&!settings.wireOnly,alpha=faceOpacity(settings.wireOnly,settings.opacity,painted);
   for(const f of aircraft.faces){
    const world=f.p.map(p=>rotating(p,f.part)),p=projected(world);if(p.length<3)continue;
    const n=norm(cross(sub(world[1],world[0]),sub(world[2],world[0]))),sun=norm([.5,-.4,1]),light=.65+.35*Math.abs(dot(n,sun));
@@ -688,7 +732,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
     const diffuse=.44+.52*Math.abs(dot(n,sun)),specular=36*Math.pow(Math.abs(dot(n,norm(add(sun,eye)))),18);
     rgb=tintRgb(base,rpm).map(c=>Math.round(clamp(c*diffuse+specular,0,255)));
    }
-   polys.push({p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgba('+rgb.join(',')+','+alpha+')'});
+   polys.push({p,z:p.reduce((s,v)=>s+v[2],0)/p.length,c:'rgba('+rgb.join(',')+','+alpha*(f.opacity??1)+')'});
   }
   polys.sort((a,b)=>a.z-b.z).forEach(f=>poly(f.p,f.c,painted?f.c:null,.35));
   // Batch equal-style feature edges, including imported OBJ edges.
@@ -713,7 +757,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  canvas.dataset.aircraftPixels=pt?String(Math.round(Math.max(aircraft.length,aircraft.width)*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
  canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.ghostMode=aircraft.ghostComponents?'silhouette':'wire';canvas.dataset.ghostShapeCount=String(ghostShapeCount);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.modelSource=aircraft.source;canvas.dataset.modelFaces=String(aircraft.faces.length);canvas.dataset.modelOpacity=String(faceOpacity(settings.wireOnly,settings.opacity,settings.painted));canvas.dataset.modelMaterial=settings.wireOnly?'wire':settings.painted?'painted':'translucent';canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
 }
-const core={replayLogAnchors,replayLogState,imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip,bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,demHeight,importOBJ,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose,rotorPoint,rotorPhases};
+const core={replayLogAnchors,replayLogState,imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip,bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,demHeight,objMaterials,importOBJ,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose,rotorPoint,rotorPhases};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
 if(typeof document==='undefined')return;
 const launch=document.getElementById('flight-replay-open');if(!launch)return;
@@ -777,16 +821,27 @@ async function refreshFolder(){
  reload.disabled=true;
  scanning=(async()=>{
   const list=await assets.catalog(),errors=[],next=new Map();
+  const mtls=list.materials||[];
+  const materialVersion=JSON.stringify(mtls);
+  const libraries=new Map();
   for(const entry of list.models){
    const id=Object.keys(presets).find(k=>presets[k].file===entry.name);
    const key=id||'obj/'+entry.name;
    try{
     if(entry.size>5*1024**2)throw Error('OBJ 최대 5 MiB');
-    const cached=AIRCRAFT[key];
-    if(cached?.version===entry.version){next.set(key,cached);continue;}
+    const cached=AIRCRAFT[key],version=entry.version+materialVersion;
+    if(cached?.version===version){next.set(key,cached);continue;}
     const source=await assets.file('models',entry);
-    const model=importOBJ(await source.text(),id?{...presets[id],preset:id}:{name:entry.name});
-    model.version=entry.version;
+    const text=await source.text(),materials=new Map();
+    for(const match of text.matchAll(/^\s*mtllib[ \t]+([^#\r\n]+)/gmi)){
+     const ref=match[1].trim().replace(/^\.\//,'');
+     const lib=mtls.find(f=>f.name===ref);
+     if(!lib||lib.size>1024**2)continue;
+     if(!libraries.has(ref))libraries.set(ref,objMaterials(await (await assets.file('models',lib)).text()));
+     for(const [name,value] of libraries.get(ref))materials.set(name,value);
+    }
+    const model=importOBJ(text,id?{...presets[id],preset:id,materials}:{name:entry.name,materials});
+    model.version=version;
     next.set(key,model);
    }catch(error){errors.push(entry.name+' · '+error.message);}
   }
@@ -1361,7 +1416,7 @@ launch.onclick=async()=>{
  }
  if(dialog.open){if(replayWindow){replayWindow.focus();if((globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=replay].active'))(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]').click();}return;}closeDisplayOptions();$('wr-metrics').hidden=false;$('wr-metrics-toggle').setAttribute('aria-pressed','true');follow=true;quarterOverview=false;$('wr-full-path').setAttribute('aria-pressed','false');$('wr-follow').setAttribute('aria-pressed','true');controller?.abort();channelSet=null;descriptions=new Map();closePicker();refreshMatches();lockMapping(false);clear();range=currentRange();describeRange();if((globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=replay].active')){dialog.classList.add('wr-full');$('wr-maximize').setAttribute('aria-pressed','true');$('wr-maximize').textContent='▣ Restore';}dialog.showModal();draw();setStatus('DB 채널 확인 중…');if(typeof refreshTimeSegments==='function')refreshTimeSegments();$('wr-load').disabled=true;
  const version=++loadVersion;controller=new AbortController();
- try{const r=await json('/api/flight-replay/channels',{signal:controller.signal});if(version!==loadVersion)return;channels=r.channels;descriptions=new Map(Object.entries(r.descriptions||{}));channelSet=new Set(channels);epoch=r.epoch;token=r.token;list.replaceChildren();refreshMatches();$('wr-load').disabled=false;refreshColorControls();setStatus(range?'파라미터와 저장 단위를 지정하세요.':'현재 차트 구간을 먼저 선택하세요.');}catch(e){if(version===loadVersion)setStatus(e.message);}
+ try{const r=await json('/api/flight-replay/channels',{signal:controller.signal});if(scanning)await scanning;if(version!==loadVersion)return;channels=r.channels;descriptions=new Map(Object.entries(r.descriptions||{}));channelSet=new Set(channels);epoch=r.epoch;token=r.token;list.replaceChildren();refreshMatches();$('wr-load').disabled=false;refreshColorControls();setStatus(range?'파라미터와 저장 단위를 지정하세요.':'현재 차트 구간을 먼저 선택하세요.');}catch(e){if(version===loadVersion)setStatus(e.message);}
 };
 $('wr-load').onclick=async()=>{
  if(!channelSet||mappingLocked)return;

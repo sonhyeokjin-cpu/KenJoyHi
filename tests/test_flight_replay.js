@@ -369,3 +369,36 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
  assert.throws(()=>importOBJ('v 0 0 0\nf 1 2 3'),/bounds/);
  console.log('OBJ color, origin and automatic ghost selection OK');
 }
+
+{
+ const {objMaterials}=require('../static/js/flight-replay.js');
+ const triangle=(a,b,c)=>'v 0 0 0 '+a+'\nv 1 0 0 '+b+'\nv 0 1 -2 '+c+'\nf -3 -2 -1';
+ const normalized=importOBJ(triangle('1 0 0','0 1 0','0 0 1'));
+ assert.deepEqual(normalized.faces[0].c,[85,85,85]);
+ assert(normalized.materialColors);
+ const bytes=importOBJ(triangle('1 0 0 255','255 0 0 0','0 0 255 128'));
+ assert.deepEqual(bytes.faces[0].c,[85,0,85]);
+ assert(Math.abs(bytes.faces[0].opacity-383/765)<1e-10);
+ assert.deepEqual(importOBJ('# wavelab {"colorRange":255}\n'+triangle('1 0 0','1 0 0','1 0 0')).faces[0].c,[1,0,0]);
+ assert.throws(()=>importOBJ(triangle('0 NaN 0','0 0 1','0 0 1')),/RGB/);
+ assert.throws(()=>importOBJ(triangle('0 256 0','0 0 1','0 0 1')),/RGB/);
+ const materials=objMaterials('newmtl Paint\nKd 0.2 0.4 0.6\nTr 0.25');
+ const mt=importOBJ('usemtl Paint\n'+triangle('','',''),{materials});
+ assert.deepEqual(mt.faces[0].c,[51,102,153]);
+ assert.equal(mt.faces[0].opacity,.75);
+ const flu=importOBJ('# Units: Meters | Right-Handed Z-Up (+X Forward, +Y Port, +Z Up)\no KUH1_Surion\n'+triangle('1 0 0','1 0 0','1 0 0'));
+ near(flu.faces[0].p[2],[0,-1,2]);
+ assert.equal(flu.kind,'rotary');
+ const frd=importOBJ('# Coordinate System : FRD (X Forward, Y Right, Z Down)\n'+triangle('','',''));
+ near(frd.faces[0].p[2],[0,1,-2]);
+ const fa=importOBJ(fs.readFileSync(path.join(__dirname,'../static/models/FA50.obj'),'utf8'));
+ assert.equal(fa.faces.length,6084);
+ assert.equal(fa.sourceVertexCount,3102);
+ near(fa.faces[0].p[0],[6.57,0,.928]);
+ for(const face of fa.faces){
+  if(face.part==='Main_Wing_Right')assert(face.p.every(p=>p[1]>0));
+  if(face.part==='Main_Wing_Left')assert(face.p.every(p=>p[1]<0));
+ }
+ assert(fa.ghostComponents?.length>0);
+ console.log('OBJ RGB, RGBA, material and coordinate regressions OK');
+}
