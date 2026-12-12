@@ -73,6 +73,7 @@ REQUIRED_FILES = (
     "backend/flight_replay.py",
     "backend/replay_terrain.py",
     "backend/replay_imagery.py",
+    "static/js/replay-model-map.js", "static/lib/three-orbit.js",
     "static/js/flight-replay.js",
     "static/js/flight-replay-rotary-model.js",
     "static/js/flight-replay-fixed-model.js",
@@ -214,7 +215,7 @@ def check_requirements(require_monaco=False) -> bool:
                  "static/js/main.js", "static/js/extended-analysis.js", "static/js/code-plotting.js", "static/js/code-plot-tools.js", "static/js/code-plot-agent.js",
                  "static/js/ai-analysis.js", "static/js/ai-agent-tools.js", "static/css/ai-analysis.css",
                  "static/js/flight-review.js", "static/css/flight-review.css",
-                 "static/js/flight-replay.js", "static/js/flight-replay-rotary-model.js", "static/js/flight-replay-fixed-model.js", "static/css/flight-replay.css",
+                 "static/js/replay-model-map.js", "static/js/flight-replay.js", "static/js/flight-replay-rotary-model.js", "static/js/flight-replay-fixed-model.js", "static/css/flight-replay.css",
                  "static/js/workspace.js", "static/css/workspace.css", "static/js/axis-format.js",
                  "static/js/diagnostics.js", "templates/diagnostics.html", "static/js/mrl.js", "static/js/multi-chart.js"):
         source = (PROJECT_ROOT / name).read_text(encoding="utf-8")
