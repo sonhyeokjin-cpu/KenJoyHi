@@ -113,11 +113,18 @@ def run(tmp_path):
             top.click(position={"x": x, "y": y})
         get("#finish").click()
         get("#markForm .primary").click()
+        get('[data-tool="airspace"]').click()
+        for x, y in [(145, 200), (210, 170), (225, 276)]:
+            top.click(position={"x": x, "y": y})
+        get("#finish").click()
+        assert not get("#filled").is_checked()
+        get("#caption").fill("Airspace A")
+        get("#markForm .primary").click()
         get("#marks").select_option("2")
         get("#removeMark").click()
-        assert get("#marks option").count() == 3
-        get("#undo").click()
         assert get("#marks option").count() == 4
+        get("#undo").click()
+        assert get("#marks option").count() == 5
         with page.expect_download() as download:
             get("#mapExport").click()
         annotated = tmp_path / "map.html"
@@ -126,6 +133,9 @@ def run(tmp_path):
         payload = json.loads(re.search(r'<script id="payload" type="application/json">(.*?)</script>', raw)[1])
         assert "missions" not in payload and "bends" not in payload
         assert "model" not in payload and "points" not in payload
+        airspace = payload["annotations"][3]
+        assert airspace["kind"] == "airspace" and airspace["color"] == "#000000"
+        assert not airspace.get("filled")
         assert payload["annotations"][0]["color"] == "#225588"
         assert payload["annotations"][1]["label"] == "A </script> & B"
         with page.expect_download() as download:
@@ -134,16 +144,18 @@ def run(tmp_path):
         download.value.save_as(target)
         get("#file").set_input_files(annotated)
         get("#count").filter(has_text="00").wait_for()
-        assert get("#marks option").count() == 4
+        assert get("#marks option").count() == 5
         get("#file").set_input_files(target)
         get("#count").filter(has_text="03").wait_for()
         assert get("#unit").input_value() == "m"
         assert get("#model").input_value() == "imported"
-        assert get("#marks option").count() == 4
+        assert get("#marks option").count() == 5
         assert "Finish" in get("#missions button").last.inner_text()
         page.context.set_offline(True)
         page.goto(annotated.as_uri())
         page.locator("#message").filter(has_text="구역과 핀").wait_for()
+        page.locator("#showAirspace").uncheck()
+        assert page.locator("#showPin").is_checked()
         assert not page.locator("#scrub").is_visible()
         page.goto(target.as_uri())
         page.locator("#missions button").first.wait_for()

@@ -30,6 +30,7 @@
   <button data-tool="mission">임무포인트</button>
   <button data-tool="caution"><i></i>주의구역</button>
   <button data-tool="avoid"><i></i>회피구역</button>
+  <button data-tool="airspace"><i></i>공역</button>
   <button data-tool="pin"><i></i>핀</button>
  </div>
  <button id="resetCurve" hidden>곡선 초기화</button>
@@ -45,6 +46,7 @@
  <label class="planLayer"><input type="checkbox" id="showMission" checked>임무포인트</label>
  <label><input type="checkbox" id="showCaution" checked>주의구역</label>
  <label><input type="checkbox" id="showAvoid" checked>회피구역</label>
+ <label><input type="checkbox" id="showAirspace" checked>공역</label>
  <label><input type="checkbox" id="showPin" checked>핀</label>
  <label class="planLayer"><input type="checkbox" id="showPlane" checked>항공기</label>
  <span id="stats"></span>
@@ -94,8 +96,11 @@
   <h2 id="markTitle"></h2>
   <label>설명 <input id="caption" maxlength="80" placeholder="지도에 표시할 설명" autofocus></label>
   <label>표시 색상 <input type="color" id="tint"></label>
-  <label id="kindField">구역 종류 <select id="kind"><option value="caution">주의구역</option><option value="avoid">회피구역</option></select></label>
-  <div><button type="button" id="removeMark">삭제</button><button type="button" id="redraw">다시 그리기</button><button type="button" id="cancelMark">취소</button><button class="primary">저장</button></div>
+  <label id="kindField">구역 종류 <select id="kind"><option value="caution">주의구역</option><option value="avoid">회피구역</option><option value="airspace">공역</option></select></label>
+  <label id="airFill">공역 내부 음영 <input type="checkbox" id="filled"></label>
+  <p id="labelHelp">경로 모드에서 설명을 끌어 옮기세요. 각 뷰에 따로 저장됩니다.</p>
+  <button type="button" id="resetLabel">설명 위치 자동 배치</button>
+  <div><button type="button" id="removeMark">이 항목 삭제</button><button type="button" id="redraw">다시 그리기</button><button type="button" id="cancelMark">취소</button><button class="primary">저장</button></div>
  </form>
 </dialog>
 <!-- runtime -->

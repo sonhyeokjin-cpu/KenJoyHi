@@ -154,10 +154,17 @@ function plannerData(d,withPlan){
  });
  const marks=d.annotations??[];
  check(Array.isArray(marks)&&marks.length<=200,'표시 개수');
- map.annotations=marks.map(({kind,label,color,path})=>{
-  check(['pin','caution','avoid'].includes(kind)&&text(label,80)&&text(color,7)&&/^#[0-9a-f]{6}$/i.test(color)&&
+ map.annotations=marks.map(({kind,label,color,path,offsets,filled})=>{
+  check(['pin','caution','avoid','airspace'].includes(kind)&&text(label,80)&&text(color,7)&&/^#[0-9a-f]{6}$/i.test(color)&&
    Array.isArray(path)&&(kind==='pin'?path.length===1:path.length>=3&&path.length<=1024)&&path.every(xy),'구역 및 핀');
-  return {kind,label,color,path};
+  const item={kind,label,color,path};
+  if(offsets!==undefined){
+   check(Array.isArray(offsets)&&offsets.length===2&&offsets.every(v=>v===null||
+    (tuple(v,2)&&v.every(n=>Math.abs(n)<=32768))),'설명 위치');
+   item.offsets=offsets;
+  }
+  if(kind==='airspace'&&filled===true)item.filled=true;
+  return item;
  });
  if(withPlan&&d.points!==undefined){
   check(['m','ft'].includes(d.unit)&&Array.isArray(d.points)&&d.points.length>=2&&d.points.length<=100&&
@@ -206,20 +213,26 @@ function anchor(path){
  }
  return result;
 }
-function markLabels(ctx,D,project,w,h){
- if(!D.annotations?.length)return;
+function markLabels(ctx,D,project,w,h,view=0){
+ const hits=[];
+ if(!D.annotations?.length)return hits;
  ctx.save();ctx.font='600 13px "Segoe UI","Malgun Gothic",sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';
  const boxes=[],labels=[];
- for(const {kind,label,color,path,position} of D.annotations){
+ for(const item of D.annotations){
+  const {kind,label,color,path,position}=item;
   const [x,z]=position?[position[0],position[2]]:anchor(path),level=position?position[1]:elevation(D.rows,x,z,D.w,D.h);
   const [u,v,depth]=project([x,level??D.min,z]);
   if(Math.abs(depth)>1||u<0||v<0||u>w||v>h)continue;
   const pin=kind==='pin',y=v-(pin?15:0);
-  labels.push({kind,label,color,u,v,pin,y});
+  labels.push({item,kind,label,color,u,v,pin,y});
   boxes.push([u-9,y-9,u+9,v+9]);
  }
- for(const {kind,label,color,u,v,pin,y} of labels){
-  const title=label||({pin:'핀',avoid:'회피구역',caution:'주의구역'})[kind];
+ // Reserve user-placed labels before finding slots for automatic ones.
+ const manual=a=>!!a.item.offsets?.[view];
+ labels.sort((a,b)=>Number(manual(b))-Number(manual(a)));
+ for(const {item,kind,label,color,u,v,pin,y} of labels){
+  const air=kind==='airspace',offset=item.offsets?.[view];
+  const title=label||({pin:'핀',avoid:'회피구역',caution:'주의구역',airspace:'공역'})[kind];
   const lines=[''];
   for(const char of title){
    if(ctx.measureText(lines.at(-1)+char).width>Math.max(60,Math.min(w-36,250)))lines.push('');
@@ -228,17 +241,22 @@ function markLabels(ctx,D,project,w,h){
   const width=Math.max(...lines.map(s=>ctx.measureText(s).width))+23,height=8+17*lines.length;
   let left,top;
   // Prefer a neighbouring free slot. Use a leader if the label must move.
-  slots:for(const dy of [0,-1,1,-2,2,-3,3])for(const dx of [13,-width-13]){
+  if(offset){
+   left=Math.max(5,Math.min(u+offset[0]-width/2,w-width-5));
+   top=Math.max(4,Math.min(y+offset[1]-height/2,h-height-4));
+  }else slots:for(const dy of [0,-1,1,-2,2,-3,3])for(const dx of [13,-width-13]){
    left=Math.max(5,Math.min(u+dx,w-width-5));
    top=Math.max(4,Math.min(y-height/2+dy*(height+4),h-height-4));
    if(!boxes.some(([l,t,r,b])=>l<left+width+2&&left<r+2&&t<top+height+2&&top<b+2))break slots;
   }
   boxes.push([left,top,left+width,top+height]);
+  if(kind!=='mission')hits.push({item,left,top,width,height,u,y});
   ctx.beginPath();ctx.moveTo(u,y);ctx.lineTo(Math.max(left,Math.min(left+width,u)),top+height/2);
-  ctx.strokeStyle='#ffffffdf';ctx.lineWidth=3;ctx.stroke();ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
-  ctx.fillStyle='#102b40ee';ctx.beginPath();ctx.roundRect(left,top,width,height,6);ctx.fill();
+  ctx.strokeStyle='#ffffffdf';ctx.lineWidth=3;ctx.stroke();ctx.strokeStyle=air?'#000':color;ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle=air?'#fffffff2':'#102b40ee';ctx.beginPath();ctx.roundRect(left,top,width,height,6);ctx.fill();
+  if(air){ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.stroke();}
   ctx.fillStyle=color;ctx.fillRect(left+5,top+5,4,height-10);
-  ctx.fillStyle='white';lines.forEach((s,i)=>ctx.fillText(s,left+14,top+13+17*i));
+  ctx.fillStyle=air?'#000':'white';lines.forEach((s,i)=>ctx.fillText(s,left+14,top+13+17*i));
   ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.fillStyle=color;
   if(pin){
    ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(u-7,v-15);ctx.lineTo(u+7,v-15);ctx.closePath();ctx.stroke();ctx.fill();
@@ -246,7 +264,7 @@ function markLabels(ctx,D,project,w,h){
   ctx.beginPath();ctx.arc(u,y,pin?7:4,0,Math.PI*2);ctx.fill();ctx.stroke();
   if(pin){ctx.fillStyle='white';ctx.beginPath();ctx.arc(u,y,2.5,0,7);ctx.fill();}
  }
- ctx.restore();
+ ctx.restore();return hits;
 }
 async function read(file,withPlan=false){
  if(file.size>100*1024**2)throw Error('3D HTML 파일은 100 MiB까지 지원합니다.');
@@ -405,11 +423,13 @@ function terrainScene(T,scene,D,textures){
   const canvas=mask?.image||document.createElement('canvas');
   canvas.width=Math.ceil((r-l)*scale)+4;canvas.height=Math.ceil((b-t)*scale)+4;
   const ctx=canvas.getContext('2d');
+  ctx.lineJoin='round';
   for(const zone of zones){
    ctx.beginPath();
    for(const [x,z] of zone.path)ctx.lineTo((x-l)*scale,(z-t)*scale);
-   ctx.closePath();ctx.fillStyle=zone.color+'70';ctx.fill('evenodd');
-   ctx.lineWidth=3;ctx.strokeStyle=zone.color;ctx.stroke();
+   ctx.closePath();
+   if(zone.kind!=='airspace'||zone.filled){ctx.fillStyle=zone.color+'70';ctx.fill('evenodd');}
+   ctx.lineWidth=zone.kind==='airspace'?8:3;ctx.strokeStyle=zone.kind==='airspace'?'#000':zone.color;ctx.stroke();
   }
   if(!mask){
    mask=new T.CanvasTexture(canvas);
@@ -475,12 +495,12 @@ async function load(file,progress=()=>{}){
   const {grid,world}=placement(lat,lon,localPosition,modern?data:null);
   return {min,max,world,grid,render,sample:(x,y)=>elevation(data.rows||data.terrain,...grid(x,y),data.w,data.h)};
  }
- function labels(ctx,camera,w,h,ratio=1){
+ function labels(ctx,camera,w,h,ratio=1,view=0){
   ctx.save();ctx.scale(ratio,ratio);
   markLabels(ctx,data,p=>{
    const q=new T.Vector3(...p).project(camera);
    return [(q.x+1)*w/2,(1-q.y)*h/2,q.z];
-  },w,h);
+  },w,h,view);
   ctx.restore();
  }
  const frames=new WeakMap();
@@ -518,14 +538,14 @@ async function load(file,progress=()=>{}){
    const canvas=previous?.canvas||ctx.canvas.ownerDocument.createElement('canvas');
    canvas.width=W;canvas.height=H;
    canvas.getContext('2d').drawImage(buffer,0,buffer.height-H,W,H,0,0,W,H);
-   labels(canvas.getContext("2d"),camera,w,h,W/w);
+   labels(canvas.getContext("2d"),camera,w,h,W/w,Number(!!cam.perspective));
    frames.set(ctx.canvas,{key,canvas});
    ctx.drawImage(canvas,0,0,w,h);
   }else{
    detail(...dem.grid(...cam.center),Math.max(w,h)/cam.scale);
    renderer.render(scene,camera);
    ctx.drawImage(buffer,0,buffer.height-H,W,H,0,0,w,h);
-   labels(ctx,camera,w,h);
+   labels(ctx,camera,w,h,1,Number(!!cam.perspective));
   }
  }
  function preview(host){
@@ -544,7 +564,7 @@ async function load(file,progress=()=>{}){
    renderer.setScissorTest(false);
    renderer.setSize(canvas.width,canvas.height,false);
    detail(controls.target.x,controls.target.z,camera.position.distanceTo(controls.target));
-   renderer.render(scene,camera);ctx.drawImage(renderer.domElement,0,0);labels(ctx,camera,w,h,ratio);
+   renderer.render(scene,camera);ctx.drawImage(renderer.domElement,0,0);labels(ctx,camera,w,h,ratio,1);
   }
   function go(i){
    const cx=span/2,cy=modern?elevation(data.rows,data.w/2,data.h/2,data.w,data.h):0;
