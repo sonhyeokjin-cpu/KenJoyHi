@@ -65,8 +65,8 @@ function buildings(T,items){
 }
 async function load(file){
  const data=await read(file);
- if(!root.THREE?.OrbitControls)await import('../lib/three-orbit.js');
- const T=root.THREE,scene=new T.Scene();
+ const {default:T}=await import('../lib/three-orbit.js?v=2');
+ const scene=new T.Scene();
  const loader=new T.TextureLoader();
  const [map,sat]=await Promise.all([loader.loadAsync('data:image/png;base64,'+data.tex),loader.loadAsync('data:image/jpeg;base64,'+data.sat)]);
  map.anisotropy=sat.anisotropy=8;
