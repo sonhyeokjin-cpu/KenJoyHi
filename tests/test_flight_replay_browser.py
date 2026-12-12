@@ -64,7 +64,11 @@ def main():
             page.locator('#wr-preview select').select_option('0')
             page.locator('#wr-preview canvas').hover()
             assert '120.00 m' in page.locator('#wr-preview output').inner_text()
-            page.locator('#wr-preview button').click()
+            page.locator('#wr-preview [data-tone=brightness]').fill('80')
+            assert 'brightness(80%)' in page.locator('#wr-preview canvas').evaluate('c=>c.style.filter')
+            page.locator('#wr-preview header button').click()
+            assert page.locator('.wr-options-panel [data-tone=brightness]').input_value()=='80'
+            page.locator('.wr-options-panel .wr-tone button').click()
             assert page.locator('#wr-dem-remove').is_disabled()
             assert not requests
             page.locator('.wr-asset-panel summary').click()
@@ -93,18 +97,23 @@ def main():
                 page.click('#wr-options-summary')
                 page.locator('#wr-map-file').set_input_files(model_file)
                 page.wait_for_selector('#wr-map-dialog canvas')
+                page.locator('#wr-map-dialog [data-tone=saturate]').fill('65')
+                page.locator('#wr-map-dialog [data-tone=hue-rotate]').fill('-12')
+                page.locator('#wr-map-dialog [data-tone=contrast]').fill('108')
+                style=page.locator('#wr-map-dialog canvas').evaluate('c=>c.style.filter')
+                assert 'contrast(108%)' in style and 'saturate(65%)' in style and 'hue-rotate(-12deg)' in style
                 page.click('[data-pose="1"]')
                 page.check('#wr-map-sat')
                 page.uncheck('#wr-map-sat')
                 page.click('#wr-map-dialog .wr-primary')
             assert page.locator('#wr-ghost-interval').input_value()=='0.2'
             assert page.locator('#wr-ghost-duration').input_value()=='3'
-            assert page.locator('#wr-aircraft option[value=rotary]').inner_text()=='회전익(아파치)'
+            assert page.locator('#wr-aircraft option[value=rotary]').inner_text()=='AH64_combat_helicopter_15m_noradome.obj'
             assert page.locator('#wr-aircraft').input_value()=='mah'
-            assert page.locator('#wr-aircraft option[value=mah]').inner_text()=='회전익(MAH)'
-            assert page.locator('#wr-aircraft option[value=fixed]').inner_text()=='고정익'
+            assert page.locator('#wr-aircraft option[value=mah]').inner_text()=='MAH.obj'
+            assert page.locator('#wr-aircraft option[value=fixed]').inner_text()=='KF21_Boramae_16.9m.obj'
             page.wait_for_function("!document.querySelector('#wr-aircraft option[value=surion]').disabled")
-            assert page.locator('#wr-aircraft option[value=surion]').inner_text()=='회전익(수리온)'
+            assert page.locator('#wr-aircraft option[value=surion]').inner_text()=='KUH1_Surion.obj'
             page.locator('#wr-lat').fill('GPS latitude')
             page.locator('.wr-picker-item').filter(has_text='GPS latitude').click()
             assert page.locator('#wr-lat').input_value()=='lat'
@@ -125,6 +134,16 @@ def main():
                 for view in ('quarter','top','side'):
                     assert page.locator('[data-camera='+view+'] canvas').get_attribute('data-terrain-source')=='model'
                 page.click('#wr-options-summary')
+                sample="""()=>Array.from(document.querySelectorAll('#wr-grid canvas'),c=>{
+                    const ctx=c.getContext('2d'), px=ctx.getImageData(0,0,c.width,c.height).data;
+                    let total=0;for(let i=0;i<px.length;i+=160)total+=px[i]+px[i+1]+px[i+2];
+                    return total;
+                })"""
+                before=page.evaluate(sample)
+                page.locator('.wr-options-panel [data-tone=brightness]').fill('50')
+                page.wait_for_function('before=>('+sample+')().every((v,i)=>v<before[i]*.85)',arg=before)
+                assert page.evaluate("Array.from(document.querySelectorAll('#wr-grid canvas')).every(c=>c.getContext('2d').filter==='none')")
+                page.locator('.wr-options-panel .wr-tone button').click()
                 page.click('#wr-map-remove')
                 page.click('#wr-options-close')
             assert len(requests)==1
@@ -140,6 +159,8 @@ def main():
             assert int(quarter.get_attribute('data-aircraft-pixels'))>=100
             assert quarter.get_attribute('data-airframe-length')=='19'
             assert quarter.get_attribute('data-model-source')=='MAH OBJ'
+            assert 'MAH.obj' in page.locator('#wr-model-info').inner_text()
+            assert page.locator('#wr-aircraft option[value="obj/FA50.obj"]').inner_text()=='FA50.obj'
             assert requests[0]['altitude_source']=='auto' and 'gps' in requests[0]['channels']
             assert quarter.get_attribute('data-altitude-source')=='gps'
             assert 'D+1 00:00:00.500000' in page.locator('#wr-time').inner_text()
@@ -367,8 +388,10 @@ def main():
             page.wait_for_function('Math.abs(replayPlayhead-3)<1e-6')
             detached.locator('#wr-close').click()
             page.wait_for_function('replayPlayhead===null && !!document.getElementById("wl-replay")')
+            page.locator('.wr-options-panel [data-tone=saturate]').evaluate("e=>{e.value=77;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}")
             # Reload with remembered mapping; export without launching Replay.
             page.reload(wait_until='load')
+            assert page.locator('.wr-options-panel [data-tone=saturate]').input_value()=='77'
             page.wait_for_function("typeof WaveLabReplayReport?.load==='function'")
             page.evaluate("""() => {
                 document.querySelector('[data-tab=plot]').click();
