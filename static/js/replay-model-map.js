@@ -461,7 +461,7 @@ async function load(file,progress=()=>{}){
  const [map,sat]=textures;
  progress('3D 지형 구성 중…');
  let renderer;
- try{renderer=new T.WebGLRenderer({antialias:true});}
+ try{renderer=new T.WebGLRenderer({antialias:true,alpha:true});}
  catch{textures.forEach(t=>t.dispose());throw Error('3D 모형 지도에 WebGL이 필요합니다. 브라우저 그래픽 가속을 확인하세요.');}
  renderer.setClearColor(0xf5f7f8);
  const sun=new T.DirectionalLight(0xfffefa,.56);sun.position.set(-4,6,2);
@@ -507,6 +507,7 @@ async function load(file,progress=()=>{}){
  const camera=new T.Camera();
  camera.matrixAutoUpdate=false;
  function render(ctx,cam,w,h,dem,offset){
+  renderer.setClearAlpha(cam.cockpit?0:1);
   const W=ctx.canvas.width,H=ctx.canvas.height;
   // Reuse a single drawing buffer across the three differently sized views.
   const buffer=renderer.domElement;
