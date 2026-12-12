@@ -359,36 +359,6 @@ function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
   for(const [t,c] of [[0,'#6a7780'],[.06,'#303b44'],[.33,'#18242e'],[.95,'#080d13'],[1,'#394450']])g.addColorStop(t,c);
   return g;
  }
- ctx.save();ctx.scale(w/1000,h/500);
- if(fixed){
-  for(const [width,c] of [[46,ink],[33,'#303e49'],[24,'#14212b'],[12,'#080f17']]){
-   ctx.beginPath();ctx.moveTo(24,405);ctx.bezierCurveTo(44,140,140,22,500,22);
-   ctx.bezierCurveTo(860,22,956,140,976,405);ctx.lineWidth=width;ctx.strokeStyle=c;ctx.stroke();
-  }
-  for(let j=0;j<2;j++){
-   ctx.save();if(j){ctx.translate(1000,0);ctx.scale(-1,1);}
-
-   line(174,73,106,389,ink,14);line(171,75,103,389,'#657887',2);
-   for(let k=0;k<7;k++)dotAt(165-k*8.6,115+k*40,2,'#6c7d88');
-   ctx.restore();
-  }
- }else{
-  // Mirror the outer posts only, keeping the forward field of view clear.
-  for(const side of [0,1]){
-   ctx.save();
-   if(side){ctx.translate(1000,0);ctx.scale(-1,1);}
-   line(22,0,-10,402,ink,50);line(22,0,-10,402,'#28333c',42);
-   line(32,0,0,402,'#44515b',2);
-   for(let n=1;n<6;n++)dotAt(22-32*n/6,402*n/6,2,'#7b8990');
-   ctx.restore();
-  }
- }
- for(const edge of [0,1]){
-  ctx.save();if(edge){ctx.translate(1000,0);ctx.scale(-1,1);}
-  ctx.beginPath();ctx.moveTo(0,398);ctx.lineTo(0,325);ctx.lineTo(161,375);ctx.lineTo(161,403);ctx.fillStyle=metal(325,82);ctx.fill();ctx.restore();
- }
- ctx.restore();
-
  // Keep the main panel centred in wide and portrait replay windows.
  const scale=Math.min(w/1000,h/455),width=w/scale;
  ctx.translate(w/2,h);ctx.scale(scale,scale);ctx.translate(-500,0);
