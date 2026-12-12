@@ -2,7 +2,11 @@
 from threading import Thread
 import os
 from werkzeug.serving import make_server
-from test_multi_chart_browser import app
+from test_multi_chart_browser import app, ROOT
+import sys
+sys.path.insert(0, str(ROOT))
+from backend.replay_assets import register_replay_assets
+register_replay_assets(app)
 
 def main():
     from playwright.sync_api import sync_playwright
@@ -65,7 +69,7 @@ def main():
             assert not requests
             page.locator('.wr-asset-panel summary').click()
             page.locator('#wr-options-close').click()
-            # The map is a user-owned local fixture, never checked into Git.
+            # The optional external map supplements the automatically loaded default.
             # Exercise the UMD/AMD conflict even without the local map fixture.
             assert page.evaluate("""async () => {
                 const original = window.define, prior = window.THREE;
@@ -82,6 +86,9 @@ def main():
                 }
             }""")
             model_file=os.environ.get('WAVELAB_SACHEON_HTML')
+            page.wait_for_function("!document.querySelector('#wr-map-preview').disabled")
+            assert page.locator('#wr-map-list').input_value()=='Sacheon_3D_100KM.html'
+            assert page.locator('#wr-terrain-style').input_value()=='model'
             if model_file:
                 page.click('#wr-options-summary')
                 page.locator('#wr-map-file').set_input_files(model_file)
@@ -114,7 +121,7 @@ def main():
             page.locator('.wr-custom-metrics summary').click()
             page.locator('#wr-load').click()
             page.wait_for_function("!document.getElementById('wr-play').disabled")
-            if model_file:
+            if model_file or page.locator('#wr-terrain-style').input_value()=='model':
                 for view in ('quarter','top','side'):
                     assert page.locator('[data-camera='+view+'] canvas').get_attribute('data-terrain-source')=='model'
                 page.click('#wr-options-summary')

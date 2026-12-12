@@ -1,3 +1,38 @@
-# Bundled KUH-1 Surion asset
+# WaveLab 항공기 OBJ 추가 안내
 
-`kuh1_surion_wavelab.json` is included in the repository and packaged with the existing static directory. Flight Replay loads it automatically and enables the Surion preset; manual JSON selection remains a fallback if the asset cannot be served. The file retains the original 3478 vertices / 6424 triangles, metre scale and bounding-box origin; FRD = (x,-y,-z). RGB face colors are sampled at original UV centroids from the supplied MTL and diffuse texture. This is not per-pixel texture mapping or verified actual CG. Main rotor phase is an illustrative animation, not measured azimuth.
+1. UTF-8 Wavefront OBJ를 이 폴더 바로 아래에 복사합니다. 기체당 파일 한 개를 사용합니다.
+2. 3D Flight Replay를 다시 열거나 Aircraft 옆 ↻ 버튼을 누릅니다. 새 파일명에서 확장자를 뺀 이름으로 표시됩니다.
+3. 오류가 있는 파일은 목록에서 제외됩니다. ↻ 옆 안내에서 파일명과 원인을 확인하세요. 기존 네 파일은 파일명에 맞춰 전용 프리셋을 사용하므로 새 기체는 다른 파일명으로 저장하세요.
+
+## 좌표계와 원점
+
+기본값은 미터, 오른손 좌표계, 기수 −Z, 오른쪽 날개 +X, 위쪽 +Y, 원점 (0, 0, 0), 고정익입니다. 별도 설정 없이 일반 OBJ를 쓸 수 있습니다. 다른 규격이면 파일 첫 부분에 다음과 같은 한 줄짜리 JSON 주석을 추가합니다.
+
+```obj
+# wavelab {"kind":"rotary","axis":"frd","unit":"m","origin":[0,0,0],"ghost":"auto"}
+```
+
+| 키 | 값 |
+|---|---|
+| kind | fixed 또는 rotary |
+| axis | obj 또는 frd. FRD는 +X 전방, +Y 우측, +Z 아래 |
+| unit | m, mm, ft |
+| origin | 원본 축과 원본 단위로 기록한 회전 기준점 세 좌표 |
+| ghost | auto, parts 또는 edges |
+
+먼저 각 정점에서 origin을 뺀 후 미터로 환산합니다. obj 축의 경우 FRD 좌표는 (−z, x, −y)입니다. 좌표 변환과 크기 조정을 모델링 프로그램에서 이미 적용했다면 중복 적용하지 마세요.
+
+- 원점은 비행 데이터가 나타내는 기준점입니다. 데이터가 CG 기준이면 모델의 동일한 CG를 원점으로 맞추세요. 기하학적 중심, 로터 중심, GPS 안테나 위치는 CG와 다를 수 있습니다. 원점이 다르면 자세 변화 중 기체가 관측점 주위를 도는 것처럼 보입니다.
+- CG가 확인되지 않은 경우 추정 위치임을 기록하세요. 모델의 외곽 상자 중심을 실측 CG로 간주하지 마세요. 번들 모델도 시각화용 기준점입니다.
+- 모든 부품은 같은 좌표계를 사용하고 적용되지 않은 이동, 회전, 배율을 내보내기 전에 확정하세요. 표시 배율을 실제 크기로 두고 수평 자세에서 기수 방향, 좌우 대칭, 기체 길이를 확인하세요. 양의 Roll에서 오른쪽이 내려가고 양의 Pitch에서 기수가 올라가는지 확인하세요.
+
+## 형상과 색상
+
+- 5 MiB 이하, 정점 20,000개 이하, 삼각형 12,000개 이하, 부품명 100개 이하입니다. 면은 미리 삼각형으로 분할하세요. 정점은 v x y z 형식입니다.
+- o 또는 g로 동체, 좌우 날개, 꼬리, 회전부를 분리하세요. 공통 부품명에 서로 다른 물체를 합치면 고스트 구분이 어려워집니다.
+- 별도 MTL이나 텍스처는 읽지 않습니다. 면 앞에 usemtl RGB_729DB2 형식으로 RGB 16진수 색을 지정할 수 있습니다. 수리온은 기존 면별 RGB 색상을 보존했습니다.
+- 사용자 회전익의 main_rotor_blades 또는 main_rotor_blade_1 형태의 그룹은 FRD 원점의 수직축 주위로 회전합니다. 이 축이 맞지 않으면 일반 그룹명을 사용해 정지 상태로 표시하세요. 회전은 시각 효과입니다.
+
+## 고스트
+
+별도 OBJ를 만들 필요가 없습니다. 기체와 잔상은 같은 좌표 변환을 사용합니다. 번들 기체는 검증된 주요 부품 목록을 사용합니다. 사용자 기체는 그룹 안에서 연결된 면을 분리하고 각 부품을 카메라에 투영한 후 윤곽을 그립니다. 복잡한 오목 형상은 단순화될 수 있습니다. 단일 연결체나 32개를 넘는 연결체는 원본 특징선을 제한적으로 표시합니다. 부품 간 빈 공간이 채워지면 edges를 지정하세요. 단일 연결체를 닫힌 윤곽으로 나타내려면 parts를 지정하세요.

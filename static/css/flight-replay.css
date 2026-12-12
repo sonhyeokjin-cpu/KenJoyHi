@@ -226,3 +226,9 @@
 #wl-replay #wr-map-dialog canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #wl-replay #wr-map-dialog canvas:active{cursor:grabbing}
 #wl-replay #wr-map-dialog summary{font-size:11px;cursor:pointer}
+#wl-replay #wr-map-list{max-width:min(270px,100%);min-width:130px;flex:1 1 165px}
+#wl-replay #wr-map-note{flex:1 0 100%;overflow-wrap:anywhere}
+#wl-replay #wr-asset-errors{color:#aa331c;max-width:240px;overflow-wrap:anywhere}
+#wl-replay #wr-asset-errors:empty{display:none}
+#wl-replay #wr-assets-refresh{font-size:16px;padding:3px 7px}
+#wl-replay #wr-aircraft{max-width:190px}
