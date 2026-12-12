@@ -20,7 +20,7 @@ def main():
                     return route.fulfill(json=dict(channels=available,descriptions={'lat':'GPS latitude','TEST-COLOR':'Test torque'},epoch=1,token='demo'))
                 if route.request.url.endswith('/terrain'):
                     assert route.request.headers.get('x-wavelab-replay-token')=='demo'
-                    return route.fulfill(json=dict(name='local.tif',width=4,height=4,bounds=[-1000,-1000,1000,1000],values=[120]*16,min=120,max=120,coverage=1,origin=[35,128],resolution=[500,500],unit='m'))
+                    return route.fulfill(json=dict(name='local.tif',source_shape=[4,4],source_crs='EPSG:4326',width=4,height=4,bounds=[-1000,-1000,1000,1000],values=[120]*16,min=120,max=120,coverage=1,origin=[35,128],resolution=[500,500],unit='m'))
                 body=route.request.post_data_json
                 requests.append(body)
                 assert (body['start'],body['end']) in [(2,6),(3,5)]
@@ -51,6 +51,19 @@ def main():
             page.wait_for_function("charts[0].plot.scales.x.min===2 && charts[0].plot.scales.x.max===6")
             page.locator('[data-tab=replay]').click()
             page.wait_for_function("!document.getElementById('wr-load').disabled")
+            page.locator('#wr-options-summary').click()
+            page.locator('.wr-asset-panel summary').click()
+            with page.expect_file_chooser() as chooser:
+                page.locator('#wr-preview-open').click()
+            chooser.value.set_files(dict(name='local.tif',mimeType='image/tiff',buffer=b'II*\x00mock'))
+            page.locator('#wr-preview select').select_option('0')
+            page.locator('#wr-preview canvas').hover()
+            assert '120.00 m' in page.locator('#wr-preview output').inner_text()
+            page.locator('#wr-preview button').click()
+            assert page.locator('#wr-dem-remove').is_disabled()
+            assert not requests
+            page.locator('.wr-asset-panel summary').click()
+            page.locator('#wr-options-close').click()
             assert page.locator('#wr-ghost-interval').input_value()=='0.2'
             assert page.locator('#wr-ghost-duration').input_value()=='3'
             assert page.locator('#wr-aircraft option[value=rotary]').inner_text()=='회전익(아파치)'
@@ -104,6 +117,7 @@ def main():
             assert page.locator('#wr-display-options #wr-show-logs').count()==0
             page.locator('#wr-show-logs').check()
             page.locator('#wr-show-logs').uncheck()
+            page.locator('#wr-options-summary').click()  # Logs is outside the panel and dismisses it.
             page.locator('#wr-side-mode').select_option('world')
             assert page.locator('[data-camera=side] canvas').get_attribute('data-side-mode')=='world'
             page.locator('#wr-side-mode').select_option('heading')
@@ -185,8 +199,9 @@ def main():
             assert not page.locator('#wr-mapping').is_visible()
             page.locator('#wr-settings-toggle').click()
             page.locator('#wr-maximize').click()
-            assert page.locator('#wl-replay').evaluate("e=>e.classList.contains('wr-full')")
+            assert not page.locator('#wl-replay').evaluate("e=>e.classList.contains('wr-full')")
             page.locator('#wr-maximize').click()
+            assert page.locator("#wl-replay").evaluate("e=>e.classList.contains('wr-full')")
             page.locator('[data-focus=quarter]').click()
             assert page.locator('#wr-grid canvas:visible').count()==1
             page.locator('[data-focus=quarter]').click()
@@ -325,11 +340,13 @@ def main():
             assert not page.locator('#wl-replay').evaluate('e=>e.open')
             assert page.evaluate('WaveLabReplayReport.available({min:2,max:6})')
             with page.expect_download() as download:
-                page.locator('#plot-export-open').click()
+                page.locator('#plot-export-open').evaluate('button => button.click()')  # toolbar proxy target
                 page.get_by_label('HTML에 3D Flight Replay 포함',exact=False).check()
                 page.get_by_role('button',name='HTML · offline zoom / pan').click()
             report=browser.new_page()
-            report.goto(download.value.path().as_uri())
+            html = download.value.path().with_suffix('.html')
+            download.value.save_as(html)
+            report.goto(html.as_uri())
             assert report.locator('#replay-report canvas').count()==3
             report.locator('#replay-seek').evaluate("e=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             report.wait_for_function("Array.from(document.querySelectorAll('#replay-report canvas')).every(c=>c.dataset.frame==='2'&&c.dataset.valid==='false')")

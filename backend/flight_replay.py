@@ -253,6 +253,11 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
             return jsonify(error=str(e)),400
         finally:
             workflow_lock.release()
+    @bp.get('/terrain/session')
+    def terrain_session():
+        # Terrain preview does not require a chart database.
+        return jsonify(token=token)
+
     @bp.post('/terrain')
     def terrain():
         if not terrain_lock.acquire(False):
@@ -264,7 +269,7 @@ def register_flight_replay(app, db_path, workflow_lock, epoch):
             if file is None or not (file.filename or '').lower().endswith(('.tif','.tiff')):
                 return jsonify(error='Select a GeoTIFF (.tif/.tiff)'),400
             meta=json.loads(request.form.get('metadata','{}'))
-            result=prepare_dem(file.stream.read(MAX_UPLOAD+1),meta)
+            result=prepare_dem(file.stream,meta)
             result['name']=(file.filename or 'DEM').replace('\\','/').split('/')[-1][:160]
             return jsonify(result)
         except ImportError as e:
