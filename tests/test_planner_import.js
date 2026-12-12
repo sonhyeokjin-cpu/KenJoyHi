@@ -27,6 +27,13 @@ async function run(){
  const layer=await read(file({name:'layer',map,annotations:[note]}),true);
  assert.deepEqual(layer.annotations,[note]);
  assert.equal(layer.plan,undefined);
+ const air={kind:'airspace',path:[[1,1],[4,2],[2,5]],color:'#000000',label:'A',offsets:[[45,-64],null]};
+ for(const item of [air,{...air,filled:true},{...note,offsets:[null,[0,-5]]}]){
+  const plan=await read(file({...legacy,annotations:[item]}),true);
+  assert.deepEqual(plan.annotations,[item]);
+ }
+ for(const offsets of [[],[null,[1]],[[1,1e10],null],['x',null]])
+  await assert.rejects(read(file({...legacy,annotations:[{...air,offsets}]})),/설명 위치/);
  for(const extra of [{path:[[12,1]]},{kind:'avoid'},{color:'red'},{label:'x'.repeat(81)}])
   await assert.rejects(read(file({...legacy,annotations:[{...note,...extra}]})),/구역/);
  await assert.rejects(read(file({...legacy,map:{...map,images:[img,img,'https://invalid']}})),/이미지/);

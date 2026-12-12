@@ -75,3 +75,11 @@ body:not(.viewer) #list button:after{content:'⠿';position:absolute;right:8px;t
 nav button,nav select,header button,#tools button,#marks{height:31px;box-sizing:border-box;padding-block:0}
 @media(max-width:1000px){#tools{gap:4px}.modes{flex-wrap:wrap}#sidebar{width:185px}#layers{gap:7px}#tools button{padding-inline:7px}#list span{font-size:10px}}
 @media(max-width:740px){main{flex-wrap:wrap;min-height:425px}#sidebar{width:100%;height:142px;flex-direction:row;order:3}#summary{flex-direction:column}section{height:calc(100% - 146px)}.group{padding:4px;min-width:0}.map-only section{height:100%}}
+[data-tool=airspace] i{background:transparent;border:2px solid #000;box-sizing:border-box;box-shadow:none}
+[data-tool=airspace][aria-pressed=true] i{border-color:white}
+section.over-label{cursor:move!important}
+section.moving-label{cursor:grabbing!important}
+#labelHelp{font-size:12px;color:#45617a;white-space:normal}
+#resetLabel{margin-bottom:12px;color:#006864}
+#markForm>div{flex-wrap:wrap;padding-inline:0}
+#removeMark{background:#fff6f5;border-color:#eac0bd}

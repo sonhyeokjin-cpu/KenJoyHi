@@ -268,7 +268,7 @@ let missions=[],bends=[],ordered=[],cardSource=-1;
 const visible=id=>$('show'+id).checked;
 const shape=(nodes,knots)=>F.shape(nodes,knots,ground,Math.min(D.step,D.stepZ||D.step));
 function visibleMarks(){
- return D.annotations.filter(a=>visible({pin:'Pin',caution:'Caution',avoid:'Avoid'}[a.kind]));
+ return D.annotations.filter(a=>visible({pin:'Pin',caution:'Caution',avoid:'Avoid',airspace:'Airspace'}[a.kind]));
 }
 let painted;
 function layers(){
@@ -276,7 +276,7 @@ function layers(){
  $('missionGroup').hidden=!visible('Mission');
  $('sidebar').hidden=!!saved&&!visible('WP')&&!visible('Mission');
  if(!D)return;
- const mask=[terrain,D.annotations,visible('Caution'),visible('Avoid')];
+ const mask=[terrain,D.annotations,visible('Caution'),visible('Avoid'),visible('Airspace')];
  if(mask.some((v,i)=>v!==painted?.[i])){
   terrain.paintZones(visibleMarks());
   painted=mask;
@@ -401,12 +401,61 @@ function dragBend(d,x,z){
  bends=d.old.slice();bends[d.index]={...d.handle,x,z};
  route=shape(points,bends);refreshStations();overlay();
 }
+// Screen-space label offsets keep the geometry and the other view intact.
+const labelHits=[[],[]];
+let labelDrag=null;
+if(!saved)views.forEach((view,i)=>{
+ function hitAt(e){
+  if(tool!=='route'||!D||drag)return;
+  const r=view.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  return labelHits[i].findLast(b=>x>=b.left&&x<=b.left+b.width&&y>=b.top&&y<=b.top+b.height);
+ }
+ view.addEventListener('pointerdown',e=>{
+  if(e.button!==0||e.shiftKey||labelDrag)return;
+  const hit=hitAt(e);if(!hit)return;
+  e.stopImmediatePropagation();cancelClick();
+  labelDrag={id:e.pointerId,hit,x:e.clientX,y:e.clientY};
+  view.setPointerCapture(e.pointerId);
+  view.classList.add('moving-label');
+ },true);
+ view.addEventListener('pointermove',e=>{
+  const d=labelDrag;
+  if(!d){
+   view.classList.toggle('over-label',!!hitAt(e));return;
+  }
+  if(e.pointerId!==d.id)return;
+  e.stopImmediatePropagation();
+  const dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(!d.offsets&&Math.hypot(dx,dy)<4)return;
+  const {item,left,top,width,height,u,y}=d.hit;
+  d.offsets=item.offsets?.slice()||[null,null];
+  d.offsets[i]=[F.clamp(left+dx,5,view.clientWidth-width-5)+width/2-u,
+                F.clamp(top+dy,4,view.clientHeight-height-4)+height/2-y];
+  overlay(true);
+ },true);
+ function release(e){
+  const d=labelDrag;if(!d||e.pointerId!==d.id)return;
+  e.stopImmediatePropagation();labelDrag=null;
+  view.classList.remove('over-label','moving-label');
+  const index=D.annotations.indexOf(d.hit.item);
+  if(e.type!=='pointerup'||index<0){overlay();return;}
+  if(!d.offsets){showMark(index,d.hit.item);return;}
+  const marks=D.annotations.slice();
+  marks[index]={...d.hit.item,offsets:d.offsets};
+  remember();D.annotations=marks;update();
+ }
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(event,release,true);
+});
 function drawNotes(ctx,i){
  const annotations=visibleMarks();
  if(visible('Mission'))ordered.forEach(({note,p},j)=>{
   annotations.push({kind:'mission',position:p,color:'#7837bd',label:'M'+number(j)+'  '+note.label});
  });
- M.markLabels(ctx,{...D,annotations},p=>project(p,i),views[i].clientWidth,views[i].clientHeight);
+ if(labelDrag?.offsets){
+  const k=annotations.indexOf(labelDrag.hit.item);
+  if(k>=0)annotations[k]={...annotations[k],offsets:labelDrag.offsets};
+ }
+ labelHits[i]=M.markLabels(ctx,{...D,annotations},p=>project(p,i),views[i].clientWidth,views[i].clientHeight,i);
  if(i||tool!=='curve')return;
  ctx.save();
  for(const b of bends){
@@ -452,7 +501,7 @@ function update(){
  if(!aircraft&&points.length)warnings.push('사용 가능한 항공기 OBJ가 없습니다');
  message(warnings.length?'주의 · '+warnings.join(' / '):saved?
   !saved.points?'구역과 핀을 표시한 지도입니다. 우클릭 이동 · 휠 확대 · 쿼터뷰 드래그 회전':'하단 슬라이더 또는 왼쪽 카드로 이동하세요. 고도는 지도 기준 절대고도입니다.':
-  '탑뷰 클릭으로 추가 · 번호 클릭으로 수정 · 드래그로 이동 · 다른 번호에 놓아 순서 교환 · 우클릭 이동 · 더블클릭 중심 지정',!!warnings.length);
+  '탑뷰 클릭으로 추가 · 번호 클릭으로 수정 · 드래그로 이동 · 설명 드래그로 이동 · 설명 클릭으로 수정·삭제 · 우클릭 이동 · 더블클릭 중심 지정',!!warnings.length);
  markList();
  overlay();
 }
@@ -497,11 +546,11 @@ function edit(i,x,z){
 }
 // Mark paths use local horizontal metres. Persist only finished shapes.
 // Immutable edits let the route undo stack share paths between versions.
-const titles={pin:'핀',caution:'주의구역',avoid:'회피구역'};
-const colors={pin:'#186bd9',caution:'#f59e0b',avoid:'#e63630'};
+const titles={pin:'핀',caution:'주의구역',avoid:'회피구역',airspace:'공역'};
+const colors={pin:'#186bd9',caution:'#f59e0b',avoid:'#e63630',airspace:'#000000'};
 let tool='route',draft=[],editing=-1,hover;
 function tools(){
- const drawing=tool==='caution'||tool==='avoid';
+ const drawing=['caution','avoid','airspace'].includes(tool);
  for(const b of document.querySelectorAll('[data-tool]')){
   b.setAttribute('aria-pressed',String(b.dataset.tool===tool));
   b.disabled=!D||(['mission','curve'].includes(b.dataset.tool)&&!route?.total);
@@ -522,7 +571,7 @@ function tools(){
 function choose(next,index=-1){
  cancelClick();
  if(['mission','curve'].includes(next))$('showPath').checked=true;
- if(next==='route'&&!saved)$('showWP').checked=true;
+
  draft=[];hover=null;tool=next;editing=index;drag=null;
  if(D){layers();update();}
 }
@@ -536,6 +585,21 @@ function showMark(index,shape){
  $('kind').value=shape.kind;
  $('caption').value=shape.label;
  $('tint').value=shape.color;
+ $('filled').checked=!!shape.filled;
+ function fillOptions(){
+  const air=$('kind').value==='airspace';
+  $('airFill').hidden=!air;
+  $('tint').parentElement.hidden=air&&!$('filled').checked;
+ }
+ $('kind').onchange=()=>{
+  const kind=$('kind').value;
+  $('tint').value=kind===shape.kind?shape.color:colors[kind];
+  fillOptions();
+ };
+ $('filled').onchange=fillOptions;fillOptions();
+ let offsets=shape.offsets;
+ $('resetLabel').hidden=!offsets;
+ $('resetLabel').onclick=()=>{offsets=null;$('resetLabel').hidden=true;};
  $('redraw').hidden=$('removeMark').hidden=!existing;
  $('redraw').textContent=shape.kind==='pin'?'위치 변경':'다시 그리기';
  $('redraw').onclick=()=>{$('markEditor').close();choose(shape.kind,index);};
@@ -546,7 +610,11 @@ function showMark(index,shape){
   e.preventDefault();
   const marks=D.annotations.slice();
   const kind=shape.kind==='pin'?'pin':$('kind').value;
-  marks[existing?index:marks.length]={kind,label:$('caption').value.trim(),color:$('tint').value,path:shape.path};
+  const item={kind,label:$('caption').value.trim(),color:$('tint').value,path:shape.path};
+  if(offsets)item.offsets=offsets;
+  if(kind==='airspace'&&$('filled').checked)item.filled=true;
+  marks[existing?index:marks.length]=item;
+  $('show'+kind[0].toUpperCase()+kind.slice(1)).checked=true;
   $('markEditor').close();changed(marks);
  };
  $('markEditor').showModal();$('caption').select();
@@ -585,7 +653,7 @@ function sketch(){
  const dots=draft.map(([x,z])=>screen([x,0,z]));
  for(const [x,y] of dots)ctx.lineTo(x,y);
  if(hover)ctx.lineTo(...screen([hover[0],0,hover[1]]).slice(0,2));
- ctx.closePath();ctx.fill('evenodd');ctx.stroke();
+ ctx.closePath();if(tool!=='airspace')ctx.fill('evenodd');ctx.stroke();
  ctx.fillStyle='white';
  if(dots.length<60)for(const [x,y] of dots){
   ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.stroke();
@@ -594,6 +662,7 @@ function sketch(){
 }
 for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>{
  if(draft.length&&tool!=='pin'&&!confirm('작성 중인 구역을 취소할까요?'))return;
+ if(b.dataset.tool==='route')$('showWP').checked=true;
  choose(b.dataset.tool);
 };
 $('marks').onchange=()=>{
@@ -801,7 +870,7 @@ async function exportPlan(mapOnly=false){
  try{
   // No original HTML, server addresses, local paths, or executable OBJ content.
   const {annotations,...base}=D;
-  const payload={format:'WaveLabPlanner',version:3,map:packMap(base),name:$('name').textContent,annotations};
+  const payload={format:'WaveLabPlanner',version:4,map:packMap(base),name:$('name').textContent,annotations};
   if(!mapOnly)Object.assign(payload,{unit:$('unit').value,points,bends,missions,
    model:{filename:model.filename,faces:model.faces.map(({p,c})=>({p,c}))}});
   const data=JSON.stringify(payload,
