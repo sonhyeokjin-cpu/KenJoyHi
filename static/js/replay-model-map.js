@@ -420,7 +420,13 @@ function terrainScene(T,scene,D,textures){
   uniforms.zoneBox.value.set(l/w,t/height,w*scale/canvas.width,height*scale/canvas.height);
  }
  paintZones();
- return {detail,layers,paintZones};
+ function pick(camera,ndc){
+  if(!terrain)return;
+  const ray=new T.Raycaster();
+  ray.setFromCamera(ndc,camera);
+  return ray.intersectObject(terrain,false)[0]?.point;
+ }
+ return {detail,layers,paintZones,pick};
 }
 async function load(file,progress=()=>{}){
  const data=await read(file);
