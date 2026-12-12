@@ -11,7 +11,7 @@ assert(localPosition(0,-179.999,0,179.999)[0]>0);
 const d={valid:[true,false,true],altitude_source:'radar',values:{lat:[35,null,35.001],lon:[128,null,128],radar:[100,null,100]}};
 const s=makeScene(d,10);assert.equal(s.points[1],null);assert.equal(s.points[0][2]-s.terrain(...s.points[0]),100);
 console.log('flight replay geometry OK');
-const {rotorPoint,rotorPhases,installSurion}=require('../static/js/flight-replay.js');
+const {rotorPoint,rotorPhases}=require('../static/js/flight-replay.js');
 near(rotorPoint([9.5,0,-1.6],'main_rotor_blade_1','surion',Math.PI/2),[1.6,-7.9,-1.6]);
 near(rotorPoint([2,0,-2],'Main_Rotor_Blades','rotary',Math.PI/2),[0,-2,-2]);
 near(rotorPoint([2,0,-2],'main_rotor_blades','mah',Math.PI/2),[0,-2,-2]);
@@ -22,11 +22,8 @@ near(rotorPoint([1.6,0,-1.6],'main_rotor_blade_1','surion',Math.PI/2),[1.6,0,-1.
 near(rotorPoint([2,0,-2],'fuselage_shell','surion',Math.PI/2),[2,0,-2]);
 assert.equal(rotorPhases({time:[0,1,2,3],valid:[true,true,false,true],values:{rpm:[100,100,100,100]}})[3],2*Math.PI*.65);
 assert.equal(rotorPhases({time:[0,1],valid:[true,true],values:{rpm:[0,0]}})[1],0);
-assert.throws(()=>installSurion({format:'wavelab-surion-v1'}));
-const assetPath=require('node:path').join(__dirname,'../static/models/kuh1_surion_wavelab.json');
-assert(require('node:fs').existsSync(assetPath),'Bundled Surion mesh must exist');
 {
- const asset=JSON.parse(require('node:fs').readFileSync(assetPath,'utf8')),surion=installSurion(asset);
+ const surion=aircraftFor('surion');
  assert.equal(surion.faces.length,6424);assert.equal(surion.sourceVertexCount,3478);assert(surion.ghostComponents.length>8);assert(surion.materialColors);
 }
 
@@ -358,4 +355,17 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
  assert.equal(scene.points[1],null);
  assert.equal(scene.demCoverage,.5);
  assert.equal(makeScene({...flight,altitude_source:'gps'},0,0,dem,2).points[1][2],65);
+}
+
+{
+ const geometry='v 1 2 3\nv 3 2 3\nv 1 4 3\nv 3 4 3\nusemtl RGB_1C2335\nf 1 2 3\nf 2 4 3\n';
+ const obj=importOBJ('# wavelab {"axis":"frd","origin":[1,2,3],"kind":"rotary"}\n'+geometry);
+ near(obj.faces[0].p[0],[0,0,0]);
+ assert.equal(obj.kind,'rotary');
+ assert.deepEqual(obj.faces[0].c,[28,35,53]);
+ assert(!obj.ghostComponents&&obj.ghostLines.length>0);
+ const separated=importOBJ(geometry+'g Second\nf 2 3 4\n',{axis:'frd'});
+ assert.equal(separated.ghostComponents.length,2);
+ assert.throws(()=>importOBJ('v 0 0 0\nf 1 2 3'),/bounds/);
+ console.log('OBJ color, origin and automatic ghost selection OK');
 }

@@ -84,9 +84,11 @@ function demHeight(d,x,y,offset=0){
 }
 function importOBJ(text,options={}){
  if(typeof text!=='string'||text.length>5*1024*1024)throw Error('OBJ 최대 5 MiB');
- const {axis='obj',unit='m',origin=[0,0,0],kind='fixed',name='User OBJ'}=options,scale={m:1,mm:.001,ft:.3048}[unit];
- if(!scale||!['obj','frd'].includes(axis)||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite)||!['fixed','rotary'].includes(kind))throw Error('좌표계/단위/원점 설정 오류');
- const vertices=[],groups=new Map();let part='Fuselage',count=0;
+ const header=text.match(/^#\s*wavelab\s+({[^\r\n]*})\s*$/mi);
+ const meta=header?JSON.parse(header[1]):{};
+ const {axis='obj',unit='m',origin=[0,0,0],kind='fixed',name='User OBJ'}={...meta,...options},scale={m:1,mm:.001,ft:.3048}[unit];
+ if(!Number.isFinite(scale)||!['obj','frd'].includes(axis)||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite)||!['fixed','rotary'].includes(kind))throw Error('좌표계/단위/원점 설정 오류');
+ const vertices=[],groups=new Map(),colors=new Map();let rgb=null,part='Fuselage',count=0;
  for(const line of text.split(/\r?\n/)){
   const a=line.split('#')[0].trim().split(/\s+/);
   if(a[0]==='v'){
@@ -96,12 +98,14 @@ function importOBJ(text,options={}){
    if(v.some(x=>Math.abs(x)>2000)||vertices.length>=20000)throw Error('OBJ: 좌표/정점 한도 초과');
    vertices.push(v);
   }else if(a[0]==='o'||a[0]==='g'){part=a.slice(1).join(' ').slice(0,100)||'Part';}
-  else if(a[0]==='f'){
+  else if(a[0]==='usemtl'){
+   rgb=/^RGB_[0-9a-f]{6}$/i.test(a[1])?a[1].slice(4).match(/../g).map(x=>parseInt(x,16)):null;
+  }else if(a[0]==='f'){
    if(a.length!==4)throw Error('OBJ 내보내기에서 Triangulate를 활성화하세요.');
    const ids=a.slice(1).map(s=>{const x=s.split('/')[0];if(!/^-?\d+$/.test(x))throw Error('OBJ face index');const n=Number(x),i=n<0?vertices.length+n:n-1;if(!Number.isSafeInteger(i)||i<0||i>=vertices.length)throw Error('OBJ face index out of bounds');return i;});
    if(++count>12000)throw Error('OBJ 최대 12,000 삼각형');
-   if(!groups.has(part)){if(groups.size>=100)throw Error('OBJ 최대 100개 부품');groups.set(part,[]);}
-   groups.get(part).push(...ids);
+   if(!groups.has(part)){if(groups.size>=100)throw Error('OBJ 최대 100개 부품');groups.set(part,[]);colors.set(part,[]);}
+   groups.get(part).push(...ids);colors.get(part).push(rgb);
   }
  }
  if(!count)throw Error('OBJ 삼각형 없음');
@@ -109,9 +113,27 @@ function importOBJ(text,options={}){
  for(const i of used)for(let k=0;k<3;k++){mins[k]=Math.min(mins[k],vertices[i][k]);maxs[k]=Math.max(maxs[k],vertices[i][k]);}
  const length=maxs[0]-mins[0],width=maxs[1]-mins[1];
  if(length<.01||width<.01||Math.max(length,width)>500)throw Error('OBJ 실제 치수 및 단위를 확인하세요.');
- const asset={vertices,groups:[...groups]},model=rotaryModel.createMesh(asset,{kind,length,width,source:name.slice(0,160),sourceFaceCount:count,sweep:false,custom:true});
+ const asset={vertices,groups:[...groups],colors:[...colors.values()]};
+ const preset=options.preset;
+ const model=rotaryModel.createMesh(asset,{kind,length:options.length||length,width:options.width||width,
+  source:name.slice(0,160),sourceFaceCount:count,sweep:preset==='rotary',custom:!preset,
+  materialColors:asset.colors.some(row=>row.some(Boolean))});
  if(!model.faces.length)throw Error('OBJ 유효한 삼각형 없음');
- model.ghostComponents=fixedModel.buildGhostComponents(asset,true).sort((a,b)=>b.points.length-a.points.length).slice(0,12);
+ if(preset==='fixed')model.ghostComponents=fixedModel.buildGhostComponents(asset);
+ else if(preset==='mah'||preset==='rotary')model.ghostComponents=rotaryModel.rotaryGhostComponents(asset);
+ else if(preset==='surion'){
+  const major={...asset,groups:asset.groups.filter(([n])=>/^(fuselage_shell|engine_cowling|tail_fin|horiz_stabilizer|main_rotor_blade_|tail_rotor_blade_|main_gear_sponson_)/.test(n))};
+  model.ghostComponents=fixedModel.buildGhostComponents(major,true);
+ }else{
+  // Do not bridge distinct parts, or force a concave single shell into one convex hull.
+  const parts=fixedModel.buildGhostComponents(asset,true);
+  if(meta.ghost!=='edges'&&parts.length<=32&&(parts.length>1||count===1||meta.ghost==='parts'))model.ghostComponents=parts;
+ }
+ if(!model.ghostComponents?.length){
+  delete model.ghostComponents;
+  model.ghostLines=model.ghostLines.slice(0,480);
+  if(!model.ghostLines.length)model.ghostLines=model.faces.slice(0,160).flatMap(({p})=>p.map((a,i)=>({a,b:p[(i+1)%3]})));
+ }
  return model;
 }
 
@@ -163,30 +185,21 @@ function smoothStations(stations,subdivisions=3){
  }
  out.push(stations[n-1].slice());return out;
 }
-function mesh(kind='rotary'){return kind==='fixed'?fixedModel.create():rotaryModel.create();}
-
-const AIRCRAFT={mah:rotaryModel.createMAH(),rotary:mesh('rotary'),fixed:mesh('fixed')};
-function aircraftFor(kind){return AIRCRAFT[kind]||AIRCRAFT.mah;}
-// The supplied Surion asset is already transformed from X-forward/Y-port/Z-up
-// into FRD by diag(1,-1,-1); it retains the exact geometric-box origin.
-function installSurion(asset){
- if(asset?.format!=='wavelab-surion-v1'||asset.axis!=='FRD'||asset.units!=='m'||!Array.isArray(asset.vertices)||asset.vertices.length!==3478||!Array.isArray(asset.groups)||!Array.isArray(asset.colors))throw Error('수리온 WaveLab JSON 형식 오류');
- const v=asset.vertices,good=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
- if(!v.every(good))throw Error('정점 좌표 오류');
- const lo=[0,1,2].map(k=>Math.min(...v.map(p=>p[k]))),hi=[0,1,2].map(k=>Math.max(...v.map(p=>p[k])));
- if(lo.some((n,k)=>Math.abs(n+hi[k])>1e-6)||hi.some((n,k)=>Math.abs(n-[9.5,7.9,2.525][k])>1e-6))throw Error('수리온 원점/크기 불일치');
- let count=0;const names=new Set();
- for(const [i,g] of asset.groups.entries()){
-  if(!Array.isArray(g)||typeof g[0]!=='string'||names.has(g[0])||!Array.isArray(g[1])||g[1].length%3||!g[1].every(n=>Number.isInteger(n)&&n>=0&&n<v.length)||!Array.isArray(asset.colors[i])||asset.colors[i].length!==g[1].length/3||!asset.colors[i].every(c=>good(c)&&c.every(x=>Number.isInteger(x)&&x>=0&&x<=255)))throw Error('수리온 면/색상 오류');
-  names.add(g[0]);count+=g[1].length/3;
+const presets={
+ mah:{file:'MAH.obj',name:'MAH OBJ',kind:'rotary',axis:'frd',length:19,width:15.8},
+ rotary:{file:'AH64_combat_helicopter_15m_noradome.obj',name:'AH64 OBJ',kind:'rotary',origin:[0,1.7,-1.31388],length:15,width:12.37224},
+ fixed:{file:'KF21_Boramae_16.9m.obj',name:'KF21 OBJ',kind:'fixed',origin:[0,1.8,0],length:16.9,width:11.2},
+ surion:{file:'KUH1_Surion.obj',name:'KUH-1 Surion OBJ · geometric center',kind:'rotary',axis:'frd',length:19,width:15.8}
+};
+const AIRCRAFT=Object.create(null);
+const noMesh={length:19,width:15.8,source:'OBJ 준비 중',faces:[],lines:[],ghostLines:[]};
+function aircraftFor(kind){return AIRCRAFT[kind]||AIRCRAFT.mah||Object.values(AIRCRAFT)[0]||noMesh;}
+function mesh(kind='rotary'){return aircraftFor(kind);}
+if(typeof module!=='undefined'&&module.exports){
+ for(const [preset,spec] of Object.entries(presets)){
+  const path=require('node:path').join(__dirname,'../models',spec.file);
+  AIRCRAFT[preset]=importOBJ(require('node:fs').readFileSync(path,'utf8'),{...spec,preset});
  }
- if(count!==6424||!names.has('main_rotor_blade_1')||!names.has('tail_rotor_blade_1'))throw Error('수리온 삼각형/로터 그룹 오류');
- const model=rotaryModel.createMesh(asset,{kind:'rotary',length:19,width:15.8,source:'KUH-1 Surion OBJ · geometric center',sourceFaceCount:count,sweep:false,materialColors:true});
- // Keep connected groups separate; no global convex hull across blades or tail.
- const major={...asset,groups:asset.groups.filter(([n])=>/^(fuselage_shell|engine_cowling|tail_fin|horiz_stabilizer|main_rotor_blade_|tail_rotor_blade_|main_gear_sponson_)/.test(n))};
- model.ghostComponents=fixedModel.buildGhostComponents(major,true);
- if(model.faces.length!==count||!model.ghostComponents.length)throw Error('수리온 모델 구성 오류');
- AIRCRAFT.surion=model;return model;
 }
 // Visual phase only, not a measured rotor azimuth. Both existing main rotor
 // models are centered on x=y=0; the supplied Surion hub is x=1.6,y=0.
@@ -700,7 +713,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  canvas.dataset.aircraftPixels=pt?String(Math.round(Math.max(aircraft.length,aircraft.width)*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
  canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.ghostMode=aircraft.ghostComponents?'silhouette':'wire';canvas.dataset.ghostShapeCount=String(ghostShapeCount);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.modelSource=aircraft.source;canvas.dataset.modelFaces=String(aircraft.faces.length);canvas.dataset.modelOpacity=String(faceOpacity(settings.wireOnly,settings.opacity,settings.painted));canvas.dataset.modelMaterial=settings.wireOnly?'wire':settings.painted?'painted':'translucent';canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
 }
-const core={replayLogAnchors,replayLogState,imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip,bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,demHeight,importOBJ,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose,installSurion,rotorPoint,rotorPhases};
+const core={replayLogAnchors,replayLogState,imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip,bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,demHeight,importOBJ,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose,rotorPoint,rotorPhases};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
 if(typeof document==='undefined')return;
 const launch=document.getElementById('flight-replay-open');if(!launch)return;
@@ -750,35 +763,61 @@ try{const saved=JSON.parse(root.localStorage.getItem(visualKey)||'null');if(save
 function saveVisual(){try{root.localStorage.setItem(visualKey,JSON.stringify({mahPresetVersion:1,model:$('wr-aircraft').value,wire:$('wr-wire').checked,surface:$('wr-surface').value,scale:$('wr-true-scale').checked,opacity:opacityPercent($('wr-opacity').valueAsNumber),terrainStyle:$('wr-terrain-style').value}));}catch{}}
 function syncOpacity(){const wire=$('wr-wire').checked,painted=$('wr-surface').value==='painted',value=opacityPercent($('wr-opacity').valueAsNumber);$('wr-opacity-value').textContent=(wire?'4.5':painted?'100':value)+'%';$('wr-opacity').disabled=wire||painted;$('wr-opacity-reset').disabled=wire||painted;$('wr-opacity-note').textContent=wire?'Wire only · 면 4.5% (기존 모드)':painted?'Painted · 면 100% / 재질 음영':'면 불투명도 · 100% = 불투명';}
 function modelChanged(){syncOpacity();saveVisual();draw();}
-const surionInput=document.createElement('input');surionInput.type='file';surionInput.accept='.json';surionInput.hidden=true;
-const surionLoad=document.createElement('button');surionLoad.type='button';surionLoad.textContent='Load Surion';surionLoad.title='수리온 WaveLab JSON 모델 불러오기';$('wr-aircraft').after(surionLoad,surionInput);
-const surionOption=$('wr-aircraft').querySelector('[value=surion]');
-const surionAssetURL=new URL('../models/kuh1_surion_wavelab.json',document.currentScript?.src||new URL('static/js/flight-replay.js',document.baseURI));
-surionAssetURL.searchParams.set('v','20261211-bundled');
-function activateSurion(asset,select=false){installSurion(asset);surionOption.disabled=false;surionOption.textContent='회전익(수리온)';surionOption.title='내장 모델 · FRD / 기하학 중심';if(select){$('wr-aircraft').value='surion';modelChanged();}else{try{if(JSON.parse(root.localStorage.getItem(visualKey)||'{}').model==='surion')$('wr-aircraft').value='surion';}catch{}}surionLoad.hidden=true;surionLoad.title='수리온 모델 다시 불러오기';}
-surionLoad.onclick=()=>surionInput.click();
-surionInput.onchange=async()=>{try{const file=surionInput.files[0];if(!file)return;if(file.size>2*1024*1024)throw Error('모델 파일 크기 초과');activateSurion(JSON.parse((await file.text()).replace(/^\uFEFF/,'')),true);setStatus('수리온 모델 · FRD / 기하학 중심 / 제공 색상');}catch(e){setStatus(e.message);}finally{surionInput.value='';}};
-let surionLoadPromise=null;
-function loadBundledSurion(){
- if(AIRCRAFT.surion)return Promise.resolve(true);
- if(surionLoadPromise)return surionLoadPromise;
- surionLoadPromise=(async()=>{try{
-  const response=await fetch(surionAssetURL.href,{cache:'no-cache'});
-  if(!response.ok)throw Error('HTTP '+response.status);
-  const bundled=await response.json();
-  if(!AIRCRAFT.surion)activateSurion(bundled);
+const assets=root.ReplayAssets,aircraft=$('wr-aircraft');
+const modelLabels=new Map(Array.from(aircraft.options,o=>[o.value,o.text]));
+const reload=document.createElement('button');
+reload.id='wr-assets-refresh';reload.type='button';reload.textContent='↻';
+reload.title='static/models · static/maps 새로고침';reload.setAttribute('aria-label',reload.title);
+aircraft.closest('label').after(reload);
+const modelErrors=document.createElement('small');
+modelErrors.id='wr-asset-errors';modelErrors.setAttribute('role','status');reload.after(modelErrors);
+let catalog=null,scanning=null,firstScan=true;
+async function refreshFolder(){
+ if(scanning)return scanning;
+ reload.disabled=true;
+ scanning=(async()=>{
+  const list=await assets.catalog(),errors=[],next=new Map();
+  for(const entry of list.models){
+   const id=Object.keys(presets).find(k=>presets[k].file===entry.name);
+   const key=id||'obj/'+entry.name;
+   try{
+    if(entry.size>5*1024**2)throw Error('OBJ 최대 5 MiB');
+    const cached=AIRCRAFT[key];
+    if(cached?.version===entry.version){next.set(key,cached);continue;}
+    const source=await assets.file('models',entry);
+    const model=importOBJ(await source.text(),id?{...presets[id],preset:id}:{name:entry.name});
+    model.version=entry.version;
+    next.set(key,model);
+   }catch(error){errors.push(entry.name+' · '+error.message);}
+  }
+  let wanted=aircraft.value;
+  if(firstScan){
+   try{
+    const saved=JSON.parse(localStorage.getItem(visualKey));
+    if(saved?.model&&(saved.mahPresetVersion||saved.model!=='rotary'))wanted=saved.model;
+   }catch{}
+  }
+  firstScan=false;
+  for(const key of Object.keys(AIRCRAFT))if(!next.has(key))delete AIRCRAFT[key];
+  aircraft.replaceChildren();
+  for(const key of new Set([...modelLabels.keys(),...next.keys()])){
+   const model=next.get(key);if(!model)continue;
+   AIRCRAFT[key]=model;
+   const option=new Option(modelLabels.get(key)||model.source.replace(/\.obj$/i,''),key);
+   option.title=model.source+' · '+model.faces.length+' faces · Ghost '+(model.ghostComponents?'부품별 윤곽':'원본 모서리');
+   aircraft.add(option);
+  }
+  if(next.has(wanted))aircraft.value=wanted;
+  if(!next.size)errors.push('static/models에 사용 가능한 OBJ가 없습니다.');
+  catalog=list;updateMapList();
+  modelErrors.textContent=errors.join(' / ');modelErrors.title=modelErrors.textContent;
   if(dialog.open)draw();
   return true;
- }catch(e){
-  if(AIRCRAFT.surion)return true;
-  surionOption.title='내장 모델 불러오기 실패: '+e.message;
-  surionLoad.hidden=false;surionLoad.title='내장 모델 불러오기 실패: '+e.message+' · JSON 직접 선택';
-  console.warn('WaveLab Surion model:',e.message);
-  return false;
- }finally{surionLoadPromise=null;}})();
- return surionLoadPromise;
+ })().catch(error=>{modelErrors.textContent=error.message;return false;})
+ .finally(()=>{scanning=null;reload.disabled=false;});
+ return scanning;
 }
-void loadBundledSurion();
+reload.onclick=()=>refreshFolder();
 let visualRotorPhases=[];
 function reportSettings(){
  let saved=remembered;
@@ -809,8 +848,9 @@ root.WaveLabReplayReport={
   if(plan.missing.length)throw Error('현재 DB에 없는 필수 채널: '+plan.missing.join(', '));
   const gap=settings.max_gap??null,datum=settings.datum??0;
   if(!Number.isFinite(datum)||(gap!==null&&(!Number.isFinite(gap)||gap<=0)))throw Error('저장된 지면 기준 또는 보간 간격을 확인하세요.');
-  let kind=$('wr-aircraft').value;try{if(JSON.parse(root.localStorage.getItem(visualKey)||'{}').model==='surion')kind='surion';}catch{}
-  if(kind==='surion'&&!await loadBundledSurion())throw Error('수리온 모델을 불러올 수 없습니다.');
+  await (scanning||(!catalog&&refreshFolder()));
+  const kind=$('wr-aircraft').value;
+  if(!AIRCRAFT[kind])throw Error('static/models에 유효한 OBJ가 없습니다.');
   check();
   const model=aircraftFor(kind),d=await json('/api/flight-replay/sample',{method:'POST',headers:{'Content-Type':'application/json','X-WaveLab-Replay-Token':meta.token},body:JSON.stringify({epoch:meta.epoch,start:bounds.min,end:bounds.max,channels:plan.mapping,altitude_source:plan.mode,max_gap:gap})});
   check();
@@ -941,7 +981,10 @@ function gpsWindow(){
 let modelMap=null;
 const modelPanel=document.createElement('div');
 modelPanel.className='wr-terrain-bar';
-modelPanel.innerHTML=`<strong>3D 모형 지도</strong><button type="button" id="wr-map-open">3D HTML 열기</button>
+modelPanel.innerHTML=`<strong>지형 폴더</strong>
+ <select id="wr-map-list" aria-label="static/maps 지도 목록"><option>static/maps</option></select>
+ <button type="button" id="wr-map-open">열기</button>
+ <button type="button" id="wr-map-other">외부 HTML…</button>
  <input id="wr-map-file" type="file" accept=".html" hidden>
  <button type="button" id="wr-map-preview" disabled>미리보기</button>
  <button type="button" id="wr-map-remove" disabled>제거</button>
@@ -988,39 +1031,108 @@ function mapPreview(){
  };
  update();
 }
-$('wr-map-open').onclick=()=>$('wr-map-file').click();
+const mapSelect=$('wr-map-list'),mapNote=$('wr-map-note');
+let mapRequest=0,selectedMap=null,restored=false;
+function updateMapList(){
+ const current=selectedMap||assets.last();
+ mapSelect.replaceChildren(new Option('static/maps · 지형 선택',''));
+ for(const entry of catalog.maps)mapSelect.add(new Option(entry.name,entry.name));
+ const selected=current?.name||catalog.default;
+ if(!current?.external&&catalog.maps.some(e=>e.name===selected))mapSelect.value=selected;
+ if(catalog.warning)mapNote.textContent=catalog.warning;
+}
+async function rememberMap(entry,file){
+ selectedMap=entry;
+ if(catalog)updateMapList();
+ try{await assets.remember(entry,entry.external?file:null);}
+ catch{mapNote.textContent+=' · 자동 복원 저장 실패 (브라우저 저장 공간 확인)';}
+}
+function mapError(error){
+ mapNote.style.color='#b42318';
+ mapNote.textContent='지도 열기 실패 · '+error.message;
+}
+async function openMap(entry,manual,source){
+ const request=++mapRequest;
+ const valid=()=>request===mapRequest&&dialog.open;
+ mapNote.style.color='';
+ mapNote.textContent=entry.name+' · 지도 확인 중…';
+ try{
+  const item=!entry.external&&catalog?.maps.find(e=>e.name===entry.name);
+  if(item&&item.size>(/\.html?$/i.test(item.name)?100*1024**2:4*1024**3))throw Error('파일 크기 한도 초과');
+  const file=source||(entry.external?await assets.external():item&&await assets.file('maps',item));
+  if(!valid())return;
+  if(!file||file.name!==entry.name)throw Error(entry.name+' 파일을 찾을 수 없습니다.');
+  if(/\.tiff?$/i.test(entry.name)){
+   if(!data){
+    if(manual&&!await importTerrain({files:[file]},true))return;
+    if(!valid())return;
+    mapNote.textContent=entry.name+' · 비행 데이터 로드 후 적용';
+   }else{
+    if(entry.unit)$('wr-dem-unit').value=entry.unit;
+    if(!await importTerrain({files:[file]},false,valid))throw Error($('wr-dem-note').textContent);
+    if(!valid())return;
+    mapNote.textContent=entry.name+' · GeoTIFF 적용';
+   }
+   entry.unit=$('wr-dem-unit').value;
+  }else{
+   const progress=message=>{if(valid())mapNote.textContent=file.name+' · '+message;};
+   const next=await root.WaveLabModelMap.load(file,progress);
+   if(!valid()){next.dispose();return;}
+   stop();next.options=modelMap?.options||[false,true,true];next.layers(...next.options);
+   modelMap?.dispose();modelMap=next;
+   mapOption.disabled=$('wr-map-preview').disabled=$('wr-map-remove').disabled=false;
+   mapOption.textContent='3D 모형 지도 · '+next.name;
+   progress(next.name+' · '+next.size+' · 로드 완료');
+   if(!manual)$('wr-terrain-style').value='model';
+   rebuildScene();draw();
+   if(manual)mapPreview();
+  }
+  if(manual)await rememberMap(entry,file);
+  else{selectedMap=entry;updateMapList();}
+ }catch(error){
+  if(!valid())return;
+  mapError(error);
+  if(!manual&&entry.name!==catalog.default&&catalog.maps.some(f=>f.name===catalog.default)){
+   console.warn('WaveLab 지도 복원 실패',error);
+   await openMap({name:catalog.default},false);
+   if(mapRequest===request+1)mapNote.textContent='이전 파일 복원 실패 · '+mapNote.textContent;
+  }
+ }
+}
+async function restoreMap(){
+ if(!catalog||!dialog.open)return;
+ if(restored){
+  if(modelMap&&selectedMap&&!/\.tiff?$/i.test(selectedMap.name))return;
+  if(!selectedMap)return;
+ }
+ const entry=selectedMap||assets.last()||{name:catalog.maps.find(e=>e.name===catalog.default)?.name||catalog.maps.find(e=>e.name==='Sacheon100_3D.html')?.name||catalog.default};
+ if(entry.none){restored=true;mapSelect.value='';return;}
+ await openMap(entry,false);
+ restored=!!selectedMap;
+}
+$('wr-map-open').onclick=()=>{
+ if(mapSelect.value)openMap({name:mapSelect.value},true);
+ else mapSelect.focus();
+};
+mapSelect.onchange=()=>{if(mapSelect.value)openMap({name:mapSelect.value},true);};
+$('wr-map-other').onclick=()=>$('wr-map-file').click();
+$('wr-map-file').onchange=e=>{
+ const file=e.target.files[0];e.target.value='';
+ if(file)openMap({name:file.name,external:true},true,file);
+};
 $('wr-map-preview').onclick=mapPreview;
+function forgetMap(){
+ ++mapRequest;restored=true;selectedMap=null;
+ assets.remember({none:true}).catch(()=>{});
+ mapSelect.value='';
+}
 $('wr-map-remove').onclick=()=>{
  if($('wr-terrain-style').value==='model')$('wr-terrain-style').value='natural';
  modelMap?.dispose();modelMap=null;
  mapOption.disabled=$('wr-map-preview').disabled=$('wr-map-remove').disabled=true;
- $('wr-map-note').textContent='모형 지도를 제거했습니다.';
+ if(!selectedMap||!(/\.tiff?$/i.test(selectedMap.name)))forgetMap();
+ mapNote.textContent='모형 지도를 제거했습니다.';
  rebuildScene();draw();
-};
-$('wr-map-file').onchange=async e=>{
- const file=e.target.files[0];e.target.value='';if(!file)return;
- const note=$('wr-map-note');
- const progress=message=>{
-  note.textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MiB · '+message;
-  console.info('[WaveLab 3D]',note.textContent);
- };
- $('wr-map-open').disabled=true;
- note.style.color='';progress('지도 확인 중…');
- try{
-  const next=await root.WaveLabModelMap.load(file,progress);
-  if(!dialog.open){next.dispose();return;}
-  stop();next.options=modelMap?.options||[false,true,true];next.layers(...next.options);
-  modelMap?.dispose();modelMap=next;
-  mapOption.disabled=$('wr-map-preview').disabled=$('wr-map-remove').disabled=false;
-  mapOption.textContent='3D 모형 지도 · '+next.name;
-  progress(next.name+' · '+next.crs+' · '+next.size+' · 로드 완료');
-  rebuildScene();draw();mapPreview();
- }catch(error){
-  note.style.color='#b42318';
-  note.textContent='지도 열기 실패 · '+(error.message||'HTML 데이터 형식을 확인하세요.');
-  console.error('[WaveLab 3D]',error);
- }
- finally{$('wr-map-open').disabled=false;}
 };
 function rebuildScene(){
  const enabled=$('wr-gps-smooth').checked,window=gpsWindow();
@@ -1106,8 +1218,11 @@ function showTerrainPreview(dem){
 }
 $('wr-preview-open').onclick=()=>$('wr-preview-file').click();
 $('wr-preview-file').onchange=e=>importTerrain(e.target,true);
-$('wr-dem-file').onchange=e=>importTerrain(e.target,!data);
-async function importTerrain(input,preview){
+$('wr-dem-file').onchange=async e=>{
+ const file=e.target.files[0];
+ if(file)await openMap({name:file.name,external:true},true,file);
+};
+async function importTerrain(input,preview,valid=()=>true){
  const file=input.files[0];if(!file||demLoading)return;
  input.value='';delete $('wr-dem-note').dataset.error;
  const request=++demRequest,snapshot=data;
@@ -1123,14 +1238,15 @@ async function importTerrain(input,preview){
  try{
   const key=token||(await json('/api/flight-replay/terrain/session')).token;
   const result=await json('/api/flight-replay/terrain',{method:'POST',headers:{'X-WaveLab-Replay-Token':key},body:fd});
-  if(request!==demRequest||data!==snapshot)return;
-  if(preview){$('wr-dem-note').textContent='미리보기 완료 · 재생 지형은 변경되지 않았습니다.';showTerrainPreview(result);return;}
+  if(request!==demRequest||data!==snapshot||!valid())return;
+  if(preview){$('wr-dem-note').textContent='미리보기 완료 · 재생 지형은 변경되지 않았습니다.';showTerrainPreview(result);return true;}
   activeDEM=result;demLoading=false;$('wr-terrain-style').value='natural';rebuildScene();draw();
   if(scene.demCoverage===0){fail('DEM 경로 커버리지 0% · RALT 위치 표시 불가. 다른 DEM을 선택하세요.');}
+  return true;
  }catch(e){if(request===demRequest&&data===snapshot)fail(e.message);}
  finally{if(request===demRequest&&data===snapshot){demLoading=false;refreshAssets();}}
 };
-$('wr-dem-remove').onclick=()=>{++demRequest;activeDEM=null;demLoading=false;delete $('wr-dem-note').dataset.error;rebuildScene();draw();};
+$('wr-dem-remove').onclick=()=>{if(selectedMap&&/\.tiff?$/i.test(selectedMap.name))forgetMap();++demRequest;activeDEM=null;demLoading=false;delete $('wr-dem-note').dataset.error;rebuildScene();draw();};
 $('wr-dem-offset').onchange=()=>{if(!Number.isFinite($('wr-dem-offset').valueAsNumber)||Math.abs($('wr-dem-offset').valueAsNumber)>10000){$('wr-dem-offset').value='0';}rebuildScene();draw();};
 
 function resetImageryCache(){tileGeneration++;for(const value of tileCache.values())value?.close?.();tileCache.clear();tilePending.clear();}
@@ -1239,13 +1355,18 @@ function clear(){$('wr-map-dialog')?.close();$('wr-preview')?.close();stop();if(
 function currentRange(){if(typeof currentTimeLogRange==='function'&&typeof charts!=='undefined')return currentTimeLogRange(charts,(typeof selectedCharts!=='undefined'&&selectedCharts.length===1)?selectedCharts[0]:typeof selectedChart!=='undefined'?(selectedChart?.id??selectedChart):null,typeof globalChartRange!=='undefined'?globalChartRange:null);return null;}
 function describeRange(){ $('wr-range').textContent=range?'현재 차트 구간: '+replayClock(range.min)+' ~ '+replayClock(range.max):'차트에 파라미터를 표시한 후 구간을 선택하세요.';}
 launch.onclick=async()=>{
- void loadBundledSurion();
+ if(!dialog.open){
+  const request=mapRequest;
+  void refreshFolder().then(()=>{if(request===mapRequest)return restoreMap();});
+ }
  if(dialog.open){if(replayWindow){replayWindow.focus();if((globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=replay].active'))(globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=plot]').click();}return;}closeDisplayOptions();$('wr-metrics').hidden=false;$('wr-metrics-toggle').setAttribute('aria-pressed','true');follow=true;quarterOverview=false;$('wr-full-path').setAttribute('aria-pressed','false');$('wr-follow').setAttribute('aria-pressed','true');controller?.abort();channelSet=null;descriptions=new Map();closePicker();refreshMatches();lockMapping(false);clear();range=currentRange();describeRange();if((globalThis.WaveLabDOM?.query||document.querySelector.bind(document))('[data-tab=replay].active')){dialog.classList.add('wr-full');$('wr-maximize').setAttribute('aria-pressed','true');$('wr-maximize').textContent='▣ Restore';}dialog.showModal();draw();setStatus('DB 채널 확인 중…');if(typeof refreshTimeSegments==='function')refreshTimeSegments();$('wr-load').disabled=true;
  const version=++loadVersion;controller=new AbortController();
  try{const r=await json('/api/flight-replay/channels',{signal:controller.signal});if(version!==loadVersion)return;channels=r.channels;descriptions=new Map(Object.entries(r.descriptions||{}));channelSet=new Set(channels);epoch=r.epoch;token=r.token;list.replaceChildren();refreshMatches();$('wr-load').disabled=false;refreshColorControls();setStatus(range?'파라미터와 저장 단위를 지정하세요.':'현재 차트 구간을 먼저 선택하세요.');}catch(e){if(version===loadVersion)setStatus(e.message);}
 };
 $('wr-load').onclick=async()=>{
  if(!channelSet||mappingLocked)return;
+ if(scanning)await scanning;
+ if(!AIRCRAFT[aircraft.value]){setStatus('static/models에 유효한 OBJ가 없습니다.');return;}
  // This closure stays in the opener's realm after the dialog is adopted by
  // the child window. Read the live main-chart scales, not the launch snapshot.
  const requested=currentRange();
@@ -1265,10 +1386,10 @@ $('wr-load').onclick=async()=>{
  const datum=$('wr-datum').valueAsNumber,gap=$('wr-gap').value===''?null:$('wr-gap').valueAsNumber;
  if(!Number.isFinite(datum)||(gap!==null&&(!Number.isFinite(gap)||gap<=0))){setStatus('지면 기준과 보간 간격을 확인하세요.');return;}
  const version=++loadVersion;controller=new AbortController();$('wr-load').disabled=true;lockMapping(true);setStatus('원본 채널 시간축 정렬 중…');
- try{const r=await json('/api/flight-replay/sample',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','X-WaveLab-Replay-Token':token},body:JSON.stringify({epoch,start:requested.min,end:requested.max,channels:mapping,altitude_source:mode,max_gap:gap})});if(version!==loadVersion)return;data=r;range={min:r.range[0],max:r.range[1]};describeRange();loadedColorName=mapping.color?.name||'';sceneDatum=datum;visualRotorPhases=rotorPhases(r);rebuildScene();$('wr-seek').max=String(r.range[1]-r.range[0]);$('wr-play').disabled=false;$('wr-reset').disabled=false;$('wr-seek').disabled=false;setStatus('GeoTIFF 선택 가능 · '+r.frame_rate.toFixed(2)+' samples/s · 동기화 유효 '+(r.coverage*100).toFixed(1)+'% · 고도: '+r.altitude_source+' · 스냅샷'+(skipped.length?' · 선택 채널 미매칭: '+skipped.join(', '):''));draw();}catch(e){if(version===loadVersion){clear();setStatus(e.message);}}finally{if(version===loadVersion){$('wr-load').disabled=false;lockMapping(false);}}
+ try{const r=await json('/api/flight-replay/sample',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','X-WaveLab-Replay-Token':token},body:JSON.stringify({epoch,start:requested.min,end:requested.max,channels:mapping,altitude_source:mode,max_gap:gap})});if(version!==loadVersion)return;data=r;range={min:r.range[0],max:r.range[1]};describeRange();loadedColorName=mapping.color?.name||'';sceneDatum=datum;visualRotorPhases=rotorPhases(r);rebuildScene();if(selectedMap&&/\.tiff?$/i.test(selectedMap.name))void openMap(selectedMap,false);$('wr-seek').max=String(r.range[1]-r.range[0]);$('wr-play').disabled=false;$('wr-reset').disabled=false;$('wr-seek').disabled=false;setStatus('GeoTIFF 선택 가능 · '+r.frame_rate.toFixed(2)+' samples/s · 동기화 유효 '+(r.coverage*100).toFixed(1)+'% · 고도: '+r.altitude_source+' · 스냅샷'+(skipped.length?' · 선택 채널 미매칭: '+skipped.join(', '):''));draw();}catch(e){if(version===loadVersion){clear();setStatus(e.message);}}finally{if(version===loadVersion){$('wr-load').disabled=false;lockMapping(false);}}
 };
 function publishReplayTime(){if(typeof setReplayPlayhead!=='function')return;const t=performance.now();if(!data){setReplayPlayhead(null);return;}if(playing&&t-lastPublished<32)return;lastPublished=t;setReplayPlayhead(data.range[0]+elapsed);}
-function cleanupReplay(){closeDisplayOptions();++loadVersion;controller?.abort();controller=null;lockMapping(false);clear();}
+function cleanupReplay(){++mapRequest;closeDisplayOptions();++loadVersion;controller?.abort();controller=null;lockMapping(false);clear();}
 function closeReplay(){if(!dialog.open)return;if(replayWindow){restoreReplayWindow(true);return;}cleanupReplay();dialog.close();}
 $('wr-close').onclick=closeReplay;
 const popout=document.createElement('button');popout.id='wr-popout';popout.type='button';popout.textContent='↗ Pop out';popout.title='Open in a separate movable window';$('wr-maximize').before(popout);
