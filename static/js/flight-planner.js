@@ -1,0 +1,445 @@
+import T from '../lib/three-orbit.js';
+const $=id=>document.getElementById(id);
+const M=window.WaveLabModelMap,F=window.FlightPath;
+const host=window.frameElement?.plannerHost;
+const saved=$('payload')?JSON.parse($('payload').textContent):null;
+// Pack 0.1 m WaveLabTerrain rows without re-exporting source HTML or scripts.
+function packMap(map){
+ if(!(map.rows[0] instanceof Float32Array))return map;
+ const rows=map.rows.map(row=>{
+  const bytes=new Uint8Array(row.length*2),view=new DataView(bytes.buffer);
+  row.forEach((v,i)=>view.setInt16(2*i,Math.round(v*10),true));
+  return btoa(String.fromCharCode(...bytes));
+ });
+ return {...map,rows,packed:true};
+}
+if(saved?.map.packed){
+ saved.map.rows=saved.map.rows.map(str=>{
+  const view=new DataView(Uint8Array.from(atob(str),c=>c.charCodeAt(0)).buffer);
+  return Float32Array.from({length:saved.map.n},(_,i)=>view.getInt16(2*i,true)/10);
+ });
+}
+const topView=$('top'),quarter=$('quarter'),views=[topView,quarter];
+const cameras=[new T.OrthographicCamera(),new T.PerspectiveCamera(40,1,1,1000000)];
+const orbit=new T.OrbitControls(cameras[1],quarter);
+orbit.screenSpacePanning=false;
+orbit.maxPolarAngle=Math.PI*.49;
+let D,scene,terrain,models={},aircraft,renderer,iconRenderer;
+let points=[],generated=false,history=[],route,pan,drag,revision=0;
+const factor=unit=>unit==='ft'?.3048:1;
+const height=(v,u=$('unit').value)=>v==null?'자료 없음':(v/factor(u)).toFixed(1)+' '+u;
+const km=v=>(v/1000).toFixed(2)+' km';
+const number=i=>String(i+1).padStart(2,'0');
+function message(text,bad=false){
+ $('message').textContent=text;$('message').classList.toggle('bad',bad);
+}
+function ground(x,z){
+ if(D.origin){
+  const i=F.clamp(Math.floor(x/D.step),0,D.n-2),j=F.clamp(Math.floor(z/D.stepZ),0,D.m-2);
+  if([D.rows[j][i],D.rows[j+1][i],D.rows[j][i+1],D.rows[j+1][i+1]].includes(null))return null;
+ }
+ return M.elevation(D.rows,x,z,D.w,D.h);
+}
+function coords(x,z){
+ const pair=D.origin?host.imageryInverse(D.left+x,D.upper-z,D.origin):M.ll(D,x,z);
+ return pair.map(v=>v.toFixed(6)+'°').join('  ');
+}
+function locationText(x,z){
+ return coords(x,z)+'  ·  지형 '+height(ground(x,z));
+}
+function blank(color){
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+ const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
+ return canvas.toDataURL();
+}
+async function readMap(file){
+ if(/\.tiff?$/i.test(file.name)){
+  const url='/api/flight-replay/terrain';
+  const {token}=await (await fetch(url+'/session')).json();
+  const form=new FormData();
+  form.append('file',file);
+  form.append('metadata',JSON.stringify({preview:true,unit:$('demUnit').value}));
+  const response=await fetch(url,{method:'POST',headers:{'X-WaveLab-Replay-Token':token},body:form});
+  const d=await response.json();
+  if(!response.ok)throw Error(d.error||'DEM 변환 실패');
+  const {width:n,height:m,min,max,origin,resolution:[step,stepZ]}=d;
+  const rows=Array.from({length:m},(_,i)=>d.values.slice(i*n,i*n+n));
+  const c=document.createElement('canvas');c.width=n;c.height=m;
+  const ctx=c.getContext('2d'),image=ctx.createImageData(n,m);
+  d.values.forEach((v,i)=>{
+   const t=(v-min)/Math.max(max-min,1);
+   image.data.set([146+95*t,196+30*t,166+29*t,255],i*4);
+  });
+  ctx.putImageData(image,0,0);
+  return {n,m,min,max,rows,origin,step,stepZ,w:(n-1)*step,h:(m-1)*stepZ,
+   left:d.bounds[0]+step/2,upper:d.bounds[3]-stepZ/2,trees:[],buildings:[],
+   credit:'GeoTIFF · '+d.source_crs+' · 표시용 재표본 격자',images:[c.toDataURL(),blank('white'),blank('transparent')]};
+ }
+ const d=await M.read(file);
+ if(d.images)return d;
+ const rows=d.terrain;
+ let min=Infinity,max=-Infinity;
+ for(const row of rows)for(const v of row){min=Math.min(min,v);max=Math.max(max,v);}
+ return {rows,w:4400,h:3800,n:440,m:380,step:4400/439,stepZ:3800/379,min,max,
+  west:413100,north:3885100,crs:'EPSG:32652',credit:d.credit,
+  trees:d.trees.map(([x,,z])=>[x,z]),
+  buildings:d.build.map(([,h,p])=>[h,0,p.flat().map(v=>v*10)]),
+  images:['data:image/png;base64,'+d.tex,'data:image/jpeg;base64,'+d.sat,blank('transparent')]};
+}
+function litScene(){
+ const s=new T.Scene(),sun=new T.DirectionalLight(0xfffefa,.62);
+ sun.position.set(-4,6,2);s.add(new T.AmbientLight(0xffffff,.61),sun);return s;
+}
+function release(s){
+ s?.traverse(o=>{
+  o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose();
+ });
+ s?.userData.textures?.forEach(t=>t.dispose());
+}
+async function load(source){
+ if(points.length&&!saved&&!confirm('새 지형을 열면 현재 경로가 초기화됩니다. 계속할까요?'))return;
+ const id=++revision;
+ message('지형과 텍스처를 준비하고 있습니다…');
+ try{
+  const file=await source(),data=saved?saved.map:await readMap(file);
+  const textures=await Promise.all(data.images.map(src=>new T.TextureLoader().loadAsync(src)));
+  if(id!==revision){textures.forEach(t=>t.dispose());return;}
+  const next=litScene();next.userData.textures=textures;
+  const layer=M.terrainScene(T,next,data,textures);
+  release(scene);scene=next;terrain=layer;D=data;
+  $('name').textContent=file.name;
+  $('credit').textContent=$('credit').title=String(D.credit||'');
+  $('sat').disabled=!!D.origin;$('sat').setAttribute('aria-pressed','false');
+  $('cursor').textContent=saved?'북쪽 고정 · 우클릭 이동 · 휠 확대':'클릭 추가 · 드래그 이동 · 다른 지점 위에 놓아 순서 교환';
+  points=saved?.points||[];history=[];generated=!!saved;$('position').value=0;
+  resize();fit();update();
+ }catch(e){if(id===revision)message(e.message||'지도 이미지 해독 실패',true);}
+}
+function selectAircraft(){
+ release(aircraft);aircraft=null;
+ const model=models[$('model').value];
+ if(model){
+  const positions=[],colors=[];
+  // Flight Replay stores triangles in forward/right/down order.
+  for(const {p,c} of model.faces)for(const [f,r,d] of p){
+   positions.push(r,-d,-f);colors.push(...c.map(v=>v/255));
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.computeVertexNormals();g.computeBoundingSphere();
+  const mesh=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+  mesh.scale.setScalar(.86/(g.boundingSphere.radius+g.boundingSphere.center.length()));
+  aircraft=litScene();aircraft.add(mesh);aircraft.userData.mesh=mesh;
+ }
+ if(D)update();
+}
+function fit(all=false){
+ if(!D)return;
+ let x=D.w/2,z=D.h/2,y=(D.min+D.max)/2,w=D.w,h=D.h,dy=D.max-D.min;
+ if(!all&&generated&&points.length){
+  const range=k=>{const a=points.map(p=>p[k]);return [Math.min(...a),Math.max(...a)];};
+  const [l,r]=range(0),[t,b]=range(2),[lo,hi]=range(1);
+  x=(l+r)/2;z=(t+b)/2;w=Math.max(300,r-l);h=Math.max(300,b-t);
+  const base=Math.min(lo,...points.map(([a,,c])=>ground(a,c)??lo));
+  y=(base+hi)/2;dy=hi-base;
+ }
+ pan={x,z,span:Math.max(h,w*topView.clientHeight/topView.clientWidth)*1.25};
+ const cam=cameras[1],radius=Math.hypot(w,h,dy)/2;
+ const distance=radius*1.18/Math.sin(Math.atan(Math.tan(Math.PI/9)*Math.min(1,cam.aspect)));
+ orbit.target.set(x,y,z);orbit.minDistance=10;orbit.maxDistance=Math.max(distance*3,D.w+D.h);
+ cam.position.copy(orbit.target).addScaledVector(new T.Vector3(.6,.85,1).normalize(),distance);
+ orbit.update();schedule();
+}
+function resize(){
+ if(!D||!quarter.clientWidth||!quarter.clientHeight)return;
+ for(const v of views)for(const c of v.querySelectorAll('canvas')){
+  c.width=v.clientWidth;c.height=v.clientHeight;
+ }
+ cameras[1].aspect=quarter.clientWidth/quarter.clientHeight;
+ cameras[1].updateProjectionMatrix();schedule();
+}
+let pending=false;
+function schedule(){
+ if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;if(D&&pan&&quarter.clientWidth)render();});}
+}
+function render(){
+ const cam=cameras[0],size=pan.span/2;
+ cam.top=size;cam.bottom=-size;cam.right=size*topView.clientWidth/topView.clientHeight;cam.left=-cam.right;
+ cam.near=1;cam.far=1000000;cam.position.set(pan.x,300000,pan.z);cam.up.set(0,0,-1);cam.lookAt(pan.x,0,pan.z);cam.updateProjectionMatrix();
+ views.forEach((v,i)=>{
+  const canvas=v.firstElementChild;
+  const center=i?orbit.target:pan,dist=i?cameras[1].position.distanceTo(orbit.target):pan.span;
+  const satellite=$('sat').getAttribute('aria-pressed')==='true';
+  terrain.layers(satellite,dist<15000,dist<4800);
+  terrain.detail(center.x,center.z,dist);
+  renderer.setSize(canvas.width,canvas.height,false);renderer.render(scene,cameras[i]);
+  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(renderer.domElement,0,0);
+ });
+ overlay();
+}
+function project(p,i){
+ const q=new T.Vector3(...p).project(cameras[i]),v=views[i];
+ return [(q.x+1)*v.clientWidth/2,(1-q.y)*v.clientHeight/2,q.z];
+}
+function drawPlane(ctx,i,pose){
+ const [x,y,depth]=project(pose.p,i);
+ if(Math.abs(depth)>1)return;
+ if(!aircraft)return;
+ const mesh=aircraft.userData.mesh;
+ const [dx,dy,dz]=pose.dir;
+ mesh.rotation.set(Math.atan2(dy,Math.hypot(dx,dz)),Math.atan2(-dx,-dz),0,'YXZ');
+ const cam=new T.OrthographicCamera(-1,1,1,-1,.01,10);
+ cam.quaternion.copy(cameras[i].quaternion);
+ cam.position.set(0,0,3).applyQuaternion(cam.quaternion);
+ iconRenderer.render(aircraft,cam);
+ ctx.save();ctx.shadowColor='#0f223f';ctx.shadowBlur=4;
+ ctx.drawImage(iconRenderer.domElement,x-43,y-43,86,86);ctx.restore();
+}
+// Cache the projected polyline on slider-only frames.
+const pathsByView=[];
+function overlay(scrub=false){
+ if(!D||!route)return;
+ const pose=generated&&F.at(route,$('position').value/10000);
+ views.forEach((v,i)=>{
+  const c=v.querySelectorAll('canvas')[1];
+  const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
+  ctx.lineCap='round';ctx.lineJoin='round';
+  const line=(a,b)=>{ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);};
+  if(i){
+   ctx.beginPath();ctx.setLineDash([3,4]);
+   for(const [x,y,z] of points){
+    const h=ground(x,z);if(h!=null)line(project([x,y,z],i),project([x,h,z],i));
+   }
+   ctx.strokeStyle='#33496ba0';ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);
+  }
+  if(generated){
+   let paths=pathsByView[i];
+   if(scrub!==true||!paths){
+    paths=pathsByView[i]=[new Path2D(),new Path2D(),new Path2D()];
+   let prev,last;
+   for(const sample of route.samples){
+    const q=project(sample.p,i);
+    if(prev&&Math.abs(prev[2])<=1&&Math.abs(q[2])<=1){
+     const path=paths[Math.max(sample.bad,last)];
+     path.moveTo(prev[0],prev[1]);path.lineTo(q[0],q[1]);
+    }
+    prev=q;last=sample.bad;
+   }
+   }
+   ctx.lineWidth=6;ctx.strokeStyle='white';paths.forEach(p=>ctx.stroke(p));
+   ctx.lineWidth=3.5;paths.forEach((p,k)=>{ctx.strokeStyle=['#0065d9','#e54024','#d58700'][k];ctx.stroke(p);});
+  }
+  points.forEach((p,j)=>{
+   const [x,y,depth]=project(p,i);if(Math.abs(depth)>1)return;
+   ctx.fillStyle=p[1]<=ground(p[0],p[2])?'#c83215':j===0?'#007b70':j===points.length-1?'#17374d':'#1456aa';
+   ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();
+   ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold 11px Arial';ctx.fillText(number(j),x,y+4);
+  });
+  if(pose)drawPlane(ctx,i,pose);
+ });
+ $('current').textContent=pose?km(pose.s)+' · '+height(pose.p[1]):'—';
+}
+function update(){
+ const count=points.length;
+ if(count<2)generated=false;
+ route=F.build(generated?points:[],ground,Math.min(D.step,D.stepZ||D.step));
+ $('count').textContent='WAYPOINTS　'+String(count).padStart(2,'0');
+ $('stats').textContent=generated?'3D 거리 '+km(route.total):'';
+ $('generate').disabled=count<2;
+ $('generate').textContent=generated?'경로 맞춤':'경로 생성';
+ $('undo').disabled=!history.length;$('clear').disabled=!count;
+ $('position').disabled=$('start').disabled=$('end').disabled=!route.total;
+ $('export').disabled=!route.total||!aircraft;
+ const list=$('list'),scroll=list.scrollLeft;list.replaceChildren();
+ const warnings=[];
+ points.forEach(([x,y,z],i)=>{
+  const button=document.createElement('button'),detail=document.createElement('span');
+  const h=ground(x,z),bad=h==null||y<=h;
+  if(bad)warnings.push(number(i)+(h==null?' 표고 없음':' 지형 이하'));
+  button.classList.toggle('bad',bad);
+  button.textContent=(bad?'⚠ ':'')+number(i)+'　'+height(y);
+  detail.textContent=saved?'지형 '+height(h):coords(x,z);
+  button.append(detail);button.title=locationTextSafe(x,z);
+  button.onclick=()=>{
+   if(saved){$('position').value=10000*route.offsets[i]/route.total;overlay(true);}
+   else edit(i,x,z);
+  };
+  list.append(button);
+ });
+ list.scrollLeft=scroll;
+ if(route.low)warnings.push('빨간 구간은 지형 이하입니다');
+ if(route.unknown)warnings.push('주황 구간은 지형 자료가 없습니다');
+ if(generated&&!route.total)warnings.push('서로 다른 위치를 지정하세요');
+ if(!aircraft)warnings.push('사용 가능한 항공기 OBJ가 없습니다');
+ message(warnings.length?'주의 · '+warnings.join(' / '):saved?
+  '아래 슬라이더 또는 지점 번호로 이동하세요. 고도는 지도 기준 절대고도입니다.':
+  '탑뷰 클릭으로 추가 · 번호 클릭으로 수정 · 드래그로 이동 · 다른 번호에 놓아 순서 교환 · 우클릭 드래그로 지도 이동',!!warnings.length);
+ overlay();
+}
+function locationTextSafe(x,z){
+ return saved&&D.origin?'지형 '+height(ground(x,z)):locationText(x,z);
+}
+function remember(){
+ history.push({points:points.map(p=>p.slice()),generated});
+ if(history.length>50)history.shift();
+}
+function edit(i,x,z){
+ const original=points[i],u=$('unit').value;
+ const h=ground(x,z);
+ if(h==null){message('표고 자료가 없는 위치입니다.',true);return;}
+ $('title').textContent='WP '+number(i)+(original?' 수정':' 추가');
+ $('location').textContent=locationText(x,z);
+ $('inputUnit').value=u;
+ $('alt').value=original?(original[1]/factor(u)).toFixed(4):'';
+ $('delete').hidden=!original;
+ $('delete').onclick=()=>{remember();points.splice(i,1);$('editor').close();update();};
+ let previous=u;
+ const check=()=>{
+  const a=$('alt').valueAsNumber*factor($('inputUnit').value);
+  $('warn').textContent=a<=h?'⚠ 지형고도 이하입니다. 지형 '+height(h,$('inputUnit').value):'';
+ };
+ $('inputUnit').onchange=()=>{
+  const next=$('inputUnit').value;
+  if($('alt').value)$('alt').value=($('alt').valueAsNumber*factor(previous)/factor(next)).toFixed(4);
+  previous=next;check();
+ };
+ $('alt').oninput=check;check();
+ $('form').onsubmit=e=>{
+  e.preventDefault();remember();
+  points[i]=[x,$('alt').valueAsNumber*factor($('inputUnit').value),z];
+  $('editor').close();update();
+  if(!original)$('list').scrollLeft=$('list').scrollWidth;
+ };
+ $('editor').showModal();$('alt').select();
+}
+function pointer(e){
+ const r=topView.getBoundingClientRect(),k=pan.span/r.height;
+ const x=pan.x+(e.clientX-r.left-r.width/2)*k,z=pan.z+(e.clientY-r.top-r.height/2)*k;
+ const hit=points.findIndex(p=>Math.hypot(x-p[0],z-p[2])<=15*k);
+ return {x,z,hit,ok:x>=0&&z>=0&&x<=D.w&&z<=D.h};
+}
+topView.oncontextmenu=e=>e.preventDefault();
+topView.onwheel=e=>{
+ if(!D)return;e.preventDefault();
+ const {x,z}=pointer(e),old=pan.span;
+ pan.span=F.clamp(old*Math.exp(e.deltaY*.001),20,Math.max(D.w,D.h)*5);
+ pan.x=x+(pan.x-x)*pan.span/old;pan.z=z+(pan.z-z)*pan.span/old;schedule();
+};
+topView.onpointerdown=e=>{
+ if(!D||drag)return;
+ const {hit}=pointer(e);
+ drag={id:e.pointerId,start:[e.clientX,e.clientY],pan:{...pan},hit,move:saved||e.button!==0||e.shiftKey};
+ topView.setPointerCapture(e.pointerId);
+};
+topView.onpointermove=e=>{
+ if(!D)return;
+ const {x,z,ok,hit}=pointer(e);
+ $('cursor').textContent=ok?locationTextSafe(x,z):'지도 범위 밖';
+ topView.style.cursor=hit>=0?'grab':saved?'default':'crosshair';
+ if(!drag||drag.id!==e.pointerId)return;
+ const dx=e.clientX-drag.start[0],dy=e.clientY-drag.start[1];
+ if(!drag.moved&&Math.hypot(dx,dy)<4)return;
+ drag.moved=true;
+ if(drag.move||drag.hit<0){
+  pan.x=drag.pan.x-dx*pan.span/topView.clientHeight;
+  pan.z=drag.pan.z-dy*pan.span/topView.clientHeight;schedule();
+ }else if(ok&&ground(x,z)!=null){
+  if(!drag.original)drag.original=points[drag.hit].slice();
+  points[drag.hit]=[x,drag.original[1],z];update();
+ }
+};
+function finishDrag(e){
+ if(!drag||drag.id!==e.pointerId)return;
+ const d=drag;drag=null;
+ if(d.original)points[d.hit]=d.original;
+ const {x,z,hit,ok}=pointer(e);
+ if(e.type!=='pointerup'||!ok||d.move){
+  if(d.original)update();return;
+ }
+ if(d.moved){
+  if(d.original){
+   if(hit>=0&&hit!==d.hit){
+    remember();[points[d.hit],points[hit]]=[points[hit],points[d.hit]];
+   }else if(ground(x,z)!=null){
+    remember();points[d.hit]=[x,d.original[1],z];
+   }
+   update();
+  }
+ }else if(hit>=0)edit(hit,points[hit][0],points[hit][2]);
+ else if(points.length<100)edit(points.length,x,z);
+ else message('최대 100개 지점까지 지원합니다.',true);
+}
+topView.onpointerup=topView.onpointercancel=topView.onlostpointercapture=finishDrag;
+$('undo').onclick=()=>{const old=history.pop();points=old.points;generated=old.generated;update();};
+$('clear').onclick=()=>{remember();points=[];update();};
+$('cancel').onclick=()=>$('editor').close();
+$('generate').onclick=()=>{generated=true;$('position').value=0;update();fit();};
+$('fit').onclick=()=>fit(!saved);
+$('unit').onchange=()=>{if(D)update();};
+$('position').oninput=()=>overlay(true);
+$('start').onclick=()=>{$('position').value=0;overlay();};
+$('end').onclick=()=>{$('position').value=10000;overlay();};
+$('sat').onclick=()=>{
+ $('sat').setAttribute('aria-pressed',String($('sat').getAttribute('aria-pressed')!=='true'));schedule();
+};
+orbit.addEventListener('change',schedule);
+new ResizeObserver(resize).observe(quarter);
+async function exportPlan(){
+ const model=models[$('model').value];
+ if(!model||!route.total)return;
+ $('export').disabled=true;
+ try{
+  // No original HTML, server addresses, local paths, or executable OBJ content.
+  const data=JSON.stringify({map:packMap(D),name:$('name').textContent,unit:$('unit').value,points,
+   model:{filename:model.filename,faces:model.faces.map(({p,c})=>({p,c}))}},
+   (_,v)=>ArrayBuffer.isView(v)?Array.from(v):v).replaceAll('<','\\u003c');
+  const [page,css,three,map,path,planner]=await Promise.all([
+   'flight-planner.html','css/flight-planner.css','lib/three-orbit.js','js/replay-model-map.js',
+   'js/flight-path.js','js/flight-planner.js'
+  ].map(async url=>{
+   const response=await fetch(url);
+   if(!response.ok)throw Error(url+' 읽기 실패');
+   return response.text();
+  }));
+  const embed=code=>'<script>'+code.replace(/<\/script/gi,'<\\/script')+'</script>';
+  const html=page.split('<!-- runtime -->')[0].replace(/<link rel="stylesheet"[^>]+>/,()=>'<style>'+css+'</style>')
+   +'<script id="payload" type="application/json">'+data+'</script>'
+   +embed(map)+embed(path)+embed('window.PlannerThree=(()=>{'+three.replace('export default THREE;','return THREE;')+'})();')
+   +embed('(()=>{'+planner.replace(/^import T .*?;/,'const T=window.PlannerThree;')+'})();')+'</body></html>';
+  const a=document.createElement('a');
+  a.download='WaveLab_FlightPlan.html';a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ }catch(e){message(e.message,true);}
+ finally{$('export').disabled=!route.total||!aircraft;}
+}
+$('export').onclick=exportPlan;
+async function init(){
+ renderer=new T.WebGLRenderer({alpha:true,antialias:true});
+ iconRenderer=new T.WebGLRenderer({alpha:true,antialias:true});iconRenderer.setSize(172,172);
+ if(saved){
+  document.body.classList.add('viewer');$('unit').value=saved.unit;
+  $('model').add(new Option(saved.model.filename,'plane'));models.plane=saved.model;
+  selectAircraft();await load(()=>saved);
+  $('name').textContent+='　·　'+saved.model.filename;return;
+ }
+ if(!host)throw Error('WaveLab Flight Replay에서 Flight Planner를 열어주세요.');
+ $('back').onclick=host.back;
+ $('browse').onclick=()=>$('file').click();
+ $('file').onchange=()=>{
+  const file=$('file').files[0];$('file').value='';
+  if(file)load(()=>file);
+ };
+ $('model').onchange=selectAircraft;
+ const list=await host.assets.catalog();
+ list.maps.forEach((entry,i)=>$('maps').add(new Option(entry.name,i)));
+ $('maps').onchange=()=>{
+  const entry=list.maps[$('maps').value];$('maps').value='';
+  if(entry)load(()=>host.assets.file('maps',entry));
+ };
+ const {items,selected}=await host.models();models={...items};
+ for(const [key,m] of Object.entries(items))$('model').add(new Option(m.filename,key));
+ if(items[selected])$('model').value=selected;
+ selectAircraft();
+}
+init().catch(e=>message(e.message,true));

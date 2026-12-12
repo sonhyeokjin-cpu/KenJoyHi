@@ -199,11 +199,20 @@ function terrainScene(T,scene,D,textures){
     for(let i=0;i<count;i++)if(i%stride===0||i===count-1||(near&&Math.abs(i*step-c)<=radius))indices.push(i);
     return indices;
    };
-   const X=axis(n,cx),Z=axis(m,cz),g=new T.PlaneGeometry(1,1,X.length-1,Z.length-1);
+   const X=D.stepZ?Array.from({length:n},(_,i)=>i):axis(n,cx),Z=D.stepZ?Array.from({length:m},(_,i)=>i):axis(m,cz),g=new T.PlaneGeometry(1,1,X.length-1,Z.length-1);
    let i=0;
    for(const j of Z)for(const k of X){
-    g.attributes.position.setXYZ(i,k*step,D.rows[j][k],j*step);
+    g.attributes.position.setXYZ(i,k*step,D.rows[j][k]??D.min,j*(D.stepZ||step));
     g.attributes.uv.setXY(i++,k/(n-1),1-j/(m-1));
+   }
+   if(D.stepZ && D.rows.some(row=>row.includes(null))){
+    // Do not bridge NoData holes in a GeoTIFF.
+    const valid=[],ids=g.index.array;
+    for(let i=0;i<ids.length;i+=3){
+     const tri=ids.subarray(i,i+3);
+     if(tri.every(v=>D.rows[Math.floor(v/n)][v%n]!=null))valid.push(...tri);
+    }
+    g.setIndex(valid);
    }
    g.computeVertexNormals();
    if(terrain){terrain.geometry.dispose();terrain.geometry=g;}
@@ -349,5 +358,5 @@ async function load(file,progress=()=>{}){
   credit:modern?data.credit:'© ESA WorldCover project 2021 · '+data.credit};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={placement,elevation,read};
-else root.WaveLabModelMap={load};
+else root.WaveLabModelMap={load,read,ll,elevation,terrainScene};
 })(globalThis);
