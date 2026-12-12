@@ -34,6 +34,10 @@ def run(tmp_path):
         top = get("#top")
         for x, y, alt in [(240, 170, 10), (410, 270, 2000), (300, 300, 1500)]:
             top.click(position={"x": x, "y": y})
+            if alt == 10:
+                get("#ground").click()
+                assert 320 < float(get("#alt").input_value()) < 990
+                assert "지형고도 이하" in get("#warn").inner_text()
             get("#alt").fill(str(alt))
             if alt == 10:
                 assert "지형고도 이하" in get("#warn").inner_text()
@@ -64,6 +68,12 @@ def run(tmp_path):
         xy = (width / 2 - 85 * scale, height / 2 - 65 * scale)
         drag(xy, (340, 190))
         assert old != get("#stats").inner_text()
+        for value, label in [("7500", "Finish"), ("2500", "Begin")]:
+            get("#position").fill(value)
+            get("#addAt").click()
+            get("#missionText").fill(label)
+            get("#missionForm .primary").click()
+        assert "Begin" in get("#missions button").first.inner_text()
         # Freehand outline followed by a marker and a polygon.
         rect = top.bounding_box()
         get('[data-tool="caution"]').click()
@@ -95,6 +105,7 @@ def run(tmp_path):
         download.value.save_as(annotated)
         raw = annotated.read_text(encoding="utf-8")
         payload = json.loads(re.search(r'<script id="payload" type="application/json">(.*?)</script>', raw)[1])
+        assert "missions" not in payload and "bends" not in payload
         assert "model" not in payload and "points" not in payload
         assert payload["annotations"][0]["color"] == "#225588"
         assert payload["annotations"][1]["label"] == "A </script> & B"
@@ -110,11 +121,20 @@ def run(tmp_path):
         assert get("#unit").input_value() == "m"
         assert get("#model").input_value() == "imported"
         assert get("#marks option").count() == 4
+        assert "Finish" in get("#missions button").last.inner_text()
         page.context.set_offline(True)
         page.goto(annotated.as_uri())
         page.locator("#message").filter(has_text="구역과 핀").wait_for()
         assert not page.locator("#scrub").is_visible()
         page.goto(target.as_uri())
+        page.locator("#missions button").first.wait_for()
+        assert not page.locator("#showWP").is_checked()
+        assert not page.locator("#list").is_visible()
+        assert "Begin" in page.locator("#missions button").first.inner_text()
+        page.locator("#showWP").check()
+        assert page.locator("#list").is_visible()
+        page.locator("#showMission").uncheck()
+        assert not page.locator("#missions").is_visible()
         page.locator("#end").click()
         assert "457.2 m" in page.locator("#current").inner_text()
         page.locator("#start").click()

@@ -116,6 +116,7 @@ async function load(source){
   $('credit').textContent=$('credit').title=String(D.credit||'');
   $('sat').disabled=!!D.origin;$('sat').setAttribute('aria-pressed','false');
   $('cursor').textContent=saved?'북쪽 고정 · 우클릭 이동 · 휠 확대':'클릭 추가 · 드래그 이동 · 다른 지점 위에 놓아 순서 교환';
+  missions=plan?.missions||[];bends=plan?.bends||[];
   points=plan?.points||[];history=[];generated=points.length>1;$('position').value=0;
   draft=[];tool='route';editing=-1;drag=hover=null;
   if(!saved){
@@ -128,7 +129,7 @@ async function load(source){
    }
    selectAircraft(false);
   }
-  resize();fit();update();
+  layers();resize();fit();update();
  }catch(e){if(id===revision)message(e.message||'지도 이미지 해독 실패',true);}
 }
 function selectAircraft(refresh=true){
@@ -153,7 +154,7 @@ function fit(all=false){
  if(!D)return;
  let x=D.w/2,z=D.h/2,y=(D.min+D.max)/2,w=D.w,h=D.h,dy=D.max-D.min;
  if(!all&&generated&&points.length){
-  const range=k=>{const a=points.map(p=>p[k]);return [Math.min(...a),Math.max(...a)];};
+  const range=k=>{const a=points.map(p=>p[k]);if(k!==1)for(const b of bends)a.push(k?b.z:b.x);return [Math.min(...a),Math.max(...a)];};
   const [l,r]=range(0),[t,b]=range(2),[lo,hi]=range(1);
   x=(l+r)/2;z=(t+b)/2;w=Math.max(300,r-l);h=Math.max(300,b-t);
   const base=Math.min(lo,...points.map(([a,,c])=>ground(a,c)??lo));
@@ -222,14 +223,14 @@ function overlay(scrub=false){
   const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
   ctx.lineCap='round';ctx.lineJoin='round';
   const line=(a,b)=>{ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);};
-  if(i){
+  if(i&&visible("WP")){
    ctx.beginPath();ctx.setLineDash([3,4]);
    for(const [x,y,z] of points){
     const h=ground(x,z);if(h!=null)line(project([x,y,z],i),project([x,h,z],i));
    }
    ctx.strokeStyle='#33496ba0';ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);
   }
-  if(generated){
+  if(generated&&visible("Path")){
    let paths=pathsByView[i];
    if(scrub!==true||!paths){
     paths=pathsByView[i]=[new Path2D(),new Path2D(),new Path2D()];
@@ -246,22 +247,179 @@ function overlay(scrub=false){
    ctx.lineWidth=6;ctx.strokeStyle='white';paths.forEach(p=>ctx.stroke(p));
    ctx.lineWidth=3.5;paths.forEach((p,k)=>{ctx.strokeStyle=['#0065d9','#e54024','#d58700'][k];ctx.stroke(p);});
   }
-  points.forEach((p,j)=>{
+  if(visible("WP"))points.forEach((p,j)=>{
    const [x,y,depth]=project(p,i);if(Math.abs(depth)>1)return;
    ctx.fillStyle=p[1]<=ground(p[0],p[2])?'#c83215':j===0?'#007b70':j===points.length-1?'#17374d':'#1456aa';
    ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();
    ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold 11px Arial';ctx.fillText(number(j),x,y+4);
   });
-  M.markLabels(ctx,D,p=>project(p,i),v.clientWidth,v.clientHeight);
+  drawNotes(ctx,i);
   if(!i)sketch();
-  if(pose)drawPlane(ctx,i,pose);
+  if(pose&&visible("Plane"))drawPlane(ctx,i,pose);
  });
+ let active=-1;
+ if(pose)ordered.forEach(({s},i)=>{if(s<=pose.s+route.total*.000051)active=i;});
+ Array.from($('missions').children).forEach((b,i)=>b.classList.toggle('active',active===i));
  $('current').textContent=pose?km(pose.s)+' · '+height(pose.p[1]):'—';
 }
+let missions=[],bends=[],ordered=[],cardSource=-1;
+const visible=id=>$('show'+id).checked;
+const shape=(nodes,knots)=>F.shape(nodes,knots,ground,Math.min(D.step,D.stepZ||D.step));
+function visibleMarks(){
+ return D.annotations.filter(a=>visible({pin:'Pin',caution:'Caution',avoid:'Avoid'}[a.kind]));
+}
+let painted;
+function layers(){
+ $('wpGroup').hidden=!visible('WP');
+ $('missionGroup').hidden=!visible('Mission');
+ $('sidebar').hidden=!!saved&&!visible('WP')&&!visible('Mission');
+ if(!D)return;
+ const mask=[terrain,D.annotations,visible('Caution'),visible('Avoid')];
+ if(mask.some((v,i)=>v!==painted?.[i])){
+  terrain.paintZones(visibleMarks());
+  painted=mask;
+ }
+ schedule();
+}
+for(const input of $('layers').querySelectorAll('input'))input.onchange=layers;
+function restructure(next){
+ ({missions,bends}=F.remap(points,next,route,bends,missions,shape));
+ points=next;
+ if(points.length<2)tool='route';
+ update();
+}
+function reorder(from,to,action){
+ if(from===to||from<0||from>=points.length)return;
+ const next=points.slice();
+ if(action==='swap')[next[from],next[to]]=[next[to],next[from]];
+ else{
+  const [p]=next.splice(from,1);
+  next.splice(to+Number(action==='after')-Number(from<to),0,p);
+ }
+ remember();restructure(next);
+}
+function wireCard(button,index){
+ if(saved)return;
+ button.draggable=true;
+ button.ondragstart=e=>{
+  cardSource=index;
+  e.dataTransfer.setData('text/plain',number(index));e.dataTransfer.effectAllowed='move';
+ };
+ button.ondragend=()=>{cardSource=-1;};
+ function action(e){
+  const r=button.getBoundingClientRect(),v=(e.clientY-r.top)/r.height;
+  return v<.27?'before':v>.73?'after':'swap';
+ }
+ button.ondragover=e=>{
+  if(cardSource<0)return;
+  e.preventDefault();button.dataset.drop=action(e);
+ };
+ button.ondragleave=()=>delete button.dataset.drop;
+ button.ondrop=e=>{
+  e.preventDefault();delete button.dataset.drop;
+  const from=cardSource;cardSource=-1;
+  reorder(from,index,action(e));
+ };
+ button.onkeydown=e=>{
+  if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key))return;
+  e.preventDefault();
+  const to=index+(e.key==='ArrowUp'?-1:1);
+  if(to>=0&&to<points.length){reorder(index,to,'swap');$('list').children[to].focus();}
+ };
+}
+function seek(s){
+ $('position').value=route.total?10000*s/route.total:0;overlay(true);
+}
+function refreshStations(){
+ ordered=route.total?missions.map((note,index)=>{
+  const s=F.station(route,note);
+  return {note,index,s,p:F.at(route,s/route.total).p};
+ }).sort((a,b)=>a.s-b.s):[];
+}
+function missionCards(){
+ const list=$('missions'),scroll=list.scrollTop;list.replaceChildren();
+ $('missionCount').textContent='MISSION POINTS　'+String(ordered.length).padStart(2,'0');
+ $('addAt').disabled=!route.total;
+ ordered.forEach(({note,index,s,p},i)=>{
+  const b=document.createElement('button'),sub=document.createElement('span');
+  b.textContent='M'+number(i)+'　'+note.label;
+  sub.textContent=km(s)+' · '+height(p[1]);
+  b.append(sub);b.title=coords(p[0],p[2]);
+  b.onclick=()=>{
+   seek(s);if(!saved)mission(note,index);
+  };
+  list.append(b);
+ });
+ list.scrollTop=scroll;
+}
+function mission({leg,t,label=''},index=-1){
+ if(!route.total)return;
+ if(index<0&&missions.length>=200){message('임무포인트는 최대 200개까지 지원합니다.',true);return;}
+ const s=F.station(route,{leg,t}),p=F.at(route,s/route.total).p;
+ $('missionTitle').textContent=index<0?'임무포인트 추가':'임무포인트 수정';
+ $('missionInfo').textContent='WP '+number(leg)+' → '+number(leg+1)+'　·　'+km(s)+'　·　'+height(p[1]);
+ $('missionText').value=label;
+ $('dropMission').hidden=index<0;
+ $('dropMission').onclick=()=>{
+  remember();missions=missions.filter((_,i)=>i!==index);$('missionEditor').close();update();
+ };
+ $('missionForm').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('missionText').value.trim();if(!name)return;
+  remember();
+  missions=missions.slice();missions[index<0?missions.length:index]={leg,t,label:name};
+  $('showMission').checked=true;layers();$('missionEditor').close();update();seek(s);
+ };
+ $('missionEditor').showModal();$('missionText').select();
+}
+$('cancelMission').onclick=()=>$('missionEditor').close();
+$('addAt').onclick=()=>mission(F.address(route,route.total*$('position').value/10000));
+$('resetCurve').onclick=()=>{remember();bends=[];update();};
+function editPath(x,z){
+ if(!route.total)return;
+ const tol=pan.span/topView.clientHeight*16;
+ if(tool==='curve'){
+  const index=bends.findIndex(b=>Math.hypot(b.x-x,b.z-z)<=tol);
+  if(index>=0)return {index,handle:bends[index],old:bends};
+ }
+ const hit=F.nearest(route,x,z);
+ if(hit.error>tol){message('탑뷰에서 비행경로 선 위를 선택하세요.',true);return;}
+ if(tool==='mission'){
+  mission(hit);return;
+ }
+ if(bends.length>=100){message('곡선 조절점은 최대 100개입니다.',true);return;}
+ // Map the picked arc length into the interval between existing knots.
+ const leg=hit.leg,stations=route.knots[leg];
+ const i=Math.max(1,stations.findIndex(q=>q.s>=hit.s));
+ const a=stations[i-1],b=stations[i],u=(hit.s-a.s)/(b.s-a.s||1);
+ const t=a.t+(b.t-a.t)*F.clamp(u,.001,.999);
+ return {index:bends.length,handle:{leg,t,x,z},old:bends};
+}
+function dragBend(d,x,z){
+ bends=d.old.slice();bends[d.index]={...d.handle,x,z};
+ route=shape(points,bends);refreshStations();overlay();
+}
+function drawNotes(ctx,i){
+ const annotations=visibleMarks();
+ if(visible('Mission'))ordered.forEach(({note,p},j)=>{
+  annotations.push({kind:'mission',position:p,color:'#7837bd',label:'M'+number(j)+'  '+note.label});
+ });
+ M.markLabels(ctx,{...D,annotations},p=>project(p,i),views[i].clientWidth,views[i].clientHeight);
+ if(i||tool!=='curve')return;
+ ctx.save();
+ for(const b of bends){
+  const [x,y]=project([b.x,0,b.z],0);
+  ctx.fillStyle='#007f83';ctx.strokeStyle='white';ctx.lineWidth=2;
+  ctx.fillRect(x-6,y-6,12,12);ctx.strokeRect(x-6,y-6,12,12);
+ }
+ ctx.restore();
+}
+
 function update(){
  const count=points.length;
  if(count<2)generated=false;
- route=F.build(generated?points:[],ground,Math.min(D.step,D.stepZ||D.step));
+ route=shape(generated?points:[],bends);
+ refreshStations();missionCards();
  $('count').textContent='WAYPOINTS　'+String(count).padStart(2,'0');
  $('stats').textContent=generated?'3D 거리 '+km(route.total):'';
  $('generate').disabled=count<2;
@@ -269,7 +427,7 @@ function update(){
  $('undo').disabled=!history.length;$('clear').disabled=!count;
  $('position').disabled=$('start').disabled=$('end').disabled=!route.total;
  $('export').disabled=!route.total||!aircraft;
- const list=$('list'),scroll=list.scrollLeft;list.replaceChildren();
+ const list=$('list'),scroll=list.scrollTop;list.replaceChildren();
  const warnings=[];
  points.forEach(([x,y,z],i)=>{
   const button=document.createElement('button'),detail=document.createElement('span');
@@ -283,15 +441,15 @@ function update(){
    if(saved){$('position').value=10000*route.offsets[i]/route.total;overlay(true);}
    else edit(i,x,z);
   };
-  list.append(button);
+  wireCard(button,i);list.append(button);
  });
- list.scrollLeft=scroll;
+ list.scrollTop=scroll;
  if(route.low)warnings.push('빨간 구간은 지형 이하입니다');
  if(route.unknown)warnings.push('주황 구간은 지형 자료가 없습니다');
  if(generated&&!route.total)warnings.push('서로 다른 위치를 지정하세요');
  if(!aircraft&&points.length)warnings.push('사용 가능한 항공기 OBJ가 없습니다');
  message(warnings.length?'주의 · '+warnings.join(' / '):saved?
-  !saved.points?'구역과 핀을 표시한 지도입니다. 우클릭 이동 · 휠 확대 · 쿼터뷰 드래그 회전':'아래 슬라이더 또는 지점 번호로 이동하세요. 고도는 지도 기준 절대고도입니다.':
+  !saved.points?'구역과 핀을 표시한 지도입니다. 우클릭 이동 · 휠 확대 · 쿼터뷰 드래그 회전':'하단 슬라이더 또는 왼쪽 카드로 이동하세요. 고도는 지도 기준 절대고도입니다.':
   '탑뷰 클릭으로 추가 · 번호 클릭으로 수정 · 드래그로 이동 · 다른 번호에 놓아 순서 교환 · 우클릭 드래그로 지도 이동',!!warnings.length);
  markList();
  overlay();
@@ -300,7 +458,7 @@ function locationTextSafe(x,z){
  return locationText(x,z);
 }
 function remember(){
- history.push({annotations:D.annotations,points:points.map(p=>p.slice()),generated});
+ history.push({missions,bends,annotations:D.annotations,points:points.map(p=>p.slice()),generated});
  if(history.length>50)history.shift();
 }
 function edit(i,x,z){
@@ -312,23 +470,26 @@ function edit(i,x,z){
  $('inputUnit').value=u;
  $('alt').value=original?(original[1]/factor(u)).toFixed(4):'';
  $('delete').hidden=!original;
- $('delete').onclick=()=>{remember();points.splice(i,1);$('editor').close();update();};
- let previous=u;
+ $('delete').onclick=()=>{remember();$('editor').close();restructure(points.filter((_,j)=>j!==i));};
+ let previous=u,exact=original?.[1];
  const check=()=>{
-  const a=$('alt').valueAsNumber*factor($('inputUnit').value);
+  const a=exact??$('alt').valueAsNumber*factor($('inputUnit').value);
   $('warn').textContent=a<=h?'⚠ 지형고도 이하입니다. 지형 '+height(h,$('inputUnit').value):'';
  };
  $('inputUnit').onchange=()=>{
   const next=$('inputUnit').value;
-  if($('alt').value)$('alt').value=($('alt').valueAsNumber*factor(previous)/factor(next)).toFixed(4);
+  if($('alt').value)$('alt').value=((exact??$('alt').valueAsNumber*factor(previous))/factor(next)).toFixed(4);
   previous=next;check();
  };
- $('alt').oninput=check;check();
+ $('ground').onclick=()=>{
+  exact=h;$('alt').value=(h/factor($('inputUnit').value)).toFixed(4);check();
+ };
+ $('alt').oninput=()=>{exact=undefined;check();};check();
  $('form').onsubmit=e=>{
   e.preventDefault();remember();
-  points[i]=[x,$('alt').valueAsNumber*factor($('inputUnit').value),z];
-  $('editor').close();update();
-  if(!original)$('list').scrollLeft=$('list').scrollWidth;
+  points[i]=[x,exact??$('alt').valueAsNumber*factor($('inputUnit').value),z];
+  $('editor').close();$('showWP').checked=true;layers();update();
+  if(!original)$('list').scrollTop=$('list').scrollHeight;
  };
  $('editor').showModal();$('alt').select();
 }
@@ -341,23 +502,29 @@ function tools(){
  const drawing=tool==='caution'||tool==='avoid';
  for(const b of document.querySelectorAll('[data-tool]')){
   b.setAttribute('aria-pressed',String(b.dataset.tool===tool));
-  b.disabled=!D;
+  b.disabled=!D||(['mission','curve'].includes(b.dataset.tool)&&!route?.total);
  }
  $('finish').hidden=$('stepBack').hidden=!drawing;
  $('discard').hidden=tool==='route';
+ $('discard').textContent=drawing?'그리기 취소':'편집 종료';
+ $('resetCurve').hidden=tool!=='curve';$('resetCurve').disabled=!bends.length;
  $('finish').disabled=draft.length<3;
  $('stepBack').disabled=!draft.length;
  $('marks').disabled=!D?.annotations.length||tool!=='route';
- $('undo').disabled=!history.length||tool!=='route';
- if(tool!=='route')message(tool==='pin'?'탑뷰를 클릭해 핀 위치를 지정하세요.':
+ $('undo').disabled=!history.length||drawing||tool==='pin';
+ if(tool==='mission')message('경로를 클릭하거나 슬라이더 위치에 임무를 추가하세요. 카드에서 설명을 수정할 수 있습니다.');
+ else if(tool==='curve')message('탑뷰 경로를 드래그해 곡선을 조정하세요. 사각 조절점을 클릭하면 해당 조절점이 제거됩니다.');
+ else if(tool!=='route')message(tool==='pin'?'탑뷰를 클릭해 핀 위치를 지정하세요.':
   titles[tool]+' · 드래그로 그리거나 꼭짓점을 차례로 클릭한 뒤 구역 완성을 누르세요.　'+draft.length+'점 · Esc 취소');
 }
 function choose(next,index=-1){
+ if(['mission','curve'].includes(next))$('showPath').checked=true;
+ if(next==='route'&&!saved)$('showWP').checked=true;
  draft=[];hover=null;tool=next;editing=index;drag=null;
- if(D)update();
+ if(D){layers();update();}
 }
 function changed(marks){
- remember();D.annotations=marks;terrain.paintZones();choose('route');schedule();
+ remember();D.annotations=marks;choose('route');schedule();
 }
 function showMark(index,shape){
  const existing=index>=0;
@@ -443,7 +610,7 @@ tools();
 function pointer(e){
  const r=topView.getBoundingClientRect(),k=pan.span/r.height;
  const x=pan.x+(e.clientX-r.left-r.width/2)*k,z=pan.z+(e.clientY-r.top-r.height/2)*k;
- const hit=points.findIndex(p=>Math.hypot(x-p[0],z-p[2])<=15*k);
+ const hit=visible('WP')?points.findIndex(p=>Math.hypot(x-p[0],z-p[2])<=15*k):-1;
  return {x,z,hit,ok:x>=0&&z>=0&&x<=D.w&&z<=D.h};
 }
 topView.oncontextmenu=e=>e.preventDefault();
@@ -458,7 +625,11 @@ topView.onpointerdown=e=>{
  const {hit,x,z,ok}=pointer(e);
  hover=null;
  drag={id:e.pointerId,start:[e.clientX,e.clientY],pan:{...pan},hit,move:saved||e.button!==0||e.shiftKey};
- if(tool!=='route'&&!drag.move){
+ if(!drag.move&&(tool==='curve'||tool==='mission')){
+  const curve=editPath(x,z);
+  if(!curve){drag=null;return;}
+  drag.curve=curve;
+ }else if(tool!=='route'&&!drag.move){
   drag.mark=true;drag.before=draft.length;
   if(ok&&tool!=='pin')appendMark(x,z);
  }
@@ -482,7 +653,9 @@ topView.onpointermove=e=>{
  const dx=e.clientX-drag.start[0],dy=e.clientY-drag.start[1];
  if(!drag.moved&&Math.hypot(dx,dy)<4)return;
  drag.moved=true;
- if(drag.move||drag.hit<0){
+ if(drag.curve){
+  if(ok)dragBend(drag.curve,x,z);
+ }else if(drag.move||drag.hit<0){
   pan.x=drag.pan.x-dx*pan.span/topView.clientHeight;
   pan.z=drag.pan.z-dy*pan.span/topView.clientHeight;schedule();
  }else if(ok&&ground(x,z)!=null){
@@ -493,6 +666,16 @@ topView.onpointermove=e=>{
 function finishDrag(e){
  if(!drag||drag.id!==e.pointerId)return;
  const d=drag;drag=null;
+ if(d.curve){
+  const {index,old}=d.curve;
+  bends=old;
+  const {ok,x,z}=pointer(e);
+  if(e.type==='pointerup'&&ok){
+   if(d.moved){remember();dragBend(d.curve,x,z);}
+   else if(index<old.length){remember();bends=old.filter((_,j)=>j!==index);}
+  }
+  update();return;
+ }
  if(d.mark){
   hover=null;
   if(e.type!=='pointerup')draft.length=d.before;
@@ -509,7 +692,7 @@ function finishDrag(e){
  if(d.moved){
   if(d.original){
    if(hit>=0&&hit!==d.hit){
-    remember();[points[d.hit],points[hit]]=[points[hit],points[d.hit]];
+    reorder(d.hit,hit,'swap');return;
    }else if(ground(x,z)!=null){
     remember();points[d.hit]=[x,d.original[1],z];
    }
@@ -520,10 +703,10 @@ function finishDrag(e){
  else message('최대 100개 지점까지 지원합니다.',true);
 }
 topView.onpointerup=topView.onpointercancel=topView.onlostpointercapture=finishDrag;
-$('undo').onclick=()=>{const old=history.pop();points=old.points;generated=old.generated;D.annotations=old.annotations;terrain.paintZones();choose("route");schedule();};
-$('clear').onclick=()=>{remember();points=[];update();};
+$('undo').onclick=()=>{const old=history.pop();points=old.points;missions=old.missions;bends=old.bends;generated=old.generated;D.annotations=old.annotations;choose("route");};
+$('clear').onclick=()=>{remember();points=[];missions=[];bends=[];choose("route");};
 $('cancel').onclick=()=>$('editor').close();
-$('generate').onclick=()=>{generated=true;$('position').value=0;update();fit();};
+$('generate').onclick=()=>{generated=true;$('position').value=0;choose('route');fit();};
 $('fit').onclick=()=>fit(!saved);
 $('unit').onchange=()=>{if(D)update();};
 $('position').oninput=()=>overlay(true);
@@ -543,8 +726,8 @@ async function exportPlan(mapOnly=false){
  try{
   // No original HTML, server addresses, local paths, or executable OBJ content.
   const {annotations,...base}=D;
-  const payload={format:'WaveLabPlanner',version:2,map:packMap(base),name:$('name').textContent,annotations};
-  if(!mapOnly)Object.assign(payload,{unit:$('unit').value,points,
+  const payload={format:'WaveLabPlanner',version:3,map:packMap(base),name:$('name').textContent,annotations};
+  if(!mapOnly)Object.assign(payload,{unit:$('unit').value,points,bends,missions,
    model:{filename:model.filename,faces:model.faces.map(({p,c})=>({p,c}))}});
   const data=JSON.stringify(payload,
    (_,v)=>ArrayBuffer.isView(v)?Array.from(v):v).replaceAll('<','\\u003c');
@@ -573,7 +756,7 @@ async function init(){
  renderer=new T.WebGLRenderer({alpha:true,antialias:true});
  iconRenderer=new T.WebGLRenderer({alpha:true,antialias:true});iconRenderer.setSize(172,172);
  if(saved){
-  document.body.classList.add('viewer');
+  document.body.classList.add('viewer');$('showWP').checked=false;
   if(!saved.model){
    document.body.classList.add('map-only');
    document.querySelector('h1').textContent='WaveLab Map';

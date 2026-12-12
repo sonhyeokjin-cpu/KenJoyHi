@@ -169,7 +169,13 @@ function plannerData(d,withPlan){
     p.every(v=>tuple(v,3)&&v.every(t=>Math.abs(t)<=2000)),'기체 형상');
    return {p,c};
   });
-  map.plan={points:d.points,unit:d.unit,model:{filename:model.filename,faces}};
+  const validLeg=b=>Number.isInteger(b?.leg)&&b.leg>=0&&b.leg<d.points.length-1&&number(b.t)&&b.t>=0&&b.t<=1;
+  const notes=d.missions??[],knots=d.bends??[];
+  check(Array.isArray(notes)&&notes.length<=200&&notes.every(v=>validLeg(v)&&text(v.label,80)),'임무포인트');
+  check(Array.isArray(knots)&&knots.length<=100&&knots.every(v=>validLeg(v)&&number(v.x)&&number(v.z)&&inside(v.x,v.z)),'곡선 조절점');
+  const missions=notes.map(({leg,t,label})=>({leg,t,label}));
+  const bends=knots.map(({leg,t,x,z})=>({leg,t,x,z}));
+  map.plan={points:d.points,unit:d.unit,missions,bends,model:{filename:model.filename,faces}};
  }
  return map;
 }
@@ -204,8 +210,8 @@ function markLabels(ctx,D,project,w,h){
  if(!D.annotations?.length)return;
  ctx.save();ctx.font='600 13px "Segoe UI","Malgun Gothic",sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';
  const boxes=[],labels=[];
- for(const {kind,label,color,path} of D.annotations){
-  const [x,z]=anchor(path),level=elevation(D.rows,x,z,D.w,D.h);
+ for(const {kind,label,color,path,position} of D.annotations){
+  const [x,z]=position?[position[0],position[2]]:anchor(path),level=position?position[1]:elevation(D.rows,x,z,D.w,D.h);
   const [u,v,depth]=project([x,level??D.min,z]);
   if(Math.abs(depth)>1||u<0||v<0||u>w||v>h)continue;
   const pin=kind==='pin',y=v-(pin?15:0);
@@ -387,8 +393,8 @@ function terrainScene(T,scene,D,textures){
  // Drape the overlay in terrain UV space. Crop to the annotations so
  // small areas retain detail even on regional maps.
  let mask;
- function paintZones(){
-  const zones=D.annotations?.filter(a=>a.kind!=='pin')||[];
+ function paintZones(marks=D.annotations){
+  const zones=marks?.filter(a=>a.kind!=='pin')||[];
   if(!zones.length){uniforms.zoneBox.value.set(0,0,0,0);return;}
   let l=w,t=height,r=0,b=0;
   for(const zone of zones)for(const [x,z] of zone.path){
