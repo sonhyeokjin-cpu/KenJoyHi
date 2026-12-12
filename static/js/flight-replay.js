@@ -376,23 +376,12 @@ function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
    for(let k=0;k<7;k++)dotAt(165-k*8.6,115+k*40,2,'#6c7d88');
    ctx.restore();
   }
-  box(326,-10,348,47,12,metal(-10,47));box(372,8,256,19,5,ink);
-  for(let k=0;k<9;k++)box(387+k*26,12,17,10,2,'#2a3c49','#526470');
  }else{
   for(const [x,a,size] of [[215,168,35],[955,998,53],[8,-14,38]]){
    line(x,0,a,402,ink,size+8);line(x,0,a,402,'#28333c',size);
    line(x-8,0,a-8,402,'#44515b',2);
    for(let n=1;n<6;n++)dotAt(x+(a-x)*n/6,402*n/6,2,'#7b8990');
   }
-  box(-10,-18,1020,60,12,metal(-18,60));
-  box(149,-19,407,68,11,metal(-19,68),'#39444a');
-  for(let k=0;k<13;k++){
-   const x=169+k*29;
-   box(x,9,21,29,3,ink,'#3e505a');rect(x+4,12,13,3,k%4?mint:'#6f848e');
-   dotAt(x+10,27,6,'#41515e');line(x+10,28,x+10,21,'#94a4b0',3);
-  }
-  box(195,40,43,25,5,ink);line(181,361,279,278,ink,5);
-  line(278,208,278,305,ink,4);line(281,208,281,305,'#77818a',1);
  }
  for(const edge of [0,1]){
   ctx.save();if(edge){ctx.translate(1000,0);ctx.scale(-1,1);}
@@ -490,14 +479,14 @@ function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
    label('100',x+span,bar+16,10,dim,'right');
    if(bipolar)label(deck.travel==='signed'?'0':'50',80,bar+16,10,dim);
   }
-  if(deck.gauges&&(d.values.pedal||d.values[fixed?'throttle':'collective'])){
+  if(d.values.pedal||d.values[fixed?'throttle':'collective']){
    beginOverlay(false);
    gauge(20,fixed?'THR':'COLL',power,false);
    line(13,84,147,84,'#506976');
    gauge(104,'PEDAL',pedal,true);
    ctx.restore();
   }
-  if(deck.xy&&(d.values.stick_lat||d.values.stick_long)){
+  if(d.values.stick_lat||d.values.stick_long){
    beginOverlay(true);
    label(fixed?'CONTROL STICK':'CYCLIC',80,15,12,mint);
    const x=32,y=30,size=96;
@@ -1191,24 +1180,17 @@ const deckTools=document.createElement('div');
 deckTools.id='wr-deck';deckTools.hidden=true;
 deckTools.innerHTML=`<select id="wr-family" aria-label="조종석 유형"><option value="auto">기체 연동</option><option value="rotary">회전익</option><option value="fixed">고정익</option></select>
  <select id="wr-seat" aria-label="조종석 좌석"><option value="pilot">조종석</option><option value="copilot">부조종석</option></select>
- <label><input id="wr-motion" type="checkbox" checked>조종 입력</label>
- <label><input id="wr-gauges" type="checkbox" checked>왼쪽 게이지</label>
- <label><input id="wr-xy" type="checkbox" checked>오른쪽 XY</label>`;
+ <label><input id="wr-motion" type="checkbox" checked>조종 입력</label>`;
 $('wr-views').after(deckTools);
 function deckOptions(){
- return {family:$('wr-family').value,seat:$('wr-seat').value,travel:$('wr-travel').value,motion:$('wr-motion').checked,
-  gauges:$('wr-gauges').checked,xy:$('wr-xy').checked};
+ return {family:$('wr-family').value,seat:$('wr-seat').value,travel:$('wr-travel').value,motion:$('wr-motion').checked};
 }
-function syncOverlayControls(){
- for(const id of ['wr-gauges','wr-xy'])$(id).disabled=!$('wr-motion').checked;
-}
-for(const key of ['family','seat','travel','motion','gauges','xy']){
+for(const key of ['family','seat','travel','motion']){
  const el=$('wr-'+key),saved=remembered.deck?.[key];
- if(el.type==='checkbox')el.checked=saved!==false;
+ if(key==='motion')el.checked=saved!==false;
  else if([...el.options].some(o=>o.value===saved))el.value=saved;
- el.onchange=()=>{syncOverlayControls();saveMapping();draw();};
+ el.onchange=()=>{saveMapping();draw();};
 }
-syncOverlayControls();
 for(const [key,label,...units] of fields){
  const control=!metricNames.includes(key);
  const row=document.createElement('div');row.className='wr-row';const l=document.createElement('label');l.htmlFor='wr-'+key;l.textContent=label+(control?'':required.includes(key)?' *':' (선택)');
