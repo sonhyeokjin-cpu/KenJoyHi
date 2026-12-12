@@ -162,7 +162,22 @@ def main():
                 page.select_option('#wr-seat','copilot')
                 assert pane.get_attribute('data-seat')=='copilot'
                 assert pane.get_attribute('data-family')=='fixed'
+                # Compare pixels with a tolerance for WebGL and canvas antialiasing.
+                canvas=pane.locator('canvas')
+                canvas.evaluate('c=>c.beforeToggle=c.getContext("2d").getImageData(0,0,c.width,c.height)')
                 page.uncheck('#wr-motion')
+                sky,panel=canvas.evaluate('''c=>{
+                    const before=c.beforeToggle;
+                    delete c.beforeToggle;
+                    if(before.width!==c.width||before.height!==c.height)throw Error('Unexpected resize');
+                    const after=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+                    const counts=[0,0],split=4*c.width*Math.floor(c.height*.63);
+                    for(let n=0;n<after.length;n+=4){
+                        if(Math.abs(after[n]-before.data[n])>16)counts[n<split?0:1]++;
+                    }
+                    return counts.map(count=>count/(c.width*c.height));
+                }''')
+                assert sky<.001 and panel>.005,(sky,panel)
                 page.check('#wr-motion')
                 page.select_option('#wr-family','auto')
                 page.select_option('#wr-seat','pilot')
