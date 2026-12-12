@@ -299,10 +299,10 @@ const VIEWS={top:{right:[1,0,0],up:[0,1,0]},side:{right:[1,0,0],up:[0,0,1]}};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),MAX_GHOSTS=16;
 // Illustrative right-seat eye point in body FRD metres, independent of OBJ display scale.
 function cockpitCamera(pt,att,w,h,zoom,{fixed=false,copilot=false}={}){
- // Representative side-by-side seating. Pilot sits on the right in rotorcraft.
- const side=fixed!==copilot?-1:1;
+ // Tandem aircraft use the front centreline. Rotorcraft retain side-by-side seats.
+ const side=copilot?-1:1;
  const body=v=>bodyToWorld(v,att.roll,att.pitch,att.yaw);
- const eye=add(pt,body(fixed?[1.35,.39*side,-.93]:[1.6,.45*side,-1.15])),right=body([0,1,0]);
+ const eye=add(pt,body(fixed?[1.35,0,-.93]:[1.6,.45*side,-1.15])),right=body([0,1,0]);
  const forward=body([Math.cos(5*D),0,Math.sin(5*D)]),up=cross(right,forward);
  const focal=Math.max(w/2/Math.tan((fixed?44:48)*D),h/2/Math.tan(36*D))*clamp(zoom,.7,2.5);
  const camera=v=>{const q=sub(v,eye);return [dot(q,right),dot(q,up),dot(q,forward)];};
@@ -325,6 +325,10 @@ function displayReading(d,key,i){
  const factor=unit==='kt'?3600/1852:unit==='km/h'?3.6:unit==='ft'?1/.3048:1;
  return {unit,val:Number.isFinite(value)?value*factor:null};
 }
+function stickPoint(lat,long,x,y,size){
+ // Positive longitudinal travel points forward (up). Never invent a missing axis.
+ return [lat?x+size*lat.t:null,long?y+size*(1-long.t):null];
+}
 function controlState(d,i,deck){
  const low=deck.travel==='signed'?-100:0,lever=deck.fixed?'throttle':'collective';
  const read=key=>{
@@ -335,26 +339,9 @@ function controlState(d,i,deck){
  return {lat:read('stick_lat'),long:read('stick_long'),pedal:read('pedal'),power:read(lever),
   mapped:['stick_lat','stick_long','pedal',lever].some(k=>d.values[k])};
 }
-// Reuse a fine matte finish across the dashboard and grips, including video frames.
-let deckGrain;
-function cockpitFinish(ctx){
- if(!deckGrain){
-  const tile=ctx.canvas.ownerDocument.createElement('canvas');
-  tile.width=tile.height=96;
-  const paint=tile.getContext('2d'),pixels=paint.createImageData(96,96);
-  let seed=123;
-  for(let i=0;i<pixels.data.length;i+=4){
-   seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-   pixels.data.fill(seed>>>24,i,i+3);
-   pixels.data[i+3]=7;
-  }
-  paint.putImageData(pixels,0,0);deckGrain=tile;
- }
- ctx.fillStyle=ctx.createPattern(deckGrain,'repeat');ctx.fill();
-}
 function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
  ctx.save();
- const {fixed,copilot}=deck,right=fixed===copilot;
+ const {fixed,copilot}=deck,right=!copilot;
  const ink='#060c11',mint='#76f3d6',white='#e5f5fe',dim='#9db6c5',amber='#ffc362';
  const rect=(x,y,a,b,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,a,b);};
  function box(x,y,a,b,r,color,border){
@@ -374,219 +361,158 @@ function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
   for(const [t,c] of [[0,'#6a7780'],[.06,'#303b44'],[.33,'#18242e'],[.95,'#080d13'],[1,'#394450']])g.addColorStop(t,c);
   return g;
  }
- function ramp(x,y,a,b,...colors){
-  const g=ctx.createLinearGradient(x,y,a,b);
-  colors.forEach((c,j)=>g.addColorStop(j/(colors.length-1),c));
-  return g;
- }
- const rubber=(x,w)=>ramp(x,0,x+w,0,'#040608','#31383d','#545c63','#252b31','#17191c','#050608','#262a2d');
- const steel=(x,w)=>ramp(x,0,x+w,0,'#202528','#a2a8ac','#eff3f2','#71777a','#343a3f','#101519','#73797d');
- function path(s,fill,edge,size=1){
-  const p=new Path2D(s);
-  if(fill){ctx.fillStyle=fill;ctx.fill(p);}
-  if(edge){ctx.lineWidth=size;ctx.strokeStyle=edge;ctx.stroke(p);}
- }
- function screw(x,y,r=3){
-  dotAt(x,y,r+1,'#06090b');
-  dotAt(x,y,r,ramp(x-r,y-r,x+r,y+r,'#afb5b7','#495059','#10151b'));
-  line(x-r*.6,y+r*.4,x+r*.6,y-r*.4,'#090c10',1.25);
- }
- function key(x,y,r,color){
-  dotAt(x,y,r+2,'#06080b');dotAt(x,y,r+1,'#676c70');
-  dotAt(x,y,r,ramp(x,y-r,x,y+r,'#fff9',color,color,'#100f10'));
- }
- function ellipse(x,y,rx,ry,c){
-  ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,2*Math.PI);ctx.fillStyle=c;ctx.fill();
- }
- // The seat changes the structure in front of the viewer, not the pilot's hands.
+ // Reflect only the windscreen geometry, never the outside world or lettering.
  ctx.save();ctx.scale(w/1000,h/500);
- if(!right){ctx.translate(1000,0);ctx.scale(-1,1);}
- const tint=ctx.createRadialGradient(505,222,130,505,220,550);
- tint.addColorStop(0,'#19344200');tint.addColorStop(.7,'#18334313');tint.addColorStop(1,'#061b2b87');
- rect(0,0,1000,500,tint);
- path('M44 40 L340 35 L106 345 L16 351 Z',ramp(25,50,210,206,'#ffffff21','#ffffff00'));
+ if(!fixed&&!right){ctx.translate(1000,0);ctx.scale(-1,1);}
  if(fixed){
-  const arch='M28 430 C42 120 109 13 453 13 C825 13 942 80 985 430';
-  for(const [size,c] of [[54,'#101417'],[47,'#69727a'],[45,'#06090c'],[36,'#30373e'],[34,metal(0,200)],[19,'#101317'],[14,'#020407']])path(arch,null,c,size);
-  for(const [x,y] of [[67,200],[106,127],[162,75],[244,40],[691,32],[790,60],[867,112],[931,212]])screw(x,y,3);
-  for(const [x,dx] of [[151,-55],[854,51]]){
-   line(x,88,x+dx,399,ink,13);line(x-2,88,x+dx-2,399,'#474e52',5);
+  for(const [width,c] of [[46,ink],[33,'#303e49'],[24,'#14212b'],[12,'#080f17']]){
+   ctx.beginPath();ctx.moveTo(24,405);ctx.bezierCurveTo(44,140,140,22,500,22);
+   ctx.bezierCurveTo(860,22,956,140,976,405);ctx.lineWidth=width;ctx.strokeStyle=c;ctx.stroke();
   }
- }else{
-  for(const [x,a,size] of [[212,162,32],[953,999,48],[9,-22,39]]){
-   ctx.save();ctx.translate(x,0);ctx.transform(1,0,(a-x)/420,1,0,0);
-   rect(-size/2-6,0,size+12,420,ink);
-   rect(-size/2,0,size,420,rubber(-size/2,size));
-   rect(-size*.34,0,1.2,420,'#87929a');
-   for(let y=71;y<380;y+=66)screw(1,y,3);
+  for(let j=0;j<2;j++){
+   ctx.save();if(j){ctx.translate(1000,0);ctx.scale(-1,1);}
+
+   line(174,73,106,389,ink,14);line(171,75,103,389,'#657887',2);
+   for(let k=0;k<7;k++)dotAt(165-k*8.6,115+k*40,2,'#6c7d88');
    ctx.restore();
   }
-  path('M0 0 H1000 V50 Q959 30 874 29 L262 35 Q244 36 232 58 H185 Q174 43 152 42 L0 36Z',metal(0,46),'#080b0e',4);
-  line(266,29,853,23,'#555d62',1);
-  box(185,31,46,23,5,metal(31,21),'#030506');screw(195,42);screw(220,42);
-  line(177,384,263,310,ink,6);line(179,380,263,307,'#767d83',1.3);
-  line(263,237,263,333,ink,4);line(266,237,266,333,'#72797d',1);
-  screw(263,308,3);
+  box(326,-10,348,47,12,metal(-10,47));box(372,8,256,19,5,ink);
+  for(let k=0;k<9;k++)box(387+k*26,12,17,10,2,'#2a3c49','#526470');
+ }else{
+  for(const [x,a,size] of [[215,168,35],[955,998,53],[8,-14,38]]){
+   line(x,0,a,402,ink,size+8);line(x,0,a,402,'#28333c',size);
+   line(x-8,0,a-8,402,'#44515b',2);
+   for(let n=1;n<6;n++)dotAt(x+(a-x)*n/6,402*n/6,2,'#7b8990');
+  }
+  box(-10,-18,1020,60,12,metal(-18,60));
+  box(149,-19,407,68,11,metal(-19,68),'#39444a');
+  for(let k=0;k<13;k++){
+   const x=169+k*29;
+   box(x,9,21,29,3,ink,'#3e505a');rect(x+4,12,13,3,k%4?mint:'#6f848e');
+   dotAt(x+10,27,6,'#41515e');line(x+10,28,x+10,21,'#94a4b0',3);
+  }
+  box(195,40,43,25,5,ink);line(181,361,279,278,ink,5);
+  line(278,208,278,305,ink,4);line(281,208,281,305,'#77818a',1);
+ }
+ for(const edge of [0,1]){
+  ctx.save();if(edge){ctx.translate(1000,0);ctx.scale(-1,1);}
+  ctx.beginPath();ctx.moveTo(0,398);ctx.lineTo(0,325);ctx.lineTo(161,375);ctx.lineTo(161,403);ctx.fillStyle=metal(325,82);ctx.fill();ctx.restore();
  }
  ctx.restore();
 
- const scale=Math.min(w/1000,h/485),width=w/scale;
+ // Keep the main panel centred in wide and portrait replay windows.
+ const scale=Math.min(w/1000,h/455),width=w/scale;
  ctx.translate(w/2,h);ctx.scale(scale,scale);ctx.translate(-500,0);
- const controls=controlState(d,i,deck);
- const {lat,long,pedal,power}=controls;
- const visible=deck.motion&&controls.mapped;
- const pedalOn=visible&&!!d.values.pedal;
- const color=a=>a?.outside?amber:a?mint:dim;
- const pct=a=>a?a.v.toFixed(1)+'%':'—';
- const fmt=v=>Number.isFinite(v)?v.toFixed(1):'—';
- const left=500-width/2;
- // Padded glare shield, milled rim and three recessed flight displays.
- rect(left,-127,width,129,metal(-127,135));
- const hood='M-20 0 V-121 Q-20 -137 14 -138 L288 -145 Q312 -146 323 -158 L334 -166 Q341 -173 358 -173 H642 Q659 -173 666 -166 L677 -158 Q688 -146 712 -145 L986 -138 Q1020 -137 1020 -121 V0Z';
- path(hood,ramp(0,-173,0,-120,'#596168','#252a2f','#111519','#30363a','#090c0f'),'#0c1014',5);
- path('M4 -129 L290 -137 Q312 -137 330 -153 L344 -164 H656 L670 -153 Q688 -137 710 -137 L996 -129',null,'#89929870',1.6);
- for(const x of [4,812]){
-  box(x,-132,184,128,10,metal(-132,126),'#181b1f');
- }
- box(190,-129,620,134,9,metal(-129,140),'#080a0c');
+ rect(500-width/2,-119,width,119,metal(-119,119));
+ ctx.beginPath();ctx.moveTo(-12,0);ctx.lineTo(-12,-110);
+ ctx.lineTo(95,-130);ctx.lineTo(302,-130);ctx.lineTo(333,-154);ctx.lineTo(667,-154);
+ ctx.lineTo(698,-130);ctx.lineTo(905,-130);ctx.lineTo(1012,-110);ctx.lineTo(1012,0);
+ ctx.fillStyle=metal(-154,156);ctx.fill();ctx.strokeStyle='#52616c';ctx.lineWidth=2;ctx.stroke();
  const heading=(att.yaw%360+360)%360;
  const hdg=v=>String((Math.round(v)+360)%360).padStart(3,'0');
- box(349,-164,302,34,5,ink,'#596165');
+ box(340,-148,320,37,6,ink,'#40525c');
  for(let n=Math.floor(heading/5)-5;n<=Math.floor(heading/5)+6;n++){
   const off=n*5-heading;
   if(Math.abs(off)>26)continue;
   const x=500+off*5.5;
-  rect(x,-161,1,n%2?4:8,dim);
-  if(!(n%2)&&Math.abs(off)>8)label(hdg(n*5),x,-141,11,dim);
+  rect(x,-145,1,n%2?4:8,dim);
+  if(!(n%2)&&Math.abs(off)>8)label(hdg(n*5),x,-125,11,dim);
  }
- box(464,-162,72,30,4,'#0b3038','#357c7c');label(hdg(heading)+'°',500,-146,21,mint);
- function bezel(x,a){
-  box(x-7,-121,a+14,91,6,metal(-121,91),'#090b0d');
-  box(x-2,-114,a+4,76,4,'#010303','#445056');
-  rect(x,-112,a,72,ramp(x,-112,x+a,-40,'#142330','#07131c','#020c12'));
-  for(let k=0;k<8;k++)box(x+(k+.5)*a/8-6,-37,12,4,1,metal(-37,4));
-  for(const px of [x-4,x+a+4])for(const y of [-117,-34])screw(px,y,1.8);
+ box(464,-145,72,31,4,'#0b3038','#357c7c');label(hdg(heading)+'°',500,-129,21,mint);
+
+ const fmt=v=>Number.isFinite(v)?v.toFixed(1):'—';
+ function screen(x,a){
+  box(x-8,-111,a+16,101,7,metal(-111,102),'#43515d');
+  box(x,-103,a,82,4,'#071520','#30495b');
+  for(let k=0;k<8;k++)box(x+a*(k+.5)/8-6,-18,12,4,1,'#536677');
+  for(let k=0;k<4;k++)rect(x-6,-94+19*k,3,10,'#687e8b');
  }
- function readout(x,name,key,axis,angle){
+ function readout(x,name,key){
   const {val,unit}=displayReading(d,key,i);
-  bezel(x,176);
-  label(name,x+10,-99,11,dim,'left');label(unit,x+164,-99,12,mint,'right');
-  label(fmt(val),x+88,-77,27,white,'center',148);
-  line(x+10,-61,x+166,-61,'#304659');
-  label(axis,x+10,-50,11,dim,'left');label(fmt(angle)+'°',x+165,-50,14,white,'right');
+  screen(x,206);
+  label(name,x+14,-86,12,dim,'left');label(unit,x+192,-86,13,mint,'right');
+  line(x+13,-74,x+193,-74,'#2d4958');
+  label(fmt(val),x+103,-48,32,white,'center',176);
  }
- readout(211,'SPEED','speed','ROLL',att.roll);
- readout(613,d.altitude_source.toUpperCase()+' ALT',d.altitude_source,'PITCH',att.pitch);
- bezel(405,190);
- ctx.save();ctx.beginPath();ctx.rect(405,-112,190,72);ctx.clip();
- ctx.translate(500,-76);ctx.rotate(-att.roll*D);
- const rise=att.pitch*1.55;
- rect(-200,rise-500,400,500,ramp(0,rise-65,0,rise,'#07446e','#459cca'));
- rect(-200,rise,400,500,ramp(0,rise,0,rise+65,'#bc8554','#563522'));
- rect(-200,rise,400,1.6,white);
+ readout(35,'SPEED','speed');
+ readout(265,d.altitude_source.toUpperCase()+' ALT',d.altitude_source);
+ screen(495,207);
+ ctx.save();ctx.beginPath();ctx.rect(496,-102,205,80);ctx.clip();
+ ctx.translate(598,-62);ctx.rotate(-att.roll*D);
+ const rise=att.pitch*1.65;
+ rect(-200,rise-500,400,500,'#287da5');rect(-200,rise,400,500,'#96613c');
+ rect(-200,rise,400,1.8,white);
  for(let k=-9;k<=9;k++)if(k){
-  const y=rise-k*15.5;rect(-16,y,32,1,white);
+  const y=rise-k*16.5;rect(-16,y,32,1,white);
   for(const sign of [-1,1])label(String(10*k),sign*31,y,9,white);
  }
  ctx.restore();
- for(const sign of [-1,1])rect(500+sign*32-14,-77,28,3,amber);
- dotAt(500,-76,3,amber);
- for(const x of [195,805])for(const y of [-110,-22])screw(x,y);
- if(pedalOn){
-  label('PEDAL',216,-17,12,dim,'left');
-  label(pct(pedal),782,-17,14,color(pedal),'right');
-  box(279,-25,432,16,4,ink,'#4f585e');
-  for(let n=0;n<=20;n++)rect(285+21*n,-23,1,n%5?4:12,'#717f86');
-  if(pedal){
-   const x=285+420*pedal.t;
-   rect(Math.min(495,x),-20,Math.abs(x-495),7,color(pedal));
-   box(x-3,-26,6,18,2,white);
-  }
-  rect(494,-26,2,18,amber);
+ for(const sign of [-1,1])rect(598+sign*29-14,-63,28,3,amber);
+ dotAt(598,-62,3,amber);
+ screen(727,237);
+ for(const [x,s,v] of [[785,'ROLL',att.roll],[905,'PITCH',att.pitch]]){
+  label(s,x,-84,12,dim);label(fmt(v)+'°',x,-49,23,white,'center',105);
  }
- // Keep the attribution and source status away from the pedal scale.
- const pose=att.estimated?'추정 자세':'AHRS';
- label(pose+'  /  '+source,216,-135,10,white,'center',206);
- label(status,773,-135,10,status==='시각화 전용'?dim:amber,'center',166);
- if(!pedalOn)label(fixed?'FIXED WING':'ROTORCRAFT',500,-15,10,dim);
+ line(845,-92,845,-33,'#294251');
+ for(const x of [13,253,483,715,985]){
+  dotAt(x,-60,4,'#56636b');line(x-3,-60,x+3,-60,ink,1.5);
+ }
 
-
- // Hardware is drawn in pilot-relative coordinates with fixed pivot points.
- function basePlate(cx){
-  box(cx-82,-121,164,117,8,metal(-121,118),'#06080b');
-  box(cx-74,-114,148,80,7,ramp(0,-113,0,-35,'#101417','#45494a'),'#06080b');
-  for(const x of [cx-75,cx+75])for(const y of [-114,-12])screw(x,y,2.6);
- }
- function grip(){
-  // Palm swell, finger rests, protective hoop and ribbed boot.
-  path('M-12 -54 L-10 -68 Q-9 -72 -6 -72 H7 Q10 -72 11 -69 L14 -54',null,'#111519',4);
-  path('M-10 1 Q-15 -5 -10 -13 Q-14 -19 -9 -24 Q-12 -30 -10 -35 L-19 -48 Q-25 -64 -16 -64 L15 -63 Q23 -62 19 -48 L12 -32 Q10 -25 14 -10 L16 -4 Q18 1 10 3 Z',rubber(-19,37),'#0b0e12',2);
-  path('M-17 -58 Q-23 -55 -17 -46 L-6 -34 Q4 -31 12 -41 L17 -56 Z',metal(-59,26),'#06090a');
-  key(-10,-53,4,'#171c1e');key(10,-53,4,'#c0d4d9');
-  box(-5,-65,10,15,3,ramp(-5,0,5,0,'#722119','#fa5b3c','#a02519'),'#48140c');
-  key(0,-43,5,'#8a9295');
-  for(let n=0;n<4;n++)line(-4,-46+n*2,4,-46+n*2,'#171c21',.7);
-  for(let j=0;j<4;j++)line(-7,-17+j*3,9,-16+j*3,'#101418',1.6);
-  ellipse(1,0,21,5,'#111519');ellipse(1,-2,20,4,'#3b4247');
- }
- if(visible&&(d.values.stick_lat||d.values.stick_long)){
-  basePlate(901);
-  const dx=lat?(lat.t-.5)*2:0,dy=long?(long.t-.5)*2:0;
-  ellipse(901,-54,46,16,steel(855,92));ellipse(901,-55,43,14,ink);
-  for(let n=0;n<4;n++)ellipse(901+n*dx,-55-3*n,27-4*n,7,metal(-62-3*n,12));
-  line(848,-38,958,-38,'#768089');
-  line(969,-48,969,-108,'#768089');
-  for(let i=0;i<=4;i++){
-   rect(848+27.5*i,-40,1,4,dim);
-   rect(967,-48-15*i,4,1,dim);
+ box(304,-176,392,21,5,'rgba(7,18,28,.79)');
+ label([att.estimated?"추정 자세":"AHRS",source,status].join("   /   "),500,-165,11,white,'center',378);
+ const {lat,long,pedal,power,mapped}=controlState(d,i,deck);
+ if(deck.motion&&mapped){
+  const color=a=>a?.outside?amber:a?mint:dim;
+  const pct=a=>a?fmt(a.v)+'%':'—';
+  const glass='rgba(5,22,34,.79)',border='rgba(166,223,232,.62)';
+  const left=500-width/2+35,rightEdge=500+width/2-195;
+  // Keep controls at the edges of the glass, independent of the selected seat.
+  function gauge(y,name,sample,bipolar){
+   label(name,13,y,12,white,'left');
+   label(pct(sample),147,y,14,color(sample),'right');
+   const x=17,span=126,bar=y+27;
+   box(x,bar-4,span,8,2,'#081821','#527383');
+   for(let k=0;k<=10;k++)rect(x+span*k/10,bar-10,1,k%5?3:6,dim);
+   if(sample){
+    const start=bipolar ? .5 : 0;
+    rect(x+span*Math.min(start,sample.t),bar-2,span*Math.abs(sample.t-start),5,color(sample));
+    box(x+span*sample.t-2,bar-7,4,14,1,white);
+   }
+   if(bipolar)rect(x+span*.5-1,bar-6,2,12,amber);
+   label(deck.travel==='signed'?'−100':'0',x,bar+16,10,dim,'left');
+   label('100',x+span,bar+16,10,dim,'right');
+   if(bipolar)label(deck.travel==='signed'?'0':'50',80,bar+16,10,dim);
   }
-  if(lat||long){
-   ellipse(900+dx*20,-54,35,10,'#0006');
-   ctx.save();ctx.globalAlpha=.95;ctx.translate(901,-60);
-   ctx.rotate(dx*.55);ctx.scale(1,.77+.11*dy);
-   rect(-7,-21,14,23,steel(-7,14));ctx.translate(0,-14);grip();
+  if(d.values.pedal||d.values[fixed?'throttle':'collective']){
+   ctx.save();ctx.translate(left,-306);
+   box(0,0,160,168,10,glass,border);
+   gauge(20,fixed?'THR':'COLL',power,false);
+   line(13,84,147,84,'#506976');
+   gauge(104,'PEDAL',pedal,true);
    ctx.restore();
-   if(lat)rect(846+110*lat.t,-40,5,5,color(lat));
-   if(long)rect(967,-50-60*long.t,5,5,color(long));
   }
-  label('LAT',863,-24,10,dim);label(pct(lat),863,-12,13,color(lat));
-  label('LONG',935,-24,10,dim);label(pct(long),935,-12,13,color(long));
- }
- if(visible&&d.values[fixed?'throttle':'collective']){
-  basePlate(99);
-  if(fixed){
-   for(const x of [67,111]){
-    box(x-8,-109,16,71,5,ink,'#6c7377');rect(x-3,-106,6,65,steel(x-3,6));
+  if(d.values.stick_lat||d.values.stick_long){
+   ctx.save();ctx.translate(rightEdge,-306);
+   box(0,0,160,168,10,glass,border);
+   label(fixed?'CONTROL STICK':'CYCLIC',80,15,12,mint);
+   const x=32,y=30,size=96;
+   box(x,y,size,size,3,'#05111b88');
+   for(let n=0;n<=8;n++){
+    const p=n*size/8,c=n===4?'#accbd2':n%2?'#294551':'#486976';
+    line(x+p,y,x+p,y+size,c);line(x,y+p,x+size,y+p,c);
    }
-   for(let n=0;n<=10;n++)rect(146,-104+n*6, n%5?6:13,1,dim);
-   if(power){
-    ctx.save();ctx.translate(90,-51-45*power.t);ctx.globalAlpha=.95;
-    ellipse(1,13,56,10,'#03050877');
-    path('M-48 8 Q-56 -12 -42 -17 Q-8 -7 34 -21 Q53 -27 50 -2 L44 11 Q0 23 -48 8Z',metal(-19,35),'#05080a',2);
-    path('M-42 -13 Q-15 -5 30 -17',null,'#87919a',1.5);
-    for(let j=0;j<6;j++)line(-32+j*3,-8,-32+j*3,10,'#05060699',1.5);
-    box(-48,-10,9,19,3,steel(-48,9));box(33,-17,13,25,4,rubber(33,13));
-    key(38,-11,4,'#9dddc7');key(38,2,4,'#596269');
-    box(-6,-5,29,8,3,'#080d11','#606468');rect(2,-5,7,8,steel(2,7));
-    line(51,0,68,0,color(power),2);ctx.restore();
+   const [u,v]=stickPoint(lat,long,x,y,size);
+   if(lat&&long){
+    const c=lat.outside||long.outside?amber:mint;
+    dotAt(u,v,10,c+'33');dotAt(u,v,6,ink);dotAt(u,v,5,c);dotAt(u,v,2.4,ink);
+   }else if(lat)line(u,y,u,y+size,color(lat),2);
+   else if(long)line(x,v,x+size,v,color(long),2);
+   for(const [name,a,row] of [['LAT',lat,141],['LONG',long,157]]){
+    label(name,13,row,12,white,'left');label(pct(a),147,row,14,color(a),'right');
    }
-  }else{
-   ellipse(146,-48,21,11,ink);ellipse(146,-50,18,9,steel(128,36));
-   if(power){
-    ellipse(105,-49,54,8,'#0006');
-    ctx.save();ctx.translate(146,-50);ctx.rotate(.06+power.t*.65);ctx.globalAlpha=.95;
-    rect(-85,-7,85,14,metal(-7,14));
-    box(-81,-11,45,22,5,metal(-11,22),'#080c0e');
-    for(let n=0;n<10;n++)line(-76+n*4,-9,-76+n*4,9,'#080a0b',1.5);
-    box(-108,-17,37,36,5,metal(-17,36),'#030405');
-    box(-104,-13,29,28,3,'#1d2125','#53585b');
-    key(-97,-5,4,'#cf3424');key(-84,-4,5,'#838d92');key(-92,8,3,'#14181b');
-    ctx.restore();
-   }
+   ctx.restore();
   }
-  label(fixed?'THROTTLE':'COLLECTIVE',99,-24,10,dim);label(pct(power),99,-12,14,color(power));
  }
- ctx.beginPath();ctx.rect(left,-120,width,120);cockpitFinish(ctx);
  ctx.restore();
 }
 function cameraFor(view,scene,pt,w,h,follow,zoom,overview=false,model=aircraftFor('rotary'),orbit={}){
@@ -1081,7 +1007,7 @@ function render(canvas,view,scene,d,i,follow,zoom,settings={}){
  canvas.dataset.aircraftPixels=pt?String(Math.round(Math.max(aircraft.length,aircraft.width)*boost*(cam.perspective?cam.focal/Math.max(cam.near,cam.camera(pt)[2]):scale))):'0';
  canvas.dataset.gpsSmoothing=String(scene.smoothing.requested>0);canvas.dataset.gpsOffset=String(scene.smoothing.offsets[i]??'');canvas.dataset.ghostCount=String((settings.ghosts||[]).length);canvas.dataset.ghostMode=aircraft.ghostComponents?'silhouette':'wire';canvas.dataset.ghostShapeCount=String(ghostShapeCount);canvas.dataset.airframeLength=String(aircraft.length);canvas.dataset.aircraftKind=aircraft.kind;canvas.dataset.modelSource=aircraft.source;canvas.dataset.modelFaces=String(aircraft.faces.length);canvas.dataset.modelOpacity=String(faceOpacity(settings.wireOnly,settings.opacity,settings.painted));canvas.dataset.modelMaterial=settings.wireOnly?'wire':settings.painted?'painted':'translucent';canvas.dataset.cameraAzimuth=String(settings.orbit?.azimuth??39.65);canvas.dataset.modelScale=String(boost);canvas.dataset.sideMode=settings.sideMode||'heading';canvas.dataset.poseSource=att.estimated?'estimated':'ahrs';canvas.dataset.colorMode=settings.colorMode||'rpm';canvas.dataset.colorState=settings.colorStyle?.state||'off';canvas.dataset.colorRgb=settings.colorStyle?.color?.join(',')||'';
 }
-const core={cockpitCamera,displayReading,controlState,replayLogAnchors,replayLogState,imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip,bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,demHeight,objMaterials,importOBJ,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose,rotorPoint,rotorPhases};
+const core={stickPoint,cockpitCamera,displayReading,controlState,replayLogAnchors,replayLogState,imageryXY,imageryLatLon,imageryInverse,imageryPlan,imageryClip,bodyToWorld,localPosition,syntheticTerrain,makeScene,rpmStyle,tintRgb,rotorColor,cameraFor,clipNear,modelScaleFor,ghostFrames,convexHull2D,ghostSilhouettes,terrainViewPlan,terrainCell,terrainTint,demHeight,objMaterials,importOBJ,MAX_GHOSTS,AIRFRAME_LENGTH,ROTOR_DIAMETER,DEFAULT_OPACITY,opacityPercent,faceOpacity,bodyShape,mesh,smoothHorizontal,aircraftFor,customColorStyle,validColorConfig,aircraftColorStyle,smoothStations,airDirection,inferNose,estimateAt,displayPose,rotorPoint,rotorPhases};
 if(typeof module!=='undefined'&&module.exports)module.exports=core;
 if(typeof document==='undefined')return;
 const launch=document.getElementById('flight-replay-open');if(!launch)return;
@@ -1808,12 +1734,16 @@ function draw(){
  logDrawKey=logs?logs.signs.length+':'+logs.cards.map(l=>l.time+':'+l.id).join('|'):'';
  const deck=deckOptions();
  deck.fixed=(deck.family==='auto'?model.kind:deck.family)==='fixed';
+ // Retain the last rotorcraft seat in the selector for switching back.
+ if(deck.fixed)deck.seat='pilot';
  deck.copilot=deck.seat==='copilot';
+ $('wr-seat').hidden=deck.fixed;
+ $('wr-seat').disabled=deck.fixed;
  if(viewMode==='cockpit'){
   const pane=dialog.querySelector('[data-camera=cockpit]');
   pane.dataset.family=deck.fixed?'fixed':'rotary';
   pane.dataset.seat=deck.seat;
-  pane.querySelector('.wr-view-title').textContent=(deck.fixed?'FIXED WING':'ROTORCRAFT')+' · '+(deck.copilot?'COPILOT':'PILOT')+' / '+(deck.fixed!==deck.copilot?'L':'R');
+  pane.querySelector('.wr-view-title').textContent=deck.fixed?'FIXED WING · FRONT PILOT':deck.copilot?'ROTORCRAFT · COPILOT / L':'ROTORCRAFT · PILOT / R';
  }
  for(const view of $('wr-grid').querySelectorAll('.wr-view'))if(!view.hidden)renderReplayView(view.querySelector('canvas'),view.dataset.camera,scene,data,i,follow,zoom,{deck,overview:quarterOverview,fullPath:$('wr-full-path').getAttribute('aria-pressed')==='true',ghosts,trueScale:$('wr-true-scale').checked,rawTrail:gpsEnabled&&gpsValid&&$('wr-gps-raw').checked,model:$('wr-aircraft').value,rotorPhase:visualRotorPhases[i]||0,orbit,wireOnly:$('wr-wire').checked,painted:$('wr-surface').value==='painted',opacity:$('wr-opacity').valueAsNumber,terrainFilter,terrainStyle:$('wr-terrain-style').value,imagery,tileSource,mapOpacity:Number($('wr-imagery-opacity').value)/100,logs,singleView:viewMode!=='all',colorStyle:style,colorMode:color.mode,estimate,sideMode:$('wr-full-path').getAttribute('aria-pressed')==='true'?'world':sideMode,airVector});
 }
