@@ -18,7 +18,8 @@ def main():
             page=browser.new_page(viewport={'width':1600,'height':1000},reduced_motion='reduce')
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             names=['lat','lon','roll','pitch','yaw','gps','baro','radar','speed','rpm']
-            available=names.copy()+['TEST-COLOR','AOA-TEST','AOS-TEST']
+            sticks=['stick_lat','stick_long','collective','pedal','throttle']
+            available=names.copy()+sticks+['TEST-COLOR','AOA-TEST','AOS-TEST']
             requests=[]
             def mock(route):
                 if route.request.url.endswith('/channels'):
@@ -34,6 +35,10 @@ def main():
                 values=dict(lat=[35,35.0001,None,35.0003,35.0004],lon=[128,128.0001,None,128.0003,128.0004],
                     roll=[0,10,None,20,25],pitch=[0,5,None,10,15],yaw=[0,90,None,180,-90],
                     gps=[310,311,None,313,314],baro=[300,301,None,303,304],radar=[100,101,None,103,104],speed=[50,51,None,53,54],rpm=[80,100,None,110,120])
+                for n,key in enumerate(sticks):
+                    if key in body['channels']:
+                        assert body['channels'][key]['unit']=='%'
+                        values[key]=[25+n*12,85-n*12,None,-50,100]
                 if 'rpm' not in body['channels']:values.pop('rpm')
                 if 'radar' not in body['channels']:values.pop('radar')
                 if 'color' in body['channels']:values['color']=[-10,25,None,75,120]
@@ -122,6 +127,10 @@ def main():
             page.locator('#wr-aoa').fill('AOA-TEST')
             page.locator('#wr-aos').fill('AOS-TEST')
             page.locator('#wr-unit-speed').select_option('m/s')
+            page.locator('#wr-inputs summary').click()
+            assert page.locator('#wr-travel').input_value()=='positive'
+            for key in sticks:page.locator('#wr-'+key).fill(key)
+            page.locator('#wr-inputs summary').click()
             page.locator('.wr-custom-metrics summary').click()
             page.locator('.wr-metric-add').click()
             page.get_by_role('combobox',name='Additional display parameter').fill('TEST-COLOR')
@@ -147,10 +156,22 @@ def main():
                 page.click('#wr-options-close')
                 page.click('[data-view=cockpit]')
                 assert page.locator('[data-camera=cockpit] canvas').get_attribute('data-terrain-source')=='model'
+                pane=page.locator('[data-camera=cockpit]')
+                assert pane.get_attribute('data-family')=='rotary'
+                page.select_option('#wr-family','fixed')
+                page.select_option('#wr-seat','copilot')
+                assert pane.get_attribute('data-seat')=='copilot'
+                assert pane.get_attribute('data-family')=='fixed'
+                page.uncheck('#wr-motion')
+                page.check('#wr-motion')
+                page.select_option('#wr-family','auto')
+                page.select_option('#wr-seat','pilot')
                 page.click('[data-view=all]')
                 page.click('#wr-options-summary')
                 page.click('#wr-map-remove')
                 page.click('#wr-options-close')
+            assert page.locator('#wr-value-baro').inner_text()=='984.25 ft'
+            assert page.locator('#wr-value-speed').inner_text()=='50.00 m/s'
             assert len(requests)==1
             assert requests[0]['channels']['metric_1']=={'name':'TEST-COLOR','unit':'raw'}
             assert page.locator('.wr-extra-metric').inner_text()=='Torque\n10 Nm'

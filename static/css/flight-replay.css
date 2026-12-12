@@ -267,3 +267,13 @@
 #wl-replay #wr-record-quality{width:120px;flex:0 0 120px}
 #wl-replay #wr-assets-refresh{width:var(--wr-tool-height);height:var(--wr-tool-height);padding:0;flex:none}
 #wl-replay .wr-settings .wr-row :is(input:not([type=checkbox],[type=range]),select){height:var(--wr-tool-height);padding-block:0}
+
+/* Cockpit preferences are independent of the selected exterior OBJ. */
+#wl-replay #wr-deck:not([hidden]),#wl-replay #wr-deck label,#wl-replay #wr-inputs>label{display:flex;align-items:center;gap:5px}
+#wl-replay #wr-deck{flex-wrap:wrap;padding-inline:5px;border-inline-start:1px solid #ccdbe4}
+#wl-replay #wr-deck select,#wl-replay #wr-travel{height:var(--wr-tool-height);width:auto;font-size:12px;padding:0 6px}
+#wl-replay #wr-deck label{font-weight:600;font-size:12px;white-space:nowrap}
+#wl-replay #wr-inputs{margin:8px 0;padding:8px;border:1px solid #b7d2d9;background:#f2f9fa;border-radius:7px}
+#wl-replay #wr-inputs summary{font-weight:650;color:#135b66;cursor:pointer}
+#wl-replay #wr-inputs>label{justify-content:space-between;margin:7px 0}
+#wl-replay #wr-inputs>small{display:block;margin-top:6px;font-size:11px;line-height:1.5;color:#476176}

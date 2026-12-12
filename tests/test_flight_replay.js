@@ -415,3 +415,29 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
   near(cam.camera(at(bodyToWorld([1,0,0],roll,pitch,yaw))),[0,Math.sin(Math.PI/36),Math.cos(Math.PI/36)]);
  }
 }
+
+{
+ const {displayReading,controlState,cockpitCamera}=require('../static/js/flight-replay.js');
+ const d={units:{speed:'kt',gps:'ft',baro:'m',radar:'ft'},values:{
+  speed:[1852/36],gps:[304.8],baro:[55],radar:[30.48],stick_lat:[0,50,100],
+  stick_long:[-100,0,100],collective:[30],throttle:[80],pedal:[-5,null,130]}};
+ near(['speed','gps','baro','radar'].map(k=>displayReading(d,k,0).val),[100,1000,55,100]);
+ d.units.speed='km/h';
+ near([displayReading(d,'speed',0).val],[185.2]);
+ assert.equal(displayReading(d,'speed',1).val,null);
+ for(let i=0;i<3;i++){
+  assert.equal(controlState(d,i,{}).lat.t,i/2);
+  assert.equal(controlState(d,i,{travel:'signed'}).long.t,i/2);
+ }
+ assert.equal(controlState(d,0,{}).power.v,30);
+ assert.equal(controlState(d,0,{fixed:true}).power.v,80);
+ assert.equal(controlState(d,1,{}).pedal,null);
+ assert.deepEqual(controlState(d,2,{}).pedal,{v:130,t:1,outside:true});
+ assert.equal(controlState({values:{}},0,{}).mapped,false);
+ for(const fixed of [true,false]){
+  const seat=copilot=>cockpitCamera([0,0,0],{roll:0,pitch:0,yaw:0},1200,600,1,{fixed,copilot});
+  assert.equal(seat(false).eye[0],-seat(true).eye[0]);
+  assert.equal(Math.sign(seat(false).eye[0]),fixed?-1:1);
+  near(seat(false).forward,seat(true).forward);
+ }
+}
