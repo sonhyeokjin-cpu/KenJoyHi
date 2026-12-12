@@ -240,3 +240,30 @@
 #wl-replay .wr-tone label input[type=range]{width:100%;min-width:0;height:18px;accent-color:#17628d;padding:0;margin:0;cursor:pointer}
 #wl-replay .wr-tone span{text-align:right;font-variant-numeric:tabular-nums;color:#17628d}
 #wl-replay :is(#wr-preview,#wr-map-dialog) .wr-tone{margin-top:8px}
+
+/* Keep toolbar controls on the same baseline, including windowed Replay. */
+#wl-replay{--wr-tool-height:30px;--wr-tool-gap:6px}
+#wl-replay :is(.wr-camera-bar,.wr-camera-tools,.wr-header-actions,.wr-playback .wr-controls,#wr-views){gap:var(--wr-tool-gap);align-items:center}
+#wl-replay #wr-views{padding:0;background:none;gap:3px}
+#wl-replay :is(.wr-header-actions,.wr-playback) :is(button,select),
+#wl-replay :is(#wr-views,.wr-camera-tools)>button,
+#wl-replay :is(#wr-aircraft,#wr-record-quality,#wr-options-summary,#wr-zoom),
+#wl-replay .wr-camera-tools>label{
+ box-sizing:border-box;height:var(--wr-tool-height);min-height:var(--wr-tool-height);
+ margin:0;padding:0 9px;font:600 12px/1.2 'Segoe UI','Malgun Gothic',sans-serif;
+ border-radius:6px;white-space:nowrap;flex-shrink:0;
+}
+#wl-replay #wr-views button{width:66px;padding:0 4px;border:1px solid #c3d2dd}
+#wl-replay #wr-speeds button,#wl-replay #wr-reset{width:38px;padding:0}
+#wl-replay .wr-header-actions button,#wl-replay .wr-camera-tools>button,#wl-replay .wr-playback button{min-width:76px}
+#wl-replay :is(#wr-speeds button,#wr-reset){min-width:38px}
+#wl-replay #wr-aircraft{width:166px;max-width:30vw}
+#wl-replay #wr-options-summary,#wl-replay .wr-camera-tools>.wr-true-scale{display:inline-flex;align-items:center;justify-content:center;gap:5px}
+#wl-replay .wr-camera-tools>.wr-true-scale{min-width:76px;background:#f5f9fb;border:1px solid #c9d7e1}
+#wl-replay .wr-camera-tools>.wr-zoom{padding:0;gap:6px}
+#wl-replay #wr-zoom{width:76px;padding-inline:6px}
+#wl-replay #wr-planner{background:#086d71;color:white;border-color:#086d71}
+#wl-replay #wr-planner:hover{background:#045558}
+#wl-replay #wr-record-quality{width:120px;flex:0 0 120px}
+#wl-replay #wr-assets-refresh{width:var(--wr-tool-height);height:var(--wr-tool-height);padding:0;flex:none}
+#wl-replay .wr-settings .wr-row :is(input:not([type=checkbox],[type=range]),select){height:var(--wr-tool-height);padding-block:0}

@@ -38,3 +38,40 @@ dialog::backdrop{background:#12273855}h2{margin:0;font-size:18px}form div{paddin
 .viewer #tools,.map-only :is(#summary,#list,#scrub,.edit){display:none}
 #message{max-height:64px;overflow:auto}
 #tools button:focus-visible{outline:2px solid #008887}
+
+/* The two card stacks scroll independently of the map cameras. */
+#layers{display:flex;align-items:center;flex-wrap:wrap;gap:6px 15px;padding:7px 14px;background:white;color:#365064;border-bottom:1px solid #d1dfe9;font-size:12px}
+#layers label{display:flex;align-items:center;gap:5px;cursor:pointer}
+#layers input{margin:0;width:14px;height:14px}
+#layers strong{color:#607789}
+#stats{margin-left:auto;color:#086864;font-weight:700}
+#sidebar{display:flex;flex-direction:column;width:clamp(206px,18vw,265px);background:#f5f8fb;min-height:0;overflow:auto}
+#summary{padding:8px;gap:6px}
+#summary button{flex:1;font-size:12px;margin:0}
+.group{display:flex;min-height:145px;flex:1;flex-direction:column;padding:10px 9px 6px;border-top:1px solid #d4e1ea;gap:6px}
+.group>strong{color:#135e73;letter-spacing:1px;font-size:12px;padding-left:3px}
+.group small{color:#586e81;padding-left:3px}
+#missionCount{color:#7041aa}
+#list,#missions{display:flex;flex-direction:column;gap:6px;min-height:0;overflow:auto;padding:2px;scrollbar-width:thin}
+#list:empty:after,#missions:empty:after{color:#657c8d;border:1px dashed #bdccd6;border-radius:6px;padding:12px;font-size:12px}
+#list:empty:after{content:'탑뷰에서 지점을 지정하세요.'}
+#missions:empty:after{content:'등록된 임무포인트가 없습니다.'}
+#list button,#missions button{position:relative;flex:none;text-align:left;padding:8px;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
+body:not(.viewer) #list button{cursor:grab}
+body:not(.viewer) #list button:after{content:'⠿';position:absolute;right:8px;top:7px;color:#738798}
+#list button[data-drop=swap]{outline:2px solid #00917e;background:#d2f5ee}
+#list button[data-drop=before]{box-shadow:inset 0 4px #1680cd}
+#list button[data-drop=after]{box-shadow:inset 0 -4px #1680cd}
+#list span,#missions span{display:block;font:11px/1.45 Consolas,monospace;color:#455e71}
+#missions button{border-left:4px solid #8651cb}
+#missions button.active{background:#efe7ff;border-color:#8451ce}
+#addAt{color:#663795;background:#f7f2ff;border-color:#dbcaef;font-size:12px}
+#missionText{width:260px}
+#ground{color:#006860;border-color:#79bcb7}
+#cancelMission{margin-left:auto}
+#dropMission{color:#b22f1b}
+.map-only #sidebar,.map-only .planLayer{display:none!important}
+#tools,#layers{flex-shrink:0}
+nav button,nav select,header button,#tools button,#marks{height:31px;box-sizing:border-box;padding-block:0}
+@media(max-width:1000px){#tools{gap:4px}.modes{flex-wrap:wrap}#sidebar{width:185px}#layers{gap:7px}#tools button{padding-inline:7px}#list span{font-size:10px}}
+@media(max-width:740px){main{flex-wrap:wrap;min-height:425px}#sidebar{width:100%;height:142px;flex-direction:row;order:3}#summary{flex-direction:column}section{height:calc(100% - 146px)}.group{padding:4px;min-width:0}.map-only section{height:100%}}

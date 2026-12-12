@@ -12,6 +12,14 @@ async function run(){
  const d=await read(file(legacy),true);
  assert.deepEqual(d.plan.points,legacy.points);
  assert.equal(d.plan.model.filename,'example.obj');
+ assert.deepEqual(d.plan.missions,[]);
+ const missions=[{leg:0,t:.2,label:'Start'}],bends=[{leg:0,t:.6,x:4,z:2}];
+ const restored=await read(file({...legacy,missions,bends}),true);
+ assert.deepEqual(restored.plan.missions,missions);
+ assert.deepEqual(restored.plan.bends,bends);
+ for(const extra of [{leg:1},{t:-1},{label:'x'.repeat(81)}])
+  await assert.rejects(read(file({...legacy,missions:[{...missions[0],...extra}]}),true),/임무포인트/);
+ await assert.rejects(read(file({...legacy,bends:[{...bends[0],x:11}]}),true),/곡선 조절점/);
  assert.equal(d.rows[1][1],4);
  assert.equal(globalThis.ran,undefined);
  assert.equal((await read(file(legacy))).plan,undefined);
