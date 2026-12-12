@@ -158,28 +158,39 @@ def main():
                 assert page.locator('[data-camera=cockpit] canvas').get_attribute('data-terrain-source')=='model'
                 pane=page.locator('[data-camera=cockpit]')
                 assert pane.get_attribute('data-family')=='rotary'
-                page.select_option('#wr-family','fixed')
                 page.select_option('#wr-seat','copilot')
                 assert pane.get_attribute('data-seat')=='copilot'
+                page.select_option('#wr-family','fixed')
+                assert page.locator('#wr-seat').is_hidden() and page.locator('#wr-seat').is_disabled()
+                assert pane.get_attribute('data-seat')=='pilot'
+                assert pane.locator('.wr-view-title').inner_text()=='FIXED WING · FRONT PILOT'
                 assert pane.get_attribute('data-family')=='fixed'
                 # Compare pixels with a tolerance for WebGL and canvas antialiasing.
                 canvas=pane.locator('canvas')
+                assert page.locator('#wr-deck input[type=checkbox]').count()==1
                 canvas.evaluate('c=>c.beforeToggle=c.getContext("2d").getImageData(0,0,c.width,c.height)')
                 page.uncheck('#wr-motion')
-                sky,panel=canvas.evaluate('''c=>{
+                changes=canvas.evaluate('''c=>{
                     const before=c.beforeToggle;
                     delete c.beforeToggle;
                     if(before.width!==c.width||before.height!==c.height)throw Error('Unexpected resize');
                     const after=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-                    const counts=[0,0],split=4*c.width*Math.floor(c.height*.63);
+                    const counts=[0,0,0];
                     for(let n=0;n<after.length;n+=4){
-                        if(Math.abs(after[n]-before.data[n])>16)counts[n<split?0:1]++;
+                        const x=(n/4%c.width)/c.width;
+                        if(Math.abs(after[n]-before.data[n])>16)counts[x<.25?0:x>.75?2:1]++;
                     }
                     return counts.map(count=>count/(c.width*c.height));
                 }''')
-                assert sky<.001 and panel>.005,(sky,panel)
+                for value,changed in zip(changes,[True,False,True]):
+                    assert (value>.002 if changed else value<.001),changes
                 page.check('#wr-motion')
                 page.select_option('#wr-family','auto')
+                assert page.locator('#wr-seat').is_visible() and pane.get_attribute('data-seat')=='copilot'
+                page.select_option('#wr-aircraft','fixed')
+                assert pane.get_attribute('data-seat')=='pilot' and page.locator('#wr-seat').is_hidden()
+                page.select_option('#wr-aircraft','mah')
+                assert pane.get_attribute('data-seat')=='copilot' and page.locator('#wr-seat').is_visible()
                 page.select_option('#wr-seat','pilot')
                 page.click('[data-view=all]')
                 page.click('#wr-options-summary')

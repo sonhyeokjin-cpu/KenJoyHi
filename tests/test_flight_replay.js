@@ -436,8 +436,13 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
  assert.equal(controlState({values:{}},0,{}).mapped,false);
  for(const fixed of [true,false]){
   const seat=copilot=>cockpitCamera([0,0,0],{roll:0,pitch:0,yaw:0},1200,600,1,{fixed,copilot});
-  assert.equal(seat(false).eye[0],-seat(true).eye[0]);
-  assert.equal(Math.sign(seat(false).eye[0]),fixed?-1:1);
+  if(fixed){
+   near(seat(false).eye,[0,1.35,.93]);
+   near(seat(true).eye,seat(false).eye);
+  }else{
+   assert.equal(seat(false).eye[0],.45);
+   assert.equal(seat(true).eye[0],-.45);
+  }
   near(seat(false).forward,seat(true).forward);
  }
 }
