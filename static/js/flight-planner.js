@@ -98,6 +98,7 @@ function release(s){
 }
 async function load(source){
  if((points.length||draft.length||D?.annotations.length)&&!saved&&!confirm('새 파일을 열면 현재 경로와 구역·핀이 교체됩니다. 계속할까요?'))return;
+ cancelClick();
  const id=++revision;
  message('지형과 텍스처를 준비하고 있습니다…');
  try{
@@ -115,7 +116,7 @@ async function load(source){
   if(plan?.unit)$('unit').value=plan.unit;
   $('credit').textContent=$('credit').title=String(D.credit||'');
   $('sat').disabled=!!D.origin;$('sat').setAttribute('aria-pressed','false');
-  $('cursor').textContent=saved?'북쪽 고정 · 우클릭 이동 · 휠 확대':'클릭 추가 · 드래그 이동 · 다른 지점 위에 놓아 순서 교환';
+  $('cursor').textContent=saved?'북쪽 고정 · 더블클릭 중심 지정 · 휠 줌':'클릭 추가 · 드래그 이동 · 다른 지점 위에 놓아 순서 교환';
   missions=plan?.missions||[];bends=plan?.bends||[];
   points=plan?.points||[];history=[];generated=points.length>1;$('position').value=0;
   draft=[];tool='route';editing=-1;drag=hover=null;
@@ -160,7 +161,7 @@ function fit(all=false){
   const base=Math.min(lo,...points.map(([a,,c])=>ground(a,c)??lo));
   y=(base+hi)/2;dy=hi-base;
  }
- pan={x,z,span:Math.max(h,w*topView.clientHeight/topView.clientWidth)*1.25};
+ pan={x,z,focused:false,span:Math.max(h,w*topView.clientHeight/topView.clientWidth)*1.25};
  const cam=cameras[1],radius=Math.hypot(w,h,dy)/2;
  const distance=radius*1.18/Math.sin(Math.atan(Math.tan(Math.PI/9)*Math.min(1,cam.aspect)));
  orbit.target.set(x,y,z);orbit.minDistance=10;orbit.maxDistance=Math.max(distance*3,D.w+D.h);
@@ -249,7 +250,8 @@ function overlay(scrub=false){
   }
   if(visible("WP"))points.forEach((p,j)=>{
    const [x,y,depth]=project(p,i);if(Math.abs(depth)>1)return;
-   ctx.fillStyle=p[1]<=ground(p[0],p[2])?'#c83215':j===0?'#007b70':j===points.length-1?'#17374d':'#1456aa';
+   const h=ground(p[0],p[2]);
+   ctx.fillStyle=h!=null&&Math.abs(p[1]-h)<1e-6?'#000000':h!=null&&p[1]<h?'#c83215':j===0?'#007b70':j===points.length-1?'#17374d':'#1456aa';
    ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();
    ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold 11px Arial';ctx.fillText(number(j),x,y+4);
   });
@@ -450,7 +452,7 @@ function update(){
  if(!aircraft&&points.length)warnings.push('사용 가능한 항공기 OBJ가 없습니다');
  message(warnings.length?'주의 · '+warnings.join(' / '):saved?
   !saved.points?'구역과 핀을 표시한 지도입니다. 우클릭 이동 · 휠 확대 · 쿼터뷰 드래그 회전':'하단 슬라이더 또는 왼쪽 카드로 이동하세요. 고도는 지도 기준 절대고도입니다.':
-  '탑뷰 클릭으로 추가 · 번호 클릭으로 수정 · 드래그로 이동 · 다른 번호에 놓아 순서 교환 · 우클릭 드래그로 지도 이동',!!warnings.length);
+  '탑뷰 클릭으로 추가 · 번호 클릭으로 수정 · 드래그로 이동 · 다른 번호에 놓아 순서 교환 · 우클릭 이동 · 더블클릭 중심 지정',!!warnings.length);
  markList();
  overlay();
 }
@@ -518,6 +520,7 @@ function tools(){
   titles[tool]+' · 드래그로 그리거나 꼭짓점을 차례로 클릭한 뒤 구역 완성을 누르세요.　'+draft.length+'점 · Esc 취소');
 }
 function choose(next,index=-1){
+ cancelClick();
  if(['mission','curve'].includes(next))$('showPath').checked=true;
  if(next==='route'&&!saved)$('showWP').checked=true;
  draft=[];hover=null;tool=next;editing=index;drag=null;
@@ -607,6 +610,42 @@ document.addEventListener('keydown',e=>{
 });
 tools();
 
+// Defer only single-click actions. Drags and freehand drawing remain immediate.
+let click;
+function cancelClick(){
+ clearTimeout(click?.timer);click=null;
+}
+function single(e,run,rollback){
+ cancelClick();
+ click={x:e.clientX,y:e.clientY,rollback,timer:setTimeout(()=>{
+  click=null;run();
+ },350)};
+}
+document.addEventListener('pointerdown',e=>{
+ if(!topView.contains(e.target))cancelClick();
+},true);
+function markerAt(e,i){
+ const r=views[i].getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+ let target,best=14;
+ function snap(p){
+  const [u,v,depth]=project(p,i),d=Math.hypot(x-u,y-v);
+  if(Math.abs(depth)<=1&&d<best){target=new T.Vector3(...p);best=d;}
+ }
+ if(visible('WP'))points.forEach(snap);
+ if(visible('Mission'))ordered.forEach(m=>snap(m.p));
+ return target;
+}
+quarter.ondblclick=e=>{
+ if(!D||e.button!==0)return;
+ const r=quarter.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+ const cam=cameras[1],offset=cam.position.clone().sub(orbit.target);
+ const target=markerAt(e,1)??terrain.pick(cam,{x:2*x/r.width-1,y:1-2*y/r.height});
+ if(!target)return;
+ orbit.target.copy(target);
+ offset.setLength(F.clamp(offset.length()*(e.shiftKey?1.5:1/1.5),orbit.minDistance,orbit.maxDistance));
+ cam.position.copy(target).add(offset);
+ orbit.update();schedule();
+};
 function pointer(e){
  const r=topView.getBoundingClientRect(),k=pan.span/r.height;
  const x=pan.x+(e.clientX-r.left-r.width/2)*k,z=pan.z+(e.clientY-r.top-r.height/2)*k;
@@ -618,16 +657,32 @@ topView.onwheel=e=>{
  if(!D)return;e.preventDefault();
  const {x,z}=pointer(e),old=pan.span;
  pan.span=F.clamp(old*Math.exp(e.deltaY*.001),20,Math.max(D.w,D.h)*5);
- pan.x=x+(pan.x-x)*pan.span/old;pan.z=z+(pan.z-z)*pan.span/old;schedule();
+ if(!pan.focused){
+  pan.x=x+(pan.x-x)*pan.span/old;pan.z=z+(pan.z-z)*pan.span/old;
+ }
+ schedule();
 };
 topView.onpointerdown=e=>{
  if(!D||drag)return;
  const {hit,x,z,ok}=pointer(e);
  hover=null;
+ if(click&&e.button===0&&Math.hypot(e.clientX-click.x,e.clientY-click.y)<=6){
+  click.rollback?.();cancelClick();
+  const target=markerAt(e,0);
+  if(ok||target){
+   pan.x=target?.x??x;pan.z=target?.z??z;pan.focused=true;
+   pan.span=F.clamp(pan.span*(e.shiftKey?1.5:1/1.5),20,Math.max(D.w,D.h)*5);
+   schedule();
+  }
+  return;
+ }
+ cancelClick();
  drag={id:e.pointerId,start:[e.clientX,e.clientY],pan:{...pan},hit,move:saved||e.button!==0||e.shiftKey};
- if(!drag.move&&(tool==='curve'||tool==='mission')){
+ if(!drag.move&&tool==='mission'){
+  drag.mission=true;
+ }else if(!drag.move&&tool==='curve'){
   const curve=editPath(x,z);
-  if(!curve){drag=null;return;}
+  if(!curve){drag.passive=true;}
   drag.curve=curve;
  }else if(tool!=='route'&&!drag.move){
   drag.mark=true;drag.before=draft.length;
@@ -644,7 +699,9 @@ topView.onpointermove=e=>{
   hover=ok?[x,z]:null;sketch();
  }
  if(!drag||drag.id!==e.pointerId)return;
+ if(drag.mission||drag.passive)return;
  if(drag.mark){
+  if(Math.hypot(e.clientX-drag.start[0],e.clientY-drag.start[1])>=4)drag.moved=true;
   const prev=draft.at(-1);
   if(ok&&tool!=='pin'&&(!prev||Math.hypot(x-prev[0],z-prev[1])>5*pan.span/topView.clientHeight))
    appendMark(x,z);
@@ -656,7 +713,7 @@ topView.onpointermove=e=>{
  if(drag.curve){
   if(ok)dragBend(drag.curve,x,z);
  }else if(drag.move||drag.hit<0){
-  pan.x=drag.pan.x-dx*pan.span/topView.clientHeight;
+  pan.focused=false;pan.x=drag.pan.x-dx*pan.span/topView.clientHeight;
   pan.z=drag.pan.z-dy*pan.span/topView.clientHeight;schedule();
  }else if(ok&&ground(x,z)!=null){
   if(!drag.original)drag.original=points[drag.hit].slice();
@@ -666,13 +723,33 @@ topView.onpointermove=e=>{
 function finishDrag(e){
  if(!drag||drag.id!==e.pointerId)return;
  const d=drag;drag=null;
+ if(e.type==='pointerup'&&e.button===0&&!d.moved&&Math.hypot(e.clientX-d.start[0],e.clientY-d.start[1])<4){
+  const {x,z,hit,ok}=pointer(e);
+  if(d.mark&&tool!=='pin'){
+   single(e,()=>{},()=>{draft.length=d.before;tools();sketch();});
+   return;
+  }
+  single(e,()=>{
+   if(d.move||d.passive)return;
+   if(d.mission){editPath(x,z);return;}
+   if(d.curve){
+    const {index,old}=d.curve;
+    if(index<old.length){remember();bends=old.filter((_,j)=>j!==index);update();}
+   }else if(ok){
+    if(d.mark)appendMark(x,z);
+    else if(hit>=0)edit(hit,points[hit][0],points[hit][2]);
+    else if(points.length<100)edit(points.length,x,z);
+    else message('최대 100개 지점까지 지원합니다.',true);
+   }
+  });
+  return;
+ }
+ if(d.mission||d.passive)return;
  if(d.curve){
-  const {index,old}=d.curve;
-  bends=old;
+  bends=d.curve.old;
   const {ok,x,z}=pointer(e);
   if(e.type==='pointerup'&&ok){
    if(d.moved){remember();dragBend(d.curve,x,z);}
-   else if(index<old.length){remember();bends=old.filter((_,j)=>j!==index);}
   }
   update();return;
  }
@@ -698,9 +775,7 @@ function finishDrag(e){
    }
    update();
   }
- }else if(hit>=0)edit(hit,points[hit][0],points[hit][2]);
- else if(points.length<100)edit(points.length,x,z);
- else message('최대 100개 지점까지 지원합니다.',true);
+ }
 }
 topView.onpointerup=topView.onpointercancel=topView.onlostpointercapture=finishDrag;
 $('undo').onclick=()=>{const old=history.pop();points=old.points;missions=old.missions;bends=old.bends;generated=old.generated;D.annotations=old.annotations;choose("route");};

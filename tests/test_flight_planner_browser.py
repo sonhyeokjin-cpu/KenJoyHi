@@ -32,6 +32,25 @@ def run(tmp_path):
         get("#name").filter(has_text=src.name).wait_for()
         assert get("#unit").input_value() == "ft"
         top = get("#top")
+        def check_focus(view):
+            view.dblclick(position={"x": 240, "y": 170})
+            page.wait_for_timeout(450)
+            assert not get("#editor").is_visible()
+            assert view.evaluate("""el => {
+              const c=el.querySelectorAll('canvas')[1];
+              const rgba=c.getContext('2d').getImageData(c.width/2-12,c.height/2-12,24,24).data;
+              let black=0;
+              for(let i=0;i<rgba.length;i+=4)
+                if(rgba[i]+rgba[i+1]+rgba[i+2]===0 && rgba[i+3]===255)black++;
+              return black>180;
+            }""")
+
+        top.click(position={"x": 240, "y": 170})
+        get("#ground").click()
+        get("#form .primary").click()
+        check_focus(top)
+        get("#undo").click()
+        get("#fit").click()
         for x, y, alt in [(240, 170, 10), (410, 270, 2000), (300, 300, 1500)]:
             top.click(position={"x": x, "y": y})
             if alt == 10:
