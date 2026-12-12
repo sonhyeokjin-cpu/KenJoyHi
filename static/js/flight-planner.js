@@ -41,7 +41,7 @@ function ground(x,z){
  return M.elevation(D.rows,x,z,D.w,D.h);
 }
 function coords(x,z){
- const pair=D.origin?host.imageryInverse(D.left+x,D.upper-z,D.origin):M.ll(D,x,z);
+ const pair=M.ll(D,x,z);
  return pair.map(v=>v.toFixed(6)+'°').join('  ');
 }
 function locationText(x,z){
@@ -75,7 +75,7 @@ async function readMap(file){
    left:d.bounds[0]+step/2,upper:d.bounds[3]-stepZ/2,trees:[],buildings:[],
    credit:'GeoTIFF · '+d.source_crs+' · 표시용 재표본 격자',images:[c.toDataURL(),blank('white'),blank('transparent')]};
  }
- const d=await M.read(file);
+ const d=await M.read(file,true);
  if(d.images)return d;
  const rows=d.terrain;
  let min=Infinity,max=-Infinity;
@@ -97,25 +97,41 @@ function release(s){
  s?.userData.textures?.forEach(t=>t.dispose());
 }
 async function load(source){
- if(points.length&&!saved&&!confirm('새 지형을 열면 현재 경로가 초기화됩니다. 계속할까요?'))return;
+ if((points.length||draft.length||D?.annotations.length)&&!saved&&!confirm('새 파일을 열면 현재 경로와 구역·핀이 교체됩니다. 계속할까요?'))return;
  const id=++revision;
  message('지형과 텍스처를 준비하고 있습니다…');
  try{
   const file=await source(),data=saved?saved.map:await readMap(file);
+  const plan=saved||data.plan;
+  delete data.plan;
+  data.annotations=saved?.annotations||data.annotations||[];
   const textures=await Promise.all(data.images.map(src=>new T.TextureLoader().loadAsync(src)));
   if(id!==revision){textures.forEach(t=>t.dispose());return;}
   const next=litScene();next.userData.textures=textures;
   const layer=M.terrainScene(T,next,data,textures);
   release(scene);scene=next;terrain=layer;D=data;
-  $('name').textContent=file.name;
+  $('name').textContent=data.name||file.name;
+  $('mapExport').disabled=false;
+  if(plan?.unit)$('unit').value=plan.unit;
   $('credit').textContent=$('credit').title=String(D.credit||'');
   $('sat').disabled=!!D.origin;$('sat').setAttribute('aria-pressed','false');
   $('cursor').textContent=saved?'북쪽 고정 · 우클릭 이동 · 휠 확대':'클릭 추가 · 드래그 이동 · 다른 지점 위에 놓아 순서 교환';
-  points=saved?.points||[];history=[];generated=!!saved;$('position').value=0;
+  points=plan?.points||[];history=[];generated=points.length>1;$('position').value=0;
+  draft=[];tool='route';editing=-1;drag=hover=null;
+  if(!saved){
+   $('model').querySelector('option[value="imported"]')?.remove();
+   delete models.imported;
+   if(plan?.model){
+    models.imported=plan.model;
+    $('model').add(new Option(plan.model.filename+' · 파일 내장','imported'));
+    $('model').value='imported';
+   }
+   selectAircraft(false);
+  }
   resize();fit();update();
  }catch(e){if(id===revision)message(e.message||'지도 이미지 해독 실패',true);}
 }
-function selectAircraft(){
+function selectAircraft(refresh=true){
  release(aircraft);aircraft=null;
  const model=models[$('model').value];
  if(model){
@@ -131,7 +147,7 @@ function selectAircraft(){
   mesh.scale.setScalar(.86/(g.boundingSphere.radius+g.boundingSphere.center.length()));
   aircraft=litScene();aircraft.add(mesh);aircraft.userData.mesh=mesh;
  }
- if(D)update();
+ if(D&&refresh)update();
 }
 function fit(all=false){
  if(!D)return;
@@ -236,6 +252,8 @@ function overlay(scrub=false){
    ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();
    ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold 11px Arial';ctx.fillText(number(j),x,y+4);
   });
+  M.markLabels(ctx,D,p=>project(p,i),v.clientWidth,v.clientHeight);
+  if(!i)sketch();
   if(pose)drawPlane(ctx,i,pose);
  });
  $('current').textContent=pose?km(pose.s)+' · '+height(pose.p[1]):'—';
@@ -271,17 +289,18 @@ function update(){
  if(route.low)warnings.push('빨간 구간은 지형 이하입니다');
  if(route.unknown)warnings.push('주황 구간은 지형 자료가 없습니다');
  if(generated&&!route.total)warnings.push('서로 다른 위치를 지정하세요');
- if(!aircraft)warnings.push('사용 가능한 항공기 OBJ가 없습니다');
+ if(!aircraft&&points.length)warnings.push('사용 가능한 항공기 OBJ가 없습니다');
  message(warnings.length?'주의 · '+warnings.join(' / '):saved?
-  '아래 슬라이더 또는 지점 번호로 이동하세요. 고도는 지도 기준 절대고도입니다.':
+  !saved.points?'구역과 핀을 표시한 지도입니다. 우클릭 이동 · 휠 확대 · 쿼터뷰 드래그 회전':'아래 슬라이더 또는 지점 번호로 이동하세요. 고도는 지도 기준 절대고도입니다.':
   '탑뷰 클릭으로 추가 · 번호 클릭으로 수정 · 드래그로 이동 · 다른 번호에 놓아 순서 교환 · 우클릭 드래그로 지도 이동',!!warnings.length);
+ markList();
  overlay();
 }
 function locationTextSafe(x,z){
- return saved&&D.origin?'지형 '+height(ground(x,z)):locationText(x,z);
+ return locationText(x,z);
 }
 function remember(){
- history.push({points:points.map(p=>p.slice()),generated});
+ history.push({annotations:D.annotations,points:points.map(p=>p.slice()),generated});
  if(history.length>50)history.shift();
 }
 function edit(i,x,z){
@@ -313,6 +332,114 @@ function edit(i,x,z){
  };
  $('editor').showModal();$('alt').select();
 }
+// Mark paths use local horizontal metres. Persist only finished shapes.
+// Immutable edits let the route undo stack share paths between versions.
+const titles={pin:'핀',caution:'주의구역',avoid:'회피구역'};
+const colors={pin:'#186bd9',caution:'#f59e0b',avoid:'#e63630'};
+let tool='route',draft=[],editing=-1,hover;
+function tools(){
+ const drawing=tool==='caution'||tool==='avoid';
+ for(const b of document.querySelectorAll('[data-tool]')){
+  b.setAttribute('aria-pressed',String(b.dataset.tool===tool));
+  b.disabled=!D;
+ }
+ $('finish').hidden=$('stepBack').hidden=!drawing;
+ $('discard').hidden=tool==='route';
+ $('finish').disabled=draft.length<3;
+ $('stepBack').disabled=!draft.length;
+ $('marks').disabled=!D?.annotations.length||tool!=='route';
+ $('undo').disabled=!history.length||tool!=='route';
+ if(tool!=='route')message(tool==='pin'?'탑뷰를 클릭해 핀 위치를 지정하세요.':
+  titles[tool]+' · 드래그로 그리거나 꼭짓점을 차례로 클릭한 뒤 구역 완성을 누르세요.　'+draft.length+'점 · Esc 취소');
+}
+function choose(next,index=-1){
+ draft=[];hover=null;tool=next;editing=index;drag=null;
+ if(D)update();
+}
+function changed(marks){
+ remember();D.annotations=marks;terrain.paintZones();choose('route');schedule();
+}
+function showMark(index,shape){
+ const existing=index>=0;
+ $('markTitle').textContent=titles[shape.kind]+(existing?' 수정':' 추가');
+ $('kindField').hidden=shape.kind==='pin';
+ $('kind').value=shape.kind;
+ $('caption').value=shape.label;
+ $('tint').value=shape.color;
+ $('redraw').hidden=$('removeMark').hidden=!existing;
+ $('redraw').textContent=shape.kind==='pin'?'위치 변경':'다시 그리기';
+ $('redraw').onclick=()=>{$('markEditor').close();choose(shape.kind,index);};
+ $('removeMark').onclick=()=>{
+  $('markEditor').close();changed(D.annotations.filter((_,i)=>i!==index));
+ };
+ $('markForm').onsubmit=e=>{
+  e.preventDefault();
+  const marks=D.annotations.slice();
+  const kind=shape.kind==='pin'?'pin':$('kind').value;
+  marks[existing?index:marks.length]={kind,label:$('caption').value.trim(),color:$('tint').value,path:shape.path};
+  $('markEditor').close();changed(marks);
+ };
+ $('markEditor').showModal();$('caption').select();
+}
+function markList(){
+ const list=$('marks');list.replaceChildren(new Option('구역·핀 편집  ('+D.annotations.length+')',''));
+ D.annotations.forEach(({kind,label},i)=>list.add(new Option(number(i)+' · '+titles[kind]+'　'+label,i)));
+ tools();
+}
+function finishMark(){
+ if(editing<0&&D.annotations.length>=200){message('한 지도에 표시할 수 있는 구역과 핀은 최대 200개입니다.',true);return;}
+ if(tool!=='pin'){
+  const [a,b]=draft;
+  if(draft.length<3||!draft.some(p=>Math.abs((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]))>1e-6)){
+   message('면적이 생기도록 서로 다른 꼭짓점을 3개 이상 찍으세요.',true);return;
+  }
+ }
+ showMark(editing,{kind:tool,color:colors[tool],label:'',...D.annotations[editing],path:draft.slice()});
+}
+function appendMark(x,z){
+ if(ground(x,z)==null){message('표고 자료가 있는 위치를 선택하세요.',true);return;}
+ if(tool==='pin'){draft=[[x,z]];finishMark();return;}
+ const last=draft.at(-1);
+ if(last&&Math.hypot(last[0]-x,last[1]-z)<pan.span/topView.clientHeight)return;
+ if(draft.length>=1024){message('구역당 최대 1,024점입니다. 구역 완성을 눌러주세요.',true);return;}
+ draft.push([x,z]);tools();sketch();
+}
+// Freehand input only redraws the top sketch, not the 3D aircraft.
+function sketch(){
+ const canvas=$('sketch'),ctx=canvas.getContext('2d');
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ if(!draft.length||tool==='pin')return;
+ const screen=p=>project(p,0);
+ ctx.save();ctx.lineWidth=2;ctx.strokeStyle=colors[tool];ctx.fillStyle=colors[tool]+'55';
+ ctx.beginPath();
+ const dots=draft.map(([x,z])=>screen([x,0,z]));
+ for(const [x,y] of dots)ctx.lineTo(x,y);
+ if(hover)ctx.lineTo(...screen([hover[0],0,hover[1]]).slice(0,2));
+ ctx.closePath();ctx.fill('evenodd');ctx.stroke();
+ ctx.fillStyle='white';
+ if(dots.length<60)for(const [x,y] of dots){
+  ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.stroke();
+ }
+ ctx.restore();
+}
+for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>{
+ if(draft.length&&tool!=='pin'&&!confirm('작성 중인 구역을 취소할까요?'))return;
+ choose(b.dataset.tool);
+};
+$('marks').onchange=()=>{
+ if($('marks').value==='')return;
+ const i=Number($('marks').value);$('marks').value='';
+ showMark(i,D.annotations[i]);
+};
+$('finish').onclick=finishMark;
+$('stepBack').onclick=()=>{draft.pop();hover=null;tools();sketch();};
+$('discard').onclick=()=>choose('route');
+$('cancelMark').onclick=()=>$('markEditor').close();
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&tool!=='route'&&!$('markEditor').open){e.preventDefault();choose('route');}
+});
+tools();
+
 function pointer(e){
  const r=topView.getBoundingClientRect(),k=pan.span/r.height;
  const x=pan.x+(e.clientX-r.left-r.width/2)*k,z=pan.z+(e.clientY-r.top-r.height/2)*k;
@@ -328,8 +455,13 @@ topView.onwheel=e=>{
 };
 topView.onpointerdown=e=>{
  if(!D||drag)return;
- const {hit}=pointer(e);
+ const {hit,x,z,ok}=pointer(e);
+ hover=null;
  drag={id:e.pointerId,start:[e.clientX,e.clientY],pan:{...pan},hit,move:saved||e.button!==0||e.shiftKey};
+ if(tool!=='route'&&!drag.move){
+  drag.mark=true;drag.before=draft.length;
+  if(ok&&tool!=='pin')appendMark(x,z);
+ }
  topView.setPointerCapture(e.pointerId);
 };
 topView.onpointermove=e=>{
@@ -337,7 +469,16 @@ topView.onpointermove=e=>{
  const {x,z,ok,hit}=pointer(e);
  $('cursor').textContent=ok?locationTextSafe(x,z):'지도 범위 밖';
  topView.style.cursor=hit>=0?'grab':saved?'default':'crosshair';
+ if(!drag&&tool!=='route'&&draft.length&&tool!=='pin'){
+  hover=ok?[x,z]:null;sketch();
+ }
  if(!drag||drag.id!==e.pointerId)return;
+ if(drag.mark){
+  const prev=draft.at(-1);
+  if(ok&&tool!=='pin'&&(!prev||Math.hypot(x-prev[0],z-prev[1])>5*pan.span/topView.clientHeight))
+   appendMark(x,z);
+  return;
+ }
  const dx=e.clientX-drag.start[0],dy=e.clientY-drag.start[1];
  if(!drag.moved&&Math.hypot(dx,dy)<4)return;
  drag.moved=true;
@@ -352,6 +493,14 @@ topView.onpointermove=e=>{
 function finishDrag(e){
  if(!drag||drag.id!==e.pointerId)return;
  const d=drag;drag=null;
+ if(d.mark){
+  hover=null;
+  if(e.type!=='pointerup')draft.length=d.before;
+  else if(tool==='pin'){
+   const p=pointer(e);if(p.ok)appendMark(p.x,p.z);
+  }else if(!d.before&&draft.length>=5)finishMark();
+  sketch();return;
+ }
  if(d.original)points[d.hit]=d.original;
  const {x,z,hit,ok}=pointer(e);
  if(e.type!=='pointerup'||!ok||d.move){
@@ -371,7 +520,7 @@ function finishDrag(e){
  else message('최대 100개 지점까지 지원합니다.',true);
 }
 topView.onpointerup=topView.onpointercancel=topView.onlostpointercapture=finishDrag;
-$('undo').onclick=()=>{const old=history.pop();points=old.points;generated=old.generated;update();};
+$('undo').onclick=()=>{const old=history.pop();points=old.points;generated=old.generated;D.annotations=old.annotations;terrain.paintZones();choose("route");schedule();};
 $('clear').onclick=()=>{remember();points=[];update();};
 $('cancel').onclick=()=>$('editor').close();
 $('generate').onclick=()=>{generated=true;$('position').value=0;update();fit();};
@@ -385,14 +534,19 @@ $('sat').onclick=()=>{
 };
 orbit.addEventListener('change',schedule);
 new ResizeObserver(resize).observe(quarter);
-async function exportPlan(){
+async function exportPlan(mapOnly=false){
  const model=models[$('model').value];
- if(!model||!route.total)return;
+ if(!D||(!mapOnly&&(!model||!route.total)))return;
+ if(draft.length&&tool!=='pin'){message('그리는 중인 구역을 완성하거나 취소하세요.',true);return;}
+ $('mapExport').disabled=true;
  $('export').disabled=true;
  try{
   // No original HTML, server addresses, local paths, or executable OBJ content.
-  const data=JSON.stringify({map:packMap(D),name:$('name').textContent,unit:$('unit').value,points,
-   model:{filename:model.filename,faces:model.faces.map(({p,c})=>({p,c}))}},
+  const {annotations,...base}=D;
+  const payload={format:'WaveLabPlanner',version:2,map:packMap(base),name:$('name').textContent,annotations};
+  if(!mapOnly)Object.assign(payload,{unit:$('unit').value,points,
+   model:{filename:model.filename,faces:model.faces.map(({p,c})=>({p,c}))}});
+  const data=JSON.stringify(payload,
    (_,v)=>ArrayBuffer.isView(v)?Array.from(v):v).replaceAll('<','\\u003c');
   const [page,css,three,map,path,planner]=await Promise.all([
    'flight-planner.html','css/flight-planner.css','lib/three-orbit.js','js/replay-model-map.js',
@@ -408,17 +562,25 @@ async function exportPlan(){
    +embed(map)+embed(path)+embed('window.PlannerThree=(()=>{'+three.replace('export default THREE;','return THREE;')+'})();')
    +embed('(()=>{'+planner.replace(/^import T .*?;/,'const T=window.PlannerThree;')+'})();')+'</body></html>';
   const a=document.createElement('a');
-  a.download='WaveLab_FlightPlan.html';a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+  a.download=mapOnly?'WaveLab_Map.html':'WaveLab_FlightPlan.html';a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
  }catch(e){message(e.message,true);}
- finally{$('export').disabled=!route.total||!aircraft;}
+ finally{$('mapExport').disabled=false;$('export').disabled=!route.total||!aircraft;}
 }
-$('export').onclick=exportPlan;
+$('export').onclick=()=>exportPlan();
+$('mapExport').onclick=()=>exportPlan(true);
 async function init(){
  renderer=new T.WebGLRenderer({alpha:true,antialias:true});
  iconRenderer=new T.WebGLRenderer({alpha:true,antialias:true});iconRenderer.setSize(172,172);
  if(saved){
-  document.body.classList.add('viewer');$('unit').value=saved.unit;
+  document.body.classList.add('viewer');
+  if(!saved.model){
+   document.body.classList.add('map-only');
+   document.querySelector('h1').textContent='WaveLab Map';
+   document.title='WaveLab Map · '+saved.name;
+   await load(()=>saved);return;
+  }
+  $('unit').value=saved.unit;
   $('model').add(new Option(saved.model.filename,'plane'));models.plane=saved.model;
   selectAircraft();await load(()=>saved);
   $('name').textContent+='　·　'+saved.model.filename;return;

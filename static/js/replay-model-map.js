@@ -29,6 +29,7 @@ function elevation(rows,x,z,w=4400,h=3800){
  const nx=rows[0].length-1,nz=rows.length-1;
  const u=x*nx/w,v=z*nz/h,i=Math.min(nx-1,Math.floor(u)),j=Math.min(nz-1,Math.floor(v));
  // Match the SW–NE diagonal of each PlaneGeometry cell.
+ if([rows[j][i],rows[j][i+1],rows[j+1][i],rows[j+1][i+1]].includes(null))return null;
  const dx=u-i,dy=v-j,ne=rows[j][i+1],sw=rows[j+1][i];
  return dx+dy<=1 ? rows[j][i]*(1-dx-dy)+ne*dx+sw*dy
                  : rows[j+1][i+1]*(dx+dy-1)+ne*(1-dy)+sw*(1-dx);
@@ -87,7 +88,9 @@ function terrainData(d){
   images:[d.map_texture,d.satellite_texture,d.roads]};
 }
 // WGS84 UTM to WGS84. Series about the central meridian.
-function ll({west,north,crs},x,z){
+function ll(data,x,z){
+ if(data.origin)return demLL(data,x,z);
+ const {west,north,crs}=data;
  const X=west+x-500000,Y=north-z-(crs.startsWith('EPSG:327')?10000000:0),a=6378137,e=.0066943799901413165,k=.9996,p=e/(1-e),u=(1-Math.sqrt(1-e))/(1+Math.sqrt(1-e)),m=Y/(k*a*(1-e/4-3*e**2/64-5*e**3/256))
  const f=m+(1.5*u-27*u**3/32)*Math.sin(2*m)+(21*u**2/16-55*u**4/32)*Math.sin(4*m)+151*u**3/96*Math.sin(6*m)+1097*u**4/512*Math.sin(8*m)
  const c=p*Math.cos(f)**2,t=Math.tan(f)**2,b=1-e*Math.sin(f)**2,n=a/Math.sqrt(b),r=a*(1-e)/b**1.5,d=X/n/k
@@ -95,9 +98,155 @@ function ll({west,north,crs},x,z){
  const lon=(d-(1+2*t+c)*d**3/6+(5-2*c+28*t-3*c*c+8*p+24*t*t)*d**5/120)/Math.cos(f)
  return [lat*180/Math.PI,Number(crs.slice(-2))*6-183+lon*180/Math.PI]
 }
-async function read(file){
+// Planner exports contain inert data only. Do not evaluate the selected document
+// or pass through arbitrary properties into a subsequent export.
+function plannerData(d,withPlan){
+ const check=(ok,key)=>{if(!ok)throw Error('Flight Planner 파일 형식 오류 · '+key);};
+ const number=Number.isFinite;
+ const tuple=(p,n)=>Array.isArray(p)&&p.length===n&&p.every(number);
+ const text=(v,n)=>typeof v==='string'&&v.length<=n;
+ const a=d?.map;
+ check(a&&text(d.name,512),'지도');
+ const {w,h,n,m,step,stepZ=step}=a;
+ check([w,h,step,stepZ].every(v=>number(v)&&v>0&&v<=1000000)&&
+  [n,m].every(v=>Number.isInteger(v)&&v>=2&&v<=4097)&&n*m<=8500000&&
+  Math.abs((n-1)*step-w)<.001&&Math.abs((m-1)*stepZ-h)<.001,'격자');
+ const map={w,h,n,m,step,name:d.name,credit:String(a.credit||'').slice(0,5000)};
+ if(a.stepZ)map.stepZ=stepZ;
+ if(a.origin){
+  check(a.stepZ&&tuple(a.origin,2)&&Math.abs(a.origin[0])<=90&&Math.abs(a.origin[1])<=180&&
+   number(a.left)&&number(a.upper)&&Math.max(Math.abs(a.left),Math.abs(a.upper))<=500000&&n*m<=768**2,'DEM');
+  Object.assign(map,{origin:a.origin,left:a.left,upper:a.upper,crs:'WGS84 local'});
+ }else{
+  check(/^EPSG:32[67](0[1-9]|[1-5]\d|60)$/.test(a.crs)&&number(a.west)&&number(a.north)&&
+   a.west>=0&&a.west+w<=1e6&&a.north<=1e7&&a.north>=h,'UTM');
+  Object.assign(map,{west:a.west,north:a.north,crs:a.crs});
+ }
+ check(Array.isArray(a.images)&&a.images.length===3&&a.images.every(v=>typeof v==='string'&&/^data:image\/(png|jpeg);base64,[a-zA-Z0-9+/=]+$/.test(v)),'내장 이미지');
+ map.images=a.images;
+ check(Array.isArray(a.rows)&&a.rows.length===m,'표고 행');
+ let min=Infinity,max=-Infinity;
+ map.rows=a.rows.map(row=>{
+  if(a.packed){
+   check(typeof row==='string'&&row.length===4*Math.ceil(n*2/3),'압축 표고');
+   const view=new DataView(Uint8Array.from(atob(row),c=>c.charCodeAt(0)).buffer);
+   check(view.byteLength===2*n,'표고 바이트');
+   row=Float32Array.from({length:n},(_,i)=>view.getInt16(2*i,true)/10);
+  }else check(Array.isArray(row)&&row.length===n,'표고 열');
+  for(const v of row){
+   if(a.origin&&v===null)continue;
+   check(number(v)&&Math.abs(v)<=30000,'표고 값');
+   min=Math.min(min,v);max=Math.max(max,v);
+  }
+  return row;
+ });
+ check(number(min),'유효 표고');map.min=min;map.max=max;
+ const inside=(x,z)=>x>=0&&z>=0&&x<=w&&z<=h;
+ const xy=p=>tuple(p,2)&&inside(...p);
+ check(Array.isArray(a.trees)&&a.trees.length<=300000&&a.trees.every(xy),'수목');
+ map.trees=a.trees;
+ let budget=600000;
+ check(Array.isArray(a.buildings)&&a.buildings.length<=30000,'건물');
+ map.buildings=a.buildings.map(([v,,p])=>{
+  check(number(v)&&v>0&&v<1500&&Array.isArray(p)&&p.length>=6&&p.length%2===0&&p.length<=1024&&
+   (budget-=p.length)>=0&&p.every((b,i)=>number(b)&&b>=0&&b<=10*(i%2?h:w)),'건물 좌표');
+  return [v,0,p];
+ });
+ const marks=d.annotations??[];
+ check(Array.isArray(marks)&&marks.length<=200,'표시 개수');
+ map.annotations=marks.map(({kind,label,color,path})=>{
+  check(['pin','caution','avoid'].includes(kind)&&text(label,80)&&text(color,7)&&/^#[0-9a-f]{6}$/i.test(color)&&
+   Array.isArray(path)&&(kind==='pin'?path.length===1:path.length>=3&&path.length<=1024)&&path.every(xy),'구역 및 핀');
+  return {kind,label,color,path};
+ });
+ if(withPlan&&d.points!==undefined){
+  check(['m','ft'].includes(d.unit)&&Array.isArray(d.points)&&d.points.length>=2&&d.points.length<=100&&
+   d.points.every(p=>tuple(p,3)&&inside(p[0],p[2])&&Math.abs(p[1])<=200000),'웨이포인트');
+  const model=d.model;
+  check(text(model?.filename,512)&&Array.isArray(model.faces)&&model.faces.length>0&&model.faces.length<=12000,'기체');
+  const faces=model.faces.map(({p,c})=>{
+   check(tuple(c,3)&&c.every(v=>v>=0&&v<=255)&&Array.isArray(p)&&p.length===3&&
+    p.every(v=>tuple(v,3)&&v.every(t=>Math.abs(t)<=2000)),'기체 형상');
+   return {p,c};
+  });
+  map.plan={points:d.points,unit:d.unit,model:{filename:model.filename,faces}};
+ }
+ return map;
+}
+
+// Intersect the local vertical with the WGS84 ellipsoid for exported DEM grids.
+function demLL(d,x,z){
+ const rad=Math.PI/180,p=d.origin[0]*rad,l=d.origin[1]*rad;
+ const s=Math.sin(p),c=Math.cos(p),a=6378137,k=1-.0066943799901413165;
+ const N=a/Math.sqrt(c*c+k*s*s),east=d.left+x,north=d.upper-z;
+ const r=N*c-north*s,b=N*k*s+north*c;
+ const A=c*c+s*s/k,B=r*c+b*s/k,C=r*r+east*east+b*b/k-a*a;
+ const u=-C/(B+Math.sqrt(B*B-A*C));
+ const lon=l+Math.atan2(east,r+c*u);
+ return [Math.atan2(b+s*u,k*Math.hypot(r+c*u,east))/rad,(lon/rad+540)%360-180];
+}
+// Use a horizontal scan line to keep labels inside concave zones.
+function anchor(path){
+ if(path.length===1)return path[0];
+ const zs=path.map(p=>p[1]),z=(Math.min(...zs)+Math.max(...zs))/2,xs=[];
+ path.forEach(([x,y],i)=>{
+  const [u,v]=path[(i+1)%path.length];
+  if((y>z)!==(v>z))xs.push(x+(u-x)*(z-y)/(v-y));
+ });
+ xs.sort((a,b)=>a-b);
+ let best=0,result=path[0];
+ for(let i=1;i<xs.length;i+=2)if(xs[i]-xs[i-1]>best){
+  best=xs[i]-xs[i-1];result=[(xs[i]+xs[i-1])/2,z];
+ }
+ return result;
+}
+function markLabels(ctx,D,project,w,h){
+ if(!D.annotations?.length)return;
+ ctx.save();ctx.font='600 13px "Segoe UI","Malgun Gothic",sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';
+ const boxes=[],labels=[];
+ for(const {kind,label,color,path} of D.annotations){
+  const [x,z]=anchor(path),level=elevation(D.rows,x,z,D.w,D.h);
+  const [u,v,depth]=project([x,level??D.min,z]);
+  if(Math.abs(depth)>1||u<0||v<0||u>w||v>h)continue;
+  const pin=kind==='pin',y=v-(pin?15:0);
+  labels.push({kind,label,color,u,v,pin,y});
+  boxes.push([u-9,y-9,u+9,v+9]);
+ }
+ for(const {kind,label,color,u,v,pin,y} of labels){
+  const title=label||({pin:'핀',avoid:'회피구역',caution:'주의구역'})[kind];
+  const lines=[''];
+  for(const char of title){
+   if(ctx.measureText(lines.at(-1)+char).width>Math.max(60,Math.min(w-36,250)))lines.push('');
+   lines[lines.length-1]+=char;
+  }
+  const width=Math.max(...lines.map(s=>ctx.measureText(s).width))+23,height=8+17*lines.length;
+  let left,top;
+  // Prefer a neighbouring free slot. Use a leader if the label must move.
+  slots:for(const dy of [0,-1,1,-2,2,-3,3])for(const dx of [13,-width-13]){
+   left=Math.max(5,Math.min(u+dx,w-width-5));
+   top=Math.max(4,Math.min(y-height/2+dy*(height+4),h-height-4));
+   if(!boxes.some(([l,t,r,b])=>l<left+width+2&&left<r+2&&t<top+height+2&&top<b+2))break slots;
+  }
+  boxes.push([left,top,left+width,top+height]);
+  ctx.beginPath();ctx.moveTo(u,y);ctx.lineTo(Math.max(left,Math.min(left+width,u)),top+height/2);
+  ctx.strokeStyle='#ffffffdf';ctx.lineWidth=3;ctx.stroke();ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle='#102b40ee';ctx.beginPath();ctx.roundRect(left,top,width,height,6);ctx.fill();
+  ctx.fillStyle=color;ctx.fillRect(left+5,top+5,4,height-10);
+  ctx.fillStyle='white';lines.forEach((s,i)=>ctx.fillText(s,left+14,top+13+17*i));
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.fillStyle=color;
+  if(pin){
+   ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(u-7,v-15);ctx.lineTo(u+7,v-15);ctx.closePath();ctx.stroke();ctx.fill();
+  }
+  ctx.beginPath();ctx.arc(u,y,pin?7:4,0,Math.PI*2);ctx.fill();ctx.stroke();
+  if(pin){ctx.fillStyle='white';ctx.beginPath();ctx.arc(u,y,2.5,0,7);ctx.fill();}
+ }
+ ctx.restore();
+}
+async function read(file,withPlan=false){
  if(file.size>100*1024**2)throw Error('3D HTML 파일은 100 MiB까지 지원합니다.');
  const text=await file.text();
+ const payload=text.match(/<script\b(?=[^>]*\bid=["']payload["'])(?=[^>]*\btype=["']application\/json["'])[^>]*>([\s\S]*?)<\/script\s*>/i);
+ if(payload)return plannerData(JSON.parse(payload[1]),withPlan);
  const block=text.match(/<script\b(?=[^>]*\bid=["']wavelab-terrain-data["'])(?=[^>]*\btype=["']application\/json["'])[^>]*>([\s\S]*?)<\/script\s*>/i);
  if(block){
   let data;
@@ -142,14 +291,19 @@ function terrainScene(T,scene,D,textures){
  const group=new T.Group(),forest=new T.Group(),cities=new T.Group();
  group.add(forest,cities);scene.add(group);
  const mat=new T.MeshLambertMaterial({map:textures[0],side:T.DoubleSide});
- const uniforms={image:{value:textures[1]},roads:{value:textures[2]},blend:{value:0},bright:{value:1.3},showRoads:{value:1}};
+ const uniforms={zones:{value:textures[2]},zoneBox:{value:new T.Vector4()},image:{value:textures[1]},roads:{value:textures[2]},blend:{value:0},bright:{value:1.3},showRoads:{value:1}};
  mat.onBeforeCompile=shader=>{
  Object.assign(shader.uniforms,uniforms)
- shader.fragmentShader='uniform sampler2D image,roads; uniform float blend,bright,showRoads;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+ shader.fragmentShader='uniform vec4 zoneBox; uniform sampler2D image,roads,zones; uniform float blend,bright,showRoads;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
  vec4 base = texture2D(map,vUv);
  vec4 road = texture2D(roads,vUv);
  vec3 mixcolor=mix(base.rgb,texture2D(image,vUv).rgb*bright,blend);
  diffuseColor.rgb*=mix(mixcolor,road.rgb,road.a*showRoads);
+ vec2 st = (vec2(vUv.x,1.0-vUv.y)-zoneBox.xy)*zoneBox.zw;
+ if(zoneBox.z>0.0 && min(st.x,st.y)>=0.0 && max(st.x,st.y)<=1.0){
+  vec4 zone=texture2D(zones,vec2(st.x,1.0-st.y));
+  diffuseColor.rgb=mix(diffuseColor.rgb,zone.rgb,zone.a);
+ }
  `)
 }
 
@@ -230,7 +384,37 @@ function terrainScene(T,scene,D,textures){
  function layers(satellite,showCity,showTrees){
   uniforms.blend.value=Number(satellite);cities.visible=showCity;forest.visible=!satellite&&showTrees;
  }
- return {detail,layers};
+ // Drape the overlay in terrain UV space. Crop to the annotations so
+ // small areas retain detail even on regional maps.
+ let mask;
+ function paintZones(){
+  const zones=D.annotations?.filter(a=>a.kind!=='pin')||[];
+  if(!zones.length){uniforms.zoneBox.value.set(0,0,0,0);return;}
+  let l=w,t=height,r=0,b=0;
+  for(const zone of zones)for(const [x,z] of zone.path){
+   l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,z);b=Math.max(b,z);
+  }
+  const scale=2040/Math.max(r-l,b-t,.1);
+  l-=4/scale;t-=4/scale;
+  const canvas=mask?.image||document.createElement('canvas');
+  canvas.width=Math.ceil((r-l)*scale)+4;canvas.height=Math.ceil((b-t)*scale)+4;
+  const ctx=canvas.getContext('2d');
+  for(const zone of zones){
+   ctx.beginPath();
+   for(const [x,z] of zone.path)ctx.lineTo((x-l)*scale,(z-t)*scale);
+   ctx.closePath();ctx.fillStyle=zone.color+'70';ctx.fill('evenodd');
+   ctx.lineWidth=3;ctx.strokeStyle=zone.color;ctx.stroke();
+  }
+  if(!mask){
+   mask=new T.CanvasTexture(canvas);
+   mask.anisotropy=4;uniforms.zones.value=mask;
+   mat.addEventListener('dispose',()=>mask.dispose());
+  }
+  mask.needsUpdate=true;
+  uniforms.zoneBox.value.set(l/w,t/height,w*scale/canvas.width,height*scale/canvas.height);
+ }
+ paintZones();
+ return {detail,layers,paintZones};
 }
 async function load(file,progress=()=>{}){
  const data=await read(file);
@@ -279,6 +463,14 @@ async function load(file,progress=()=>{}){
   const {grid,world}=placement(lat,lon,localPosition,modern?data:null);
   return {min,max,world,grid,render,sample:(x,y)=>elevation(data.rows||data.terrain,...grid(x,y),data.w,data.h)};
  }
+ function labels(ctx,camera,w,h,ratio=1){
+  ctx.save();ctx.scale(ratio,ratio);
+  markLabels(ctx,data,p=>{
+   const q=new T.Vector3(...p).project(camera);
+   return [(q.x+1)*w/2,(1-q.y)*h/2,q.z];
+  },w,h);
+  ctx.restore();
+ }
  const frames=new WeakMap();
  const camera=new T.Camera();
  camera.matrixAutoUpdate=false;
@@ -314,12 +506,14 @@ async function load(file,progress=()=>{}){
    const canvas=previous?.canvas||ctx.canvas.ownerDocument.createElement('canvas');
    canvas.width=W;canvas.height=H;
    canvas.getContext('2d').drawImage(buffer,0,buffer.height-H,W,H,0,0,W,H);
+   labels(canvas.getContext("2d"),camera,w,h,W/w);
    frames.set(ctx.canvas,{key,canvas});
    ctx.drawImage(canvas,0,0,w,h);
   }else{
    detail(...dem.grid(...cam.center),Math.max(w,h)/cam.scale);
    renderer.render(scene,camera);
    ctx.drawImage(buffer,0,buffer.height-H,W,H,0,0,w,h);
+   labels(ctx,camera,w,h);
   }
  }
  function preview(host){
@@ -338,7 +532,7 @@ async function load(file,progress=()=>{}){
    renderer.setScissorTest(false);
    renderer.setSize(canvas.width,canvas.height,false);
    detail(controls.target.x,controls.target.z,camera.position.distanceTo(controls.target));
-   renderer.render(scene,camera);ctx.drawImage(renderer.domElement,0,0);
+   renderer.render(scene,camera);ctx.drawImage(renderer.domElement,0,0);labels(ctx,camera,w,h,ratio);
   }
   function go(i){
    const cx=span/2,cy=modern?elevation(data.rows,data.w/2,data.h/2,data.w,data.h):0;
@@ -357,6 +551,6 @@ async function load(file,progress=()=>{}){
   size:modern?(data.w/1000)+' × '+(data.h/1000)+' km':'4.4 × 3.8 km',
   credit:modern?data.credit:'© ESA WorldCover project 2021 · '+data.credit};
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={placement,elevation,read};
-else root.WaveLabModelMap={load,read,ll,elevation,terrainScene};
+if(typeof module!=='undefined'&&module.exports)module.exports={placement,elevation,read,anchor,ll};
+else root.WaveLabModelMap={load,read,ll,elevation,terrainScene,markLabels};
 })(globalThis);
