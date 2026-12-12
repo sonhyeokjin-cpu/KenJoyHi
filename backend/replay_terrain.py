@@ -1,4 +1,7 @@
 """Local, bounded GeoTIFF elevation import for Flight Replay (never a network map)."""
+import io
+import shutil
+import tempfile
 import math
 import os
 import sys
@@ -23,54 +26,70 @@ def configure_frozen_gis():
 
 import numpy as np
 
-MAX_UPLOAD = 128 * 1024 * 1024
-MAX_SOURCE_PIXELS = 250_000_000
+MAX_UPLOAD = 4 * 1024**3
+MAX_SOURCE_PIXELS = 500_000_000
 MAX_GRID = 768
 
 def prepare_dem(raw, metadata):
     # Lazy import permits read-only replay in environments without GIS packages.
     configure_frozen_gis()
     import rasterio
-    from rasterio.io import MemoryFile
     from rasterio.crs import CRS
     from rasterio.transform import from_bounds
-    from rasterio.warp import Resampling, transform_bounds
+    from rasterio.warp import Resampling, transform_bounds, transform as project
     from rasterio.vrt import WarpedVRT
-    if len(raw) > MAX_UPLOAD or len(raw) < 8:
-        raise ValueError('GeoTIFF file is empty, invalid, or exceeds 128 MiB.')
-    if raw[:4] not in (b'II*\x00', b'MM\x00*', b'II+\x00', b'MM\x00+'):
+    # Validate the seekable upload before staging it for GDAL.
+    stream = io.BytesIO(raw) if isinstance(raw, bytes) else raw
+    size = stream.seek(0, os.SEEK_END)
+    stream.seek(0)
+    if not 8 <= size <= MAX_UPLOAD:
+        raise ValueError('GeoTIFF file is empty, invalid, or exceeds 4 GiB.')
+    if stream.read(4) not in (b'II*\x00', b'MM\x00*', b'II+\x00', b'MM\x00+'):
         raise ValueError('Only TIFF/BigTIFF elevation rasters are accepted.')
+    stream.seek(0)
     def number(x):
         if isinstance(x, bool) or not isinstance(x,(int,float)) or not math.isfinite(x):
             raise ValueError('Invalid terrain coordinates.')
         return float(x)
     if not isinstance(metadata,dict):
         raise ValueError('Invalid terrain metadata.')
-    lat,lon=number(metadata.get('lat')),number(metadata.get('lon'))
-    if not -90<=lat<=90 or not -180<=lon<=180:
-        raise ValueError('Invalid WGS84 origin.')
-    bounds=metadata.get('bounds')
-    if not isinstance(bounds,list) or len(bounds)!=4:
-        raise ValueError('Invalid ENU terrain bounds.')
-    left,bottom,right,top=map(number,bounds)
-    if not left<right or not bottom<top or max(map(abs,(left,bottom,right,top)))>500000:
-        raise ValueError('Terrain request exceeds local 500 km coordinate limit.')
+    preview = metadata.get('preview') is True
     unit=metadata.get('unit')
     if unit not in ('m','ft'):
         raise ValueError('Choose DEM elevation unit.')
-    # Orthographic WGS84 horizontal projection is the same tangent-plane
-    # E/N projection of ellipsoid-surface ECEF used in replay localPosition.
-    # Do not transform vertical datums automatically.
-    crs=CRS.from_string(f'+proj=ortho +lat_0={lat:.12f} +lon_0={lon:.12f} +ellps=WGS84 +units=m +no_defs')
     with rasterio.Env(PROJ_NETWORK='OFF',GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR',GDAL_CACHEMAX=64*1024*1024):
-        with MemoryFile(raw) as mem:
-            with mem.open(driver='GTiff') as src:
+        # Werkzeug's spool may only have a numeric handle. Close the named
+        # copy before GDAL reopens it on Windows. Never use the upload name.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'dem.tif'
+            with path.open('wb') as out:
+                shutil.copyfileobj(stream, out, length=1024**2)
+            with rasterio.open(path, driver='GTiff') as src:
                 if src.driver!='GTiff' or not src.crs or src.count!=1:
                     raise ValueError('Use a georeferenced single-band elevation GeoTIFF, not RGB imagery.')
                 if src.width*src.height>MAX_SOURCE_PIXELS:
-                    raise ValueError('DEM exceeds 250 million source pixels. Crop in GIS first.')
+                    raise ValueError('DEM exceeds 500 million source pixels. Crop in GIS first.')
                 if src.transform.is_identity:
                     raise ValueError('DEM has no usable affine georeferencing.')
+                if preview:
+                    x,y = src.transform * (src.width/2, src.height/2)
+                    xs,ys = project(src.crs, 'EPSG:4326', [x], [y])
+                    lat,lon = ys[0],xs[0]
+                    left,bottom,right,top = -500000.,-500000.,500000.,500000.
+                else:
+                    lat,lon=number(metadata.get('lat')),number(metadata.get('lon'))
+                    if not -90<=lat<=90 or not -180<=lon<=180:
+                        raise ValueError('Invalid WGS84 origin.')
+                    bounds=metadata.get('bounds')
+                    if not isinstance(bounds,list) or len(bounds)!=4:
+                        raise ValueError('Invalid ENU terrain bounds.')
+                    left,bottom,right,top=map(number,bounds)
+                    if not left<right or not bottom<top or max(map(abs,(left,bottom,right,top)))>500000:
+                        raise ValueError('Terrain request exceeds local 500 km coordinate limit.')
+                # Orthographic WGS84 horizontal projection is the same tangent-plane
+                # E/N projection of ellipsoid-surface ECEF used in replay localPosition.
+                # Do not transform vertical datums automatically.
+                crs=CRS.from_string(f'+proj=ortho +lat_0={lat:.12f} +lon_0={lon:.12f} +ellps=WGS84 +units=m +no_defs')
                 # Crop target to raster coverage when a finite projected bound is available.
                 a=b=c=d=float('nan')
                 try:
@@ -79,6 +98,9 @@ def prepare_dem(raw, metadata):
                         left,bottom,right,top=max(left,a),max(bottom,b),min(right,c),min(top,d)
                 except rasterio.errors.RasterioError:
                     pass
+                if preview and (not all(math.isfinite(v) for v in (a,b,c,d))
+                                or max(map(abs,(a,b,c,d))) > 500000 or a>=c or b>=d):
+                    raise ValueError('Cannot preview full DEM within the local 500 km projection.')
                 if not left<right or not bottom<top:
                     raise ValueError('GeoTIFF does not overlap the selected flight area.')
                 scale=float(src.scales[0]);offset=float(src.offsets[0])
@@ -113,7 +135,7 @@ def prepare_dem(raw, metadata):
                 if result is None:
                     raise ValueError('No valid DEM elevation in the selected flight area.')
                 # A second grid around the flight path retains local relief and RALT support.
-                detail=metadata.get('detail_bounds')
+                detail=None if preview else metadata.get('detail_bounds')
                 if detail is not None:
                     if not isinstance(detail,list) or len(detail)!=4:
                         raise ValueError('Invalid detail bounds.')

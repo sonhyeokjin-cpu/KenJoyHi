@@ -319,3 +319,34 @@ def test_additional_replay_metrics_raw_and_pose_independent():
     assert actual['values']['speed']==baseline['values']['speed']
     p['channels']['metric_9']=dict(name='rpm',unit='raw')
     with pytest.raises(ValueError):replay_payload(Source(),p)
+
+
+def test_preview_projected_spooled_dem_without_flight(tmp_path):
+    rasterio = pytest.importorskip('rasterio')
+    from tempfile import SpooledTemporaryFile
+    from backend.replay_terrain import prepare_dem, MAX_SOURCE_PIXELS, MAX_UPLOAD
+    assert MAX_SOURCE_PIXELS == 500_000_000
+    assert MAX_UPLOAD >= 500_000_000 * 4
+    path = tmp_path / 'local.tif'
+    with rasterio.open(path, 'w', driver='GTiff', width=80, height=60, count=1,
+                       dtype='float32', crs='EPSG:32652', nodata=-9999,
+                       transform=rasterio.transform.from_origin(500000, 3880000, .5, .5)) as ds:
+        values = np.full((60, 80), 100., dtype='float32')
+        values[:10] = -9999
+        ds.write(values, 1)
+    with SpooledTemporaryFile(max_size=128) as upload:
+        upload.write(path.read_bytes())
+        result = prepare_dem(upload, dict(preview=True, unit='ft'))
+        assert result['origin'][1] == pytest.approx(129., abs=.001)
+        assert result['source_shape'] == [60, 80]
+        assert result['max'] == pytest.approx(30.48)
+        assert 0 < result['coverage'] < 1
+        assert 'detail' not in result
+        with pytest.raises(ValueError):
+            prepare_dem(upload, dict(unit='m'))
+    with rasterio.open(path, 'w', driver='GTiff', width=25001, height=20000,
+                       count=1, dtype='uint8', crs='EPSG:32652', tiled=True,
+                       sparse_ok=True, transform=rasterio.transform.from_origin(500000, 3880000, .5, .5)):
+        pass
+    with path.open('rb') as upload, pytest.raises(ValueError, match='500 million'):
+        prepare_dem(upload, dict(preview=True, unit='m'))
