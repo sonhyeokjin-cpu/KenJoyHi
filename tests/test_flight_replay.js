@@ -402,3 +402,16 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
  assert(fa.ghostComponents?.length>0);
  console.log('OBJ RGB, RGBA, material and coordinate regressions OK');
 }
+
+// The pilot frame follows body attitude even across heading wrap and vertical pitch.
+{
+ const {cockpitCamera}=require('../static/js/flight-replay.js');
+ for(const [roll,pitch,yaw] of [[0,0,0],[32,10,90],[-40,-20,-180],[90,90,359],[180,0,270]]){
+  const pt=[11,23,400],cam=cockpitCamera(pt,{roll,pitch,yaw},1200,600,1);
+  const at=v=>v.map((x,i)=>x+cam.eye[i]);
+  near(cam.eye,bodyToWorld([1.6,.45,-1.15],roll,pitch,yaw).map((x,i)=>x+pt[i]));
+  near(cam.camera(at(bodyToWorld([0,1,0],roll,pitch,yaw))),[1,0,0]);
+  near(cam.screen(cam.camera(at(cam.forward))),[600,288,-1]);
+  near(cam.camera(at(bodyToWorld([1,0,0],roll,pitch,yaw))),[0,Math.sin(Math.PI/36),Math.cos(Math.PI/36)]);
+ }
+}

@@ -134,7 +134,7 @@ def main():
                 for view in ('quarter','top','side'):
                     assert page.locator('[data-camera='+view+'] canvas').get_attribute('data-terrain-source')=='model'
                 page.click('#wr-options-summary')
-                sample="""()=>Array.from(document.querySelectorAll('#wr-grid canvas'),c=>{
+                sample="""()=>Array.from(document.querySelectorAll('#wr-grid .wr-view:not([hidden]) canvas'),c=>{
                     const ctx=c.getContext('2d'), px=ctx.getImageData(0,0,c.width,c.height).data;
                     let total=0;for(let i=0;i<px.length;i+=160)total+=px[i]+px[i+1]+px[i+2];
                     return total;
@@ -144,6 +144,11 @@ def main():
                 page.wait_for_function('before=>('+sample+')().every((v,i)=>v<before[i]*.85)',arg=before)
                 assert page.evaluate("Array.from(document.querySelectorAll('#wr-grid canvas')).every(c=>c.getContext('2d').filter==='none')")
                 page.locator('.wr-options-panel .wr-tone button').click()
+                page.click('#wr-options-close')
+                page.click('[data-view=cockpit]')
+                assert page.locator('[data-camera=cockpit] canvas').get_attribute('data-terrain-source')=='model'
+                page.click('[data-view=all]')
+                page.click('#wr-options-summary')
                 page.click('#wr-map-remove')
                 page.click('#wr-options-close')
             assert len(requests)==1
@@ -151,6 +156,20 @@ def main():
             assert page.locator('.wr-extra-metric').inner_text()=='Torque\n10 Nm'
             assert page.locator('#wr-record-quality option').all_text_contents()==['1080p HD','4K UHD']
             assert page.locator('#wr-grid canvas:visible').count()==3
+            page.click('[data-view=cockpit]')
+            cockpit=page.locator('[data-camera=cockpit] canvas')
+            assert cockpit.is_visible() and cockpit.get_attribute('data-camera-mode')=='cockpit'
+            assert cockpit.get_attribute('data-aircraft-pixels')=='0'
+            assert page.locator('#wr-follow').is_disabled()
+            for sec,source in [(1,'ahrs'),(2,'missing'),(0,'ahrs')]:
+                page.locator('#wr-seek').evaluate('(e,t)=>{e.value=t;e.dispatchEvent(new Event("input"))}',sec)
+                assert cockpit.get_attribute('data-pose-source')==source
+            page.locator('#wr-zoom').fill('3')
+            page.locator('#wr-zoom').press('Tab')
+            assert page.locator('#wr-zoom').input_value()=='2.5'
+            cockpit.dblclick()
+            assert page.locator('#wr-zoom').input_value()=='1'
+            assert not cockpit.is_visible() and page.locator('#wr-grid canvas:visible').count()==3
             quarter=page.locator('[data-camera=quarter] canvas')
             assert quarter.get_attribute('data-camera-mode')=='perspective-follow'
             assert page.locator('#wr-follow').get_attribute('aria-pressed')=='true'
@@ -169,7 +188,7 @@ def main():
             assert page.locator('#wr-value-aos').inner_text()=='-2.00 deg'
             assert quarter.get_attribute('data-pose-source')=='ahrs'
             assert not page.locator('#wr-display-options').evaluate('e=>e.open')
-            assert page.locator('.wr-camera-tools').evaluate("e=>Array.from(e.children,x=>x.id||x.querySelector('input')?.id)")==['wr-metrics-toggle','wr-follow','wr-full-path','wr-zoom','wr-show-logs','wr-true-scale','wr-wire','wr-display-options']
+            assert page.locator('.wr-camera-tools').evaluate("e=>Array.from(e.children,x=>x.id||x.querySelector('input')?.id)")==['wr-planner','wr-metrics-toggle','wr-follow','wr-full-path','wr-zoom','wr-show-logs','wr-true-scale','wr-wire','wr-display-options']
             assert page.locator('#wr-overview').count()==0 and page.locator('#wr-zoom-reset').count()==0
             assert page.locator('#wr-show-logs').is_visible() and page.locator('#wr-show-logs').is_checked()
             page.locator('#wr-options-summary').click()
