@@ -465,7 +465,14 @@ function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
   const color=a=>a?.outside?amber:a?mint:dim;
   const pct=a=>a?fmt(a.v)+'%':'—';
   const glass='rgba(5,22,34,.79)',border='rgba(166,223,232,.62)';
-  const left=500-width/2+35,rightEdge=500+width/2-195;
+  // Shrink toward the lower outer corners to open up the windscreen.
+  function beginOverlay(onRight){
+   const factor=.9;
+   ctx.save();
+   ctx.translate(500+(onRight?width/2-35-160*factor:35-width/2),-138-168*factor);
+   ctx.scale(factor,factor);
+   box(0,0,160,168,10,glass,border);
+  }
   // Keep controls at the edges of the glass, independent of the selected seat.
   function gauge(y,name,sample,bipolar){
    label(name,13,y,12,white,'left');
@@ -483,17 +490,15 @@ function cockpitPanel(ctx,w,h,att,d,i,deck,source,status){
    label('100',x+span,bar+16,10,dim,'right');
    if(bipolar)label(deck.travel==='signed'?'0':'50',80,bar+16,10,dim);
   }
-  if(d.values.pedal||d.values[fixed?'throttle':'collective']){
-   ctx.save();ctx.translate(left,-306);
-   box(0,0,160,168,10,glass,border);
+  if(deck.gauges&&(d.values.pedal||d.values[fixed?'throttle':'collective'])){
+   beginOverlay(false);
    gauge(20,fixed?'THR':'COLL',power,false);
    line(13,84,147,84,'#506976');
    gauge(104,'PEDAL',pedal,true);
    ctx.restore();
   }
-  if(d.values.stick_lat||d.values.stick_long){
-   ctx.save();ctx.translate(rightEdge,-306);
-   box(0,0,160,168,10,glass,border);
+  if(deck.xy&&(d.values.stick_lat||d.values.stick_long)){
+   beginOverlay(true);
    label(fixed?'CONTROL STICK':'CYCLIC',80,15,12,mint);
    const x=32,y=30,size=96;
    box(x,y,size,size,3,'#05111b88');
@@ -1186,17 +1191,24 @@ const deckTools=document.createElement('div');
 deckTools.id='wr-deck';deckTools.hidden=true;
 deckTools.innerHTML=`<select id="wr-family" aria-label="조종석 유형"><option value="auto">기체 연동</option><option value="rotary">회전익</option><option value="fixed">고정익</option></select>
  <select id="wr-seat" aria-label="조종석 좌석"><option value="pilot">조종석</option><option value="copilot">부조종석</option></select>
- <label><input id="wr-motion" type="checkbox" checked>조종 입력</label>`;
+ <label><input id="wr-motion" type="checkbox" checked>조종 입력</label>
+ <label><input id="wr-gauges" type="checkbox" checked>왼쪽 게이지</label>
+ <label><input id="wr-xy" type="checkbox" checked>오른쪽 XY</label>`;
 $('wr-views').after(deckTools);
 function deckOptions(){
- return {family:$('wr-family').value,seat:$('wr-seat').value,travel:$('wr-travel').value,motion:$('wr-motion').checked};
+ return {family:$('wr-family').value,seat:$('wr-seat').value,travel:$('wr-travel').value,motion:$('wr-motion').checked,
+  gauges:$('wr-gauges').checked,xy:$('wr-xy').checked};
 }
-for(const key of ['family','seat','travel','motion']){
+function syncOverlayControls(){
+ for(const id of ['wr-gauges','wr-xy'])$(id).disabled=!$('wr-motion').checked;
+}
+for(const key of ['family','seat','travel','motion','gauges','xy']){
  const el=$('wr-'+key),saved=remembered.deck?.[key];
- if(key==='motion')el.checked=saved!==false;
+ if(el.type==='checkbox')el.checked=saved!==false;
  else if([...el.options].some(o=>o.value===saved))el.value=saved;
- el.onchange=()=>{saveMapping();draw();};
+ el.onchange=()=>{syncOverlayControls();saveMapping();draw();};
 }
+syncOverlayControls();
 for(const [key,label,...units] of fields){
  const control=!metricNames.includes(key);
  const row=document.createElement('div');row.className='wr-row';const l=document.createElement('label');l.htmlFor='wr-'+key;l.textContent=label+(control?'':required.includes(key)?' *':' (선택)');

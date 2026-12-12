@@ -167,22 +167,31 @@ def main():
                 assert pane.get_attribute('data-family')=='fixed'
                 # Compare pixels with a tolerance for WebGL and canvas antialiasing.
                 canvas=pane.locator('canvas')
-                canvas.evaluate('c=>c.beforeToggle=c.getContext("2d").getImageData(0,0,c.width,c.height)')
-                page.uncheck('#wr-motion')
-                centre,edges=canvas.evaluate('''c=>{
-                    const before=c.beforeToggle;
-                    delete c.beforeToggle;
-                    if(before.width!==c.width||before.height!==c.height)throw Error('Unexpected resize');
-                    const after=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-                    const counts=[0,0];
-                    for(let n=0;n<after.length;n+=4){
-                        const x=(n/4%c.width)/c.width;
-                        if(Math.abs(after[n]-before.data[n])>16)counts[x>.25&&x<.75?0:1]++;
-                    }
-                    return counts.map(count=>count/(c.width*c.height));
-                }''')
-                assert centre<.001 and edges>.005,(centre,edges)
+                def toggle(selector, left, right):
+                    canvas.evaluate('c=>c.beforeToggle=c.getContext("2d").getImageData(0,0,c.width,c.height)')
+                    page.uncheck(selector)
+                    changes=canvas.evaluate('''c=>{
+                        const before=c.beforeToggle;
+                        delete c.beforeToggle;
+                        if(before.width!==c.width||before.height!==c.height)throw Error('Unexpected resize');
+                        const after=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+                        const counts=[0,0,0];
+                        for(let n=0;n<after.length;n+=4){
+                            const x=(n/4%c.width)/c.width;
+                            if(Math.abs(after[n]-before.data[n])>16)counts[x<.25?0:x>.75?2:1]++;
+                        }
+                        return counts.map(count=>count/(c.width*c.height));
+                    }''')
+                    for value,changed in zip(changes,[left,False,right]):
+                        assert (value>.002 if changed else value<.001),changes
+                toggle('#wr-gauges',True,False)
+                page.check('#wr-gauges')
+                toggle('#wr-xy',False,True)
+                toggle('#wr-motion',True,False)
+                assert page.is_disabled('#wr-xy') and page.is_disabled('#wr-gauges')
                 page.check('#wr-motion')
+                assert page.is_checked('#wr-gauges') and not page.is_checked('#wr-xy')
+                page.check('#wr-xy')
                 page.select_option('#wr-family','auto')
                 assert page.locator('#wr-seat').is_visible() and pane.get_attribute('data-seat')=='copilot'
                 page.select_option('#wr-aircraft','fixed')
