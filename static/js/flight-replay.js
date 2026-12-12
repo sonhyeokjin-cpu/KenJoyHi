@@ -941,30 +941,31 @@ function gpsWindow(){
 let modelMap=null;
 const modelPanel=document.createElement('div');
 modelPanel.className='wr-terrain-bar';
-modelPanel.innerHTML=`<strong>3D 모형 지도</strong><button type="button" id="wr-map-open">Sacheon_3D.html 열기</button>
+modelPanel.innerHTML=`<strong>3D 모형 지도</strong><button type="button" id="wr-map-open">3D HTML 열기</button>
  <input id="wr-map-file" type="file" accept=".html" hidden>
  <button type="button" id="wr-map-preview" disabled>미리보기</button>
  <button type="button" id="wr-map-remove" disabled>제거</button>
- <small id="wr-map-note">비행 데이터 없이도 모형 지도를 열 수 있습니다.</small>`;
+ <small id="wr-map-note" role="status" aria-live="polite">비행 데이터 없이도 모형 지도를 열 수 있습니다.</small>`;
 $('wr-terrain-style').closest('.wr-terrain-bar').after(modelPanel);
-const mapOption=new Option('3D 모형 지도 · 사천','model');
+const mapOption=new Option('3D 모형 지도','model');
 mapOption.disabled=true;$('wr-terrain-style').add(mapOption);
 function mapPreview(){
  stop();
  const modal=dialog.ownerDocument.createElement('dialog');
  modal.id='wr-map-dialog';
  modal.addEventListener('keydown',e=>e.stopPropagation());
- modal.setAttribute('aria-label','사천 3D 모형 지도');
- modal.innerHTML=`<header><strong>사천 · 3D 모형 지도</strong>
+ modal.setAttribute('aria-label',modelMap.name+' 3D 모형 지도');
+ modal.innerHTML=`<header><strong>3D 모형 지도</strong>
  <button type="button" data-pose="0">전경</button><button type="button" data-pose="1">건물 근접</button><button type="button" data-pose="2">수직</button>
  <label><input type="checkbox" id="wr-map-sat"> 위성영상</label>
  <label><input type="checkbox" id="wr-map-city"> 건물</label>
  <label><input type="checkbox" id="wr-map-trees"> 수목</label>
  <button type="button" class="wr-primary">재생에 적용</button><button type="button">닫기</button></header>
- <div class="wr-map-stage"></div><small>드래그 회전 · 우클릭 이동 · 휠 확대　|　4.4 × 3.8 km · 건물 높이 추정 · 수목 임의 배치 · 항법 및 장애물 판정 금지</small>
+ <div class="wr-map-stage"></div><small>드래그 회전 · 우클릭 이동 · 휠 확대　|　${modelMap.size} · 건물 높이 추정 · 수목 임의 배치 · 항법 및 장애물 판정 금지</small>
  <details><summary>데이터 출처</summary><small></small></details>`;
  dialog.append(modal);
- modal.querySelector('details small').textContent='© ESA WorldCover project 2021 · '+modelMap.credit;
+ modal.querySelector('details small').textContent=modelMap.credit;
+ modal.querySelector('header strong').textContent=modelMap.name;
  modal.showModal();
  const preview=modelMap.preview(modal.querySelector('.wr-map-stage'));
  const inputs=Array.from(modal.querySelectorAll('input'));
@@ -999,16 +1000,26 @@ $('wr-map-remove').onclick=()=>{
 $('wr-map-file').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
  const note=$('wr-map-note');
- $('wr-map-open').disabled=true;note.textContent='지도 확인 중…';
+ const progress=message=>{
+  note.textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MiB · '+message;
+  console.info('[WaveLab 3D]',note.textContent);
+ };
+ $('wr-map-open').disabled=true;
+ note.style.color='';progress('지도 확인 중…');
  try{
-  const next=await root.WaveLabModelMap.load(file);
+  const next=await root.WaveLabModelMap.load(file,progress);
   if(!dialog.open){next.dispose();return;}
   stop();next.options=modelMap?.options||[false,true,true];next.layers(...next.options);
   modelMap?.dispose();modelMap=next;
   mapOption.disabled=$('wr-map-preview').disabled=$('wr-map-remove').disabled=false;
-  note.textContent='사천 · EPSG:32652 · 모형 지표면 사용 · 건물 및 수목은 시각화 전용';
+  mapOption.textContent='3D 모형 지도 · '+next.name;
+  progress(next.name+' · '+next.crs+' · '+next.size+' · 로드 완료');
   rebuildScene();draw();mapPreview();
- }catch(error){note.textContent=error.message;}
+ }catch(error){
+  note.style.color='#b42318';
+  note.textContent='지도 열기 실패 · '+(error.message||'HTML 데이터 형식을 확인하세요.');
+  console.error('[WaveLab 3D]',error);
+ }
  finally{$('wr-map-open').disabled=false;}
 };
 function rebuildScene(){
