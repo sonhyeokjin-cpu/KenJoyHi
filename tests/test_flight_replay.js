@@ -441,3 +441,16 @@ assert(highScene.pathExtent<200&&highScene.extent>1000);
   near(seat(false).forward,seat(true).forward);
  }
 }
+
+{
+ const {stickPoint,controlState}=require('../static/js/flight-replay.js');
+ for(const travel of ['signed','positive']){
+  const lo=travel==='signed'?-100:0,mid=(lo+100)/2;
+  const d={values:{stick_lat:[lo,mid,100,null,mid],stick_long:[100,mid,lo,mid,null]}};
+  const points=[[10,20],[50,60],[90,100],[null,60],[50,null]];
+  points.forEach((expected,i)=>{
+   const {lat,long}=controlState(d,i,{travel});
+   assert.deepEqual(stickPoint(lat,long,10,20,80),expected);
+  });
+ }
+}
