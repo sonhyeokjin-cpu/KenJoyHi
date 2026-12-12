@@ -9,13 +9,15 @@ from flask import Blueprint, jsonify, request, Response
 from .replay_imagery import OfflineImagery, MAX_IMAGERY_UPLOAD
 from .plot_data import PlotData
 
-FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'gps', 'baro', 'radar', 'speed', 'rpm', 'color', 'aoa', 'aos') + tuple(f'metric_{i}' for i in range(1, 9))
+CONTROLS = ('stick_lat', 'stick_long', 'collective', 'pedal', 'throttle')
+FIELDS = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'gps', 'baro', 'radar', 'speed', 'rpm', 'color', 'aoa', 'aos') + CONTROLS + tuple(f'metric_{i}' for i in range(1, 9))
 REQUIRED = ('lat', 'lon', 'roll', 'pitch', 'yaw', 'speed')
 MAX_FRAMES = 108001
 MAX_REPLAY_SOURCE_POINTS = 120_000_000
 UNIT_FACTORS = {'deg': 1., 'rad': 180/np.pi, 'm': 1., 'ft': .3048,
                 'm/s': 1., 'kt': .5144444444444445, 'km/h': 1/3.6, '%': 1., 'raw': 1.}
 UNITS = {k: ('deg', 'rad') for k in FIELDS[:5]}
+UNITS.update({key: ('%',) for key in CONTROLS})
 UNITS.update({f'metric_{i}': ('raw',) for i in range(1, 9)})
 UNITS.update(gps=('m', 'ft'), baro=('m', 'ft'), radar=('m', 'ft'), speed=('m/s', 'kt', 'km/h'), rpm=('%',), color=('raw',), aoa=('deg','rad'), aos=('deg','rad'))
 

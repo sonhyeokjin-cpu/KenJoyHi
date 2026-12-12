@@ -350,3 +350,26 @@ def test_preview_projected_spooled_dem_without_flight(tmp_path):
         pass
     with path.open('rb') as upload, pytest.raises(ValueError, match='500 million'):
         prepare_dem(upload, dict(preview=True, unit='m'))
+
+
+def test_optional_control_axes():
+    axes = ('stick_lat', 'stick_long', 'collective', 'pedal', 'throttle')
+
+    class ControlSource(Source):
+        def channels(self):
+            return super().channels() + list(axes)
+
+        def channel(self, n, start, end):
+            if n in axes:
+                return np.array([start, 5., end]), np.array([-100., np.nan, 100.])
+            return super().channel(n, start, end)
+
+    body = payload()
+    body['channels'].update({k: dict(name=k, unit='%') for k in axes})
+    result = replay_payload(ControlSource(), body)
+    assert result['coverage'] == 1
+    for key in axes:
+        assert result['values'][key][::150] == [-100., None, 100.]
+    body['channels']['pedal']['unit'] = 'deg'
+    with pytest.raises(ValueError, match='pedal'):
+        replay_payload(ControlSource(), body)
