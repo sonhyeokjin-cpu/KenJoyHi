@@ -14,7 +14,8 @@ function createMesh(asset,spec){
   for(let i=0;i<indices.length;i+=3){
    const ids=indices.slice(i,i+3),p=ids.map(j=>vertices[j]),normal=unit(cross(sub(p[1],p[0]),sub(p[2],p[0])));
    if(!normal)continue;
-   faces.push({p,c:asset.colors?.[groupIndex]?.[i/3]||color,n:normal,part:name});
+   const faceColor=asset.colors?.[groupIndex]?.[i/3]||color;
+   faces.push({p,c:faceColor.slice(0,3),opacity:faceColor[3]??1,n:normal,part:name});
    for(let k=0;k<3;k++){
     const a=key(ids[k]),b=key(ids[(k+1)%3]);if(a===b)continue;
     const id=Math.min(a,b)+':'+Math.max(a,b);

@@ -71,6 +71,7 @@ def register_replay_assets(app):
     @app.get('/api/replay-assets')
     def replay_assets():
         response = jsonify(models=entries(root / 'models', {'.obj'}),
+                           materials=entries(root / 'models', {'.mtl'}),
                            maps=entries(maps, {'.html', '.htm', '.tif', '.tiff'}),
                            default=DEFAULT_MAP, warning=warning)
         response.headers['Cache-Control'] = 'no-store'
